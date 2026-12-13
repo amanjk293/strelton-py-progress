@@ -8,12 +8,12 @@ Search performed 2026-12-13:
 
 ```
 find /workspace /opt /usr/local/lib "$HOME" -maxdepth 6 \
-  \( -iname '*brasier*' -o -iname 'reference_sdk' -o -iname 'reference-sdk*' \)
+  \( -iname '*strelton*' -o -iname 'reference_sdk' -o -iname 'reference-sdk*' \)
 ```
 
-Only match: `/workspace/project/BRASIER_PY_ULTIMATE_SDK_WORKBOOK.txt` (the work order itself).
+Only match: `/workspace/project/STRELTON_PY_ULTIMATE_SDK_WORKBOOK.txt` (the work order itself).
 
-No `brasier` package, no prototype, no scratch SDK, no Reference SDK Python clone.
+No `strelton` package, no prototype, no scratch SDK, no Reference SDK Python clone.
 
 ## Conclusion
 
