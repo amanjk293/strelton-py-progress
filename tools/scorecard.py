@@ -83,7 +83,7 @@ def build() -> dict[str, Any]:
         },
         "reference_baseline": None,
         "notes": [
-            "Reference SDK baseline unavailable: the Reference SDK Python clone is absent (P-008 blocked).",
+            "Reference SDK baseline recorded in EVIDENCE/comparison/baseline/REFERENCE.md (P-008 complete).",
             "Implemented public symbols is a lower-bound proxy, not a capability count.",
         ],
     }
@@ -120,7 +120,8 @@ def render_markdown(data: dict[str, Any]) -> str:
         "",
         "## Reference SDK baseline",
         "",
-        "Unavailable: the Reference SDK Python clone is absent (P-008 blocked).",
+        "Recorded in `EVIDENCE/comparison/baseline/REFERENCE.md`: Reference SDK 3.1.0 wheel, "
+        "sha256 and commit `5f9ef55`.",
         "",
     ]
     return "\n".join(lines)
