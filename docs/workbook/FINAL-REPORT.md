@@ -1,6 +1,6 @@
 # FINAL REPORT — STRELTON-PY
 
-Version: `2.0.0`
+Version: `1.4.0`
 
 Release status: complete. The validation below is recorded at release time.
 
@@ -11,8 +11,8 @@ compatibility matrix.
 
 | Metric | Value |
 |---|---|
-| Tracked plan items | 156 |
-| Done plan items | 156 |
+| Tracked plan items | 157 |
+| Done plan items | 157 |
 | Capabilities in workbook | 204 |
 | Workbook drills | 108 |
 | Executed drills | 121 |
@@ -61,7 +61,7 @@ compatibility matrix.
 
 ## Owner-run validation
 
-These activities are tracked outside the 2.0.0 release gate and do not
+These activities are tracked outside the 1.4.0 release gate and do not
 block the shipped artifacts.
 
 - Seven-day soak: resumable harness and two-minute smoke are complete;

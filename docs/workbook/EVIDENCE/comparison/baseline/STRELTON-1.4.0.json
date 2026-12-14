@@ -1121,7 +1121,7 @@
       "workers": 10
     }
   ],
-  "strelton-2.0.0": [
+  "strelton-1.4.0": [
     {
       "avg_ms": 0.1122,
       "delivered": 3300,
