@@ -63,8 +63,8 @@ as removable.
 - `.secrets/` exists at mode `0700` and is empty.
 - `tools/secret_manager.py` exists locally at mode `0700` and is ignored.
 - `/workspace/.env` is gone.
-- The exposed GitHub token was used to push the 1.4.1 branch and tag because no
-replacement credential was available. It must be revoked now.
+- The exposed GitHub token was used to push the 1.4.1 branch and tag because
+  no replacement credential was available. It must be revoked now.
 
 ## PyPI token
 
