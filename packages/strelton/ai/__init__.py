@@ -21,6 +21,7 @@ from .gpu_health import (
     gpu_health_event,
 )
 from .langchain import StreltonLangChainHandler, instrument_langchain
+from .llamaindex import StreltonLlamaIndexHandler, instrument_llamaindex
 from .ml_runtime import (
     MLRuntimeFacts,
     MLRuntimeMonitor,
@@ -73,6 +74,7 @@ __all__ = [
     'RuntimeAvailability',
     'ServingCall',
     'StreltonLangChainHandler',
+    'StreltonLlamaIndexHandler',
     'TrainingRunMonitor',
     'TrainingRunSummary',
     'VectorStoreCall',
@@ -89,6 +91,7 @@ __all__ = [
     'instrument_ai_client',
     'instrument_ai_modules',
     'instrument_langchain',
+    'instrument_llamaindex',
     'instrument_model_serving',
     'instrument_vector_call',
     'model_serving_event',

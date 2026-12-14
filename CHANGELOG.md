@@ -24,6 +24,9 @@ Entries are newest first and describe work landed in this repository.
 - Vector-store clients for Qdrant, Chroma, Pinecone and Milvus are patched
   automatically when their modules load, recording operation timing, result
   counts, errors and store identity through `VectorStoreTelemetry`.
+- LlamaIndex dispatcher events are captured by
+  `StreltonLlamaIndexHandler`; `instrument_llamaindex` registers the handler
+  automatically and emits completion spans with token usage and errors.
 
 ### Changed
 

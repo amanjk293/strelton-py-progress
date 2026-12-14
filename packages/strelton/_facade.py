@@ -298,6 +298,10 @@ def init(
 
         instrument_langchain()
     with contextlib.suppress(Exception):
+        from .ai.llamaindex import instrument_llamaindex
+
+        instrument_llamaindex()
+    with contextlib.suppress(Exception):
         from .ai.vector_stores import install_vector_store_instrumentation
 
         install_vector_store_instrumentation(handler=sink)

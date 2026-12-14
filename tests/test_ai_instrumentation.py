@@ -175,3 +175,46 @@ def test_vector_store_class_instrumentation_and_idempotence():
         )
         == []
     )
+
+
+def test_llamaindex_dispatcher_instrumentation_and_idempotence():
+    from strelton.ai.llamaindex import (
+        StreltonLlamaIndexHandler,
+        instrument_llamaindex,
+    )
+    from strelton.observability.tracing import configure_tracing, set_span_sink
+
+    class Dispatcher:
+        def __init__(self):
+            self.handlers = []
+
+        def add_event_handler(self, handler):
+            self.handlers.append(handler)
+
+    events = []
+    spans = []
+    configure_tracing(True, 1.0)
+    set_span_sink(spans.append)
+    dispatcher = Dispatcher()
+    handler = StreltonLlamaIndexHandler(events.append)
+    try:
+        assert instrument_llamaindex(handler, dispatcher=dispatcher) == ["Dispatcher"]
+        start = type("LLMCompletionStartEvent", (), {})()
+        start.span_id = "s1"
+        dispatcher.handlers[0].handle(start)
+        end = type("LLMCompletionEndEvent", (), {})()
+        end.span_id = "s1"
+        end.response = SimpleNamespace(
+            raw=SimpleNamespace(
+                usage=SimpleNamespace(prompt_tokens=5, completion_tokens=2)
+            )
+        )
+        dispatcher.handlers[0].handle(end)
+    finally:
+        set_span_sink(None)
+    assert events[-1]["framework"] == "llamaindex"
+    assert events[-1]["kind"] == "LLMCompletion"
+    assert events[-1]["input_tokens"] == 5
+    assert events[-1]["output_tokens"] == 2
+    assert spans[-1]["op"] == "ai.llamaindex"
+    assert instrument_llamaindex(handler, dispatcher=dispatcher) == []

@@ -97,7 +97,7 @@ INTEGRATIONS = (
     Integration("litellm", "ai", "litellm", "litellm", False),
     Integration("langchain", "ai", "langchain", "langchain", True),
     Integration("langgraph", "ai", "langgraph", "langgraph", True),
-    Integration("llama_index", "ai", "llama_index", "llamaindex", False),
+    Integration("llama_index", "ai", "llama_index", "llamaindex", True),
     Integration("haystack", "ai", "haystack", "haystack", False),
     Integration("dspy", "ai", "dspy", "dspy", False),
     Integration("crewai", "ai", "crewai", "crewai", False),
