@@ -21,6 +21,9 @@ Entries are newest first and describe work landed in this repository.
   `StreltonLangChainHandler` and `instrument_langchain`, which patch callback
   managers so chains, chat models, tools and retrievers emit spans and events
   with token usage and error status.
+- Vector-store clients for Qdrant, Chroma, Pinecone and Milvus are patched
+  automatically when their modules load, recording operation timing, result
+  counts, errors and store identity through `VectorStoreTelemetry`.
 
 ### Changed
 

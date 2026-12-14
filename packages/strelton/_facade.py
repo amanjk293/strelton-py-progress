@@ -297,6 +297,10 @@ def init(
         from .ai.langchain import instrument_langchain
 
         instrument_langchain()
+    with contextlib.suppress(Exception):
+        from .ai.vector_stores import install_vector_store_instrumentation
+
+        install_vector_store_instrumentation(handler=sink)
     instrument_http()
     if config.profiling:
         from .profiler import start_profiler

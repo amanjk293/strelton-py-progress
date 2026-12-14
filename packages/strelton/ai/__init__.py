@@ -48,6 +48,7 @@ from .vector_stores import (
     VectorStoreCall,
     VectorStoreTelemetry,
     detect_vector_store,
+    install_vector_store_instrumentation,
     instrument_vector_call,
     vector_store_span,
 )
@@ -83,6 +84,7 @@ __all__ = [
     'detect_model_serving',
     'detect_vector_store',
     'gpu_health_event',
+    'install_vector_store_instrumentation',
     'instrument_ai_call',
     'instrument_ai_client',
     'instrument_ai_modules',

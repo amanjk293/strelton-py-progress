@@ -142,3 +142,36 @@ def test_langchain_manager_patch_is_idempotent():
     assert handler in instance.handlers
     assert handler in instance.inheritable_handlers
     assert instrument_langchain(handler, manager=manager_module) == []
+
+
+def test_vector_store_class_instrumentation_and_idempotence():
+    from strelton.ai.vector_stores import (
+        VectorStoreTelemetry,
+        install_vector_store_instrumentation,
+    )
+
+    class QdrantClient:
+        def search(self, collection_name, query_vector):
+            return [{"id": 1}, {"id": 2}, {"id": 3}]
+
+    module = SimpleNamespace(QdrantClient=QdrantClient)
+    telemetry = VectorStoreTelemetry()
+    patched = install_vector_store_instrumentation(
+        {"qdrant_client": module}, telemetry=telemetry
+    )
+    assert "qdrant_client.QdrantClient.search" in patched
+    assert QdrantClient().search("docs", [0.1]) == [
+        {"id": 1},
+        {"id": 2},
+        {"id": 3},
+    ]
+    summary = telemetry.summary()
+    assert summary["calls"] == 1
+    assert summary["stores"] == {"qdrant": 1}
+    assert summary["result_count"] == 3
+    assert (
+        install_vector_store_instrumentation(
+            {"qdrant_client": module}, telemetry=telemetry
+        )
+        == []
+    )

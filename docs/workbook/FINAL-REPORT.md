@@ -11,12 +11,12 @@ compatibility matrix.
 
 | Metric | Value |
 |---|---|
-| Tracked plan items | 160 |
-| Done plan items | 160 |
+| Tracked plan items | 161 |
+| Done plan items | 161 |
 | Capabilities in workbook | 204 |
 | Workbook drills | 108 |
 | Executed drills | 121 |
-| Public runtime symbols | 705 |
+| Public runtime symbols | 706 |
 | Runtime modules | 219 |
 | ADRs | 95 |
 | Evidence documents | 95 |

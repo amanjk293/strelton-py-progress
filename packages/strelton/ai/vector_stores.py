@@ -2,15 +2,38 @@ from __future__ import annotations
 
 import functools
 import inspect
+import sys
 import time
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, cast
 
+from strelton.core.import_hook import register_import_callback
 from strelton.observability.tracing import start_span
 
+_VECTOR_CLASSES = {
+    "qdrant_client": (
+        (
+            "QdrantClient",
+            ("search", "query_points", "upsert", "delete", "retrieve", "scroll"),
+        ),
+        (
+            "AsyncQdrantClient",
+            ("search", "query_points", "upsert", "delete", "retrieve", "scroll"),
+        ),
+    ),
+    "chromadb": (("Collection", ("query", "get", "add", "update", "upsert", "delete")),),
+    "pinecone": (("Index", ("query", "upsert", "delete", "fetch")),),
+    "pymilvus": (("Collection", ("search", "query", "insert", "upsert", "delete")),),
+}
+_STORE_NAMES = {
+    "qdrant_client": "qdrant",
+    "chromadb": "chroma",
+    "pinecone": "pinecone",
+    "pymilvus": "milvus",
+}
 _MARKERS = {
     "pgvector": ("pgvector",),
     "qdrant": ("qdrant_client", "qdrant"),
@@ -195,6 +218,53 @@ def instrument_vector_call(
     return wrapper
 
 
+def _on_vector_import(name: str) -> None:
+    root = name.split(".", 1)[0]
+    if root in _VECTOR_CLASSES:
+        install_vector_store_instrumentation()
+
+
+def install_vector_store_instrumentation(
+    modules: Optional[Mapping[str, Any]] = None,
+    *,
+    telemetry: Optional[VectorStoreTelemetry] = None,
+    handler: Optional[Callable[[dict[str, Any]], Any]] = None,
+) -> list[str]:
+    register_import_callback(_on_vector_import)
+    active = telemetry if telemetry is not None else VectorStoreTelemetry(handler=handler)
+    patched: list[str] = []
+    for module_name, classes in _VECTOR_CLASSES.items():
+        module = (
+            modules.get(module_name)
+            if modules is not None
+            else sys.modules.get(module_name)
+        )
+        if module is None:
+            continue
+        store = _STORE_NAMES.get(module_name, module_name)
+        for class_name, methods in classes:
+            cls = getattr(module, class_name, None)
+            if cls is None:
+                continue
+            for method in methods:
+                original = getattr(cls, method, None)
+                if not callable(original) or getattr(original, "__strelton_vector__", False):
+                    continue
+                wrapper = instrument_vector_call(
+                    original,
+                    store=store,
+                    operation=method,
+                    telemetry=active,
+                )
+                cast(Any, wrapper).__strelton_vector__ = True
+                try:
+                    setattr(cls, method, wrapper)
+                except (AttributeError, TypeError):
+                    continue
+                patched.append(f"{module_name}.{class_name}.{method}")
+    return patched
+
+
 def detect_vector_store(module_name: Any) -> Optional[str]:
     if not isinstance(module_name, str):
         return None
@@ -208,11 +278,17 @@ def detect_vector_store(module_name: Any) -> Optional[str]:
 def _count(result: Any, counter: Optional[Callable[[Any], int]]) -> int:
     if counter is not None:
         try:
-            value = counter(result)
+            counter_value = counter(result)
         except Exception:
             return 0
-        return max(0, int(value)) if isinstance(value, int) else 0
-    if isinstance(result, (list, tuple, set, dict)):
+        return max(0, int(counter_value)) if isinstance(counter_value, int) else 0
+    if isinstance(result, (list, tuple, set)):
+        return len(result)
+    if isinstance(result, dict):
+        for key in ("ids", "documents", "metadatas", "data", "matches", "points"):
+            item = result.get(key)
+            if isinstance(item, (list, tuple, set)):
+                return len(item)
         return len(result)
     return 0
 
@@ -230,6 +306,7 @@ __all__ = [
     "VectorStoreCall",
     "VectorStoreTelemetry",
     "detect_vector_store",
+    "install_vector_store_instrumentation",
     "instrument_vector_call",
     "vector_store_span",
 ]
