@@ -4,11 +4,11 @@ The permanent rules for this repository are in [agent.md](agent.md). Read it fir
 
 Development secrets are managed with `tools/secret_manager.py` and stored in the git-ignored `.secrets/` directory. Never commit credentials.
 
-Work is tracked in `docs/workbook/PROGRESS.md`. Assurance comes from practical drills, not code-based tests.
+Work is tracked in `docs/workbook/PROGRESS.md`. Assurance comes from practical drills. The isolated `tests/` suite checks the public contract, README examples and packaging metadata; it does not replace drills and is excluded from the runtime conformance scan.
 
 ## Commands
 
-Gate: `bash tools/verify.sh` (conformance, ruff, mypy).
+Gate: `bash tools/verify.sh` (conformance, ruff, mypy, pytest).
 
 Drill: `PYTHONPATH=packages:tools python3 -m drillkit <name>`.
 

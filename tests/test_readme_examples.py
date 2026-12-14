@@ -5,6 +5,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 README = ROOT / "README.md"
+PACKAGE_README = ROOT / "packages" / "strelton" / "README.md"
 
 
 def test_readme_positioning_and_sections() -> None:
@@ -41,3 +42,18 @@ def test_readme_quick_start_executes() -> None:
     events = namespace["events"]
     assert events
     assert events[0]["event_type"] == "exception"
+
+
+def test_readme_python_blocks_compile() -> None:
+    text = README.read_text(encoding="utf-8")
+    blocks = text.split("```python")[1:]
+    assert blocks
+    for index, block in enumerate(blocks):
+        code = block.split("```", 1)[0]
+        compile(code, f"{README}#python-block-{index}", "exec")
+
+
+def test_package_readme_matches_root() -> None:
+    assert PACKAGE_README.read_text(encoding="utf-8") == README.read_text(
+        encoding="utf-8"
+    )
