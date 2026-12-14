@@ -1,25 +1,25 @@
 {
   "artifacts": [
     {
-      "bytes": 272309,
-      "file": "strelton-1.3.5-py3-none-any.whl",
+      "bytes": 272318,
+      "file": "strelton-1.3.6-py3-none-any.whl",
       "files": 222,
       "problems": [],
-      "sha256": "60759ad27b5f862d7f15806f9c32e6e475c1f09a60e0e847f9e3d0868b775393",
-      "uncompressed_bytes": 873013
+      "sha256": "cfa2a712f2b02b9ccb4c58131ef2f090b542c7727308b698de5c342663d05655",
+      "uncompressed_bytes": 873005
     },
     {
-      "bytes": 200300,
-      "file": "strelton-1.3.5.tar.gz",
+      "bytes": 200279,
+      "file": "strelton-1.3.6.tar.gz",
       "files": 222,
       "problems": [],
-      "sha256": "97cb5d89cdc996f3f13fa5b0a8022e911db0849c288dc382fc6191d384166192",
-      "uncompressed_bytes": 882646
+      "sha256": "076bdfe59e8e29543d6505d1be11408fcd403c41c5634dc292e32153a0cc067c",
+      "uncompressed_bytes": 882636
     }
   ],
   "builder": "OpenHands",
-  "built_at": "2026-12-14T07:51:33+00:00",
-  "commit": "83a7cbd1dfd560bb7df59bea477cf9b916a9b47e",
+  "built_at": "2026-12-14T07:58:52+00:00",
+  "commit": "a69c8bc788289487a9d312ff8689188375679508",
   "evidence": {
     "baseline_documents": 88,
     "drill_directories": 121
@@ -31,14 +31,14 @@
   "python": "3.13.15",
   "schema": "strelton-release-provenance/1",
   "system": "Linux",
-  "tag": "v1.3.5",
-  "tag_commit": "",
-  "version": "1.3.5",
+  "tag": "v1.3.6",
+  "tag_commit": "a69c8bc788289487a9d312ff8689188375679508",
+  "version": "1.3.6",
   "versions": {
-    "changelog": "1.3.5",
-    "drillkit": "1.3.5",
-    "init": "1.3.5",
-    "pyproject": "1.3.5",
-    "uv.lock": "1.3.5"
+    "changelog": "1.3.6",
+    "drillkit": "1.3.6",
+    "init": "1.3.6",
+    "pyproject": "1.3.6",
+    "uv.lock": "1.3.6"
   }
 }
