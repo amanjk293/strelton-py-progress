@@ -60,9 +60,38 @@ class Price:
     output_per_million: float
 
 
+_DEFAULT_PRICES = {
+    ("openai", "gpt-4o"): Price(2.5, 10.0),
+    ("openai", "gpt-4o-mini"): Price(0.15, 0.6),
+    ("openai", "gpt-4.1"): Price(2.0, 8.0),
+    ("openai", "gpt-4.1-mini"): Price(0.4, 1.6),
+    ("openai", "gpt-4.1-nano"): Price(0.1, 0.4),
+    ("openai", "o1"): Price(15.0, 60.0),
+    ("openai", "o3-mini"): Price(1.1, 4.4),
+    ("openai", "text-embedding-3-small"): Price(0.02, 0.0),
+    ("openai", "text-embedding-3-large"): Price(0.13, 0.0),
+    ("anthropic", "claude-3-5-sonnet"): Price(3.0, 15.0),
+    ("anthropic", "claude-3-5-haiku"): Price(0.8, 4.0),
+    ("anthropic", "claude-3-opus"): Price(15.0, 75.0),
+    ("anthropic", "claude-sonnet-4"): Price(3.0, 15.0),
+    ("anthropic", "claude-opus-4"): Price(15.0, 75.0),
+    ("google", "gemini-1.5-pro"): Price(1.25, 5.0),
+    ("google", "gemini-1.5-flash"): Price(0.075, 0.3),
+    ("google", "gemini-2.0-flash"): Price(0.1, 0.4),
+    ("mistral", "mistral-large-latest"): Price(2.0, 6.0),
+    ("mistral", "mistral-small-latest"): Price(0.2, 0.6),
+    ("cohere", "command-r"): Price(0.15, 0.6),
+    ("cohere", "command-r-plus"): Price(2.5, 10.0),
+}
+
+
 class PriceTable:
     def __init__(self, prices: Optional[dict[tuple[str, str], Price]] = None) -> None:
         self._prices = dict(prices or {})
+
+    @classmethod
+    def with_defaults(cls) -> PriceTable:
+        return cls(_DEFAULT_PRICES)
 
     def set(self, provider: str, model: str, price: Price) -> None:
         self._prices[(provider.lower(), model)] = price
@@ -74,7 +103,16 @@ class PriceTable:
         input_tokens: Optional[int],
         output_tokens: Optional[int],
     ) -> Optional[float]:
-        price = self._prices.get((provider.lower(), model))
+        normalized = provider.lower()
+        price = self._prices.get((normalized, model))
+        if price is None:
+            matches = [
+                (key, value)
+                for key, value in self._prices.items()
+                if key[0] == normalized and model.startswith(key[1])
+            ]
+            if matches:
+                price = max(matches, key=lambda item: len(item[0][1]))[1]
         if price is None:
             return None
         total = (input_tokens or 0) * price.input_per_million
@@ -485,6 +523,9 @@ def _on_ai_import(name: str) -> None:
 
 def instrument_ai_modules(
     modules: Optional[Mapping[str, Any]] = None,
+    *,
+    price_table: Optional[PriceTable] = None,
+    handler: Optional[Callable[[dict[str, Any]], Any]] = None,
 ) -> list[str]:
     register_import_callback(_on_ai_import)
     wrapped: list[str] = []
@@ -493,12 +534,25 @@ def instrument_ai_modules(
             module = modules.get(name) if modules is not None else sys.modules.get(name)
             if module is None:
                 continue
-            wrapped.extend(instrument_ai_client(module, provider))
+            wrapped.extend(
+                instrument_ai_client(
+                    module,
+                    provider,
+                    price_table=price_table,
+                    handler=handler,
+                )
+            )
             for class_name, paths in _AI_CLASS_PATHS.get(name, ()):
                 target = getattr(module, class_name, None)
                 if target is not None:
                     wrapped.extend(
-                        instrument_ai_client(target, provider, paths=paths)
+                        instrument_ai_client(
+                            target,
+                            provider,
+                            paths=paths,
+                            price_table=price_table,
+                            handler=handler,
+                        )
                     )
     return wrapped
 

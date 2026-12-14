@@ -263,3 +263,78 @@ def test_agent_framework_auto_instrumentation_and_idempotence():
         )
         == []
     )
+
+
+def test_default_price_table_and_versioned_models():
+    from strelton.ai import Price, PriceTable
+
+    table = PriceTable.with_defaults()
+    assert table.estimate("openai", "gpt-4o", 1_000_000, 1_000_000) == 12.5
+    assert table.estimate("openai", "gpt-4o-2024-08-06", 1_000_000, 0) == 2.5
+    assert table.estimate("openai", "gpt-4o-mini", 1_000_000, 0) == 0.15
+    assert table.estimate("unknown", "model", 1, 1) is None
+    table.set("openai", "gpt-4o", Price(1.0, 2.0))
+    assert table.estimate("openai", "gpt-4o", 1_000_000, 1_000_000) == 3.0
+
+
+def test_ai_module_instrumentation_estimates_cost_and_emits_events():
+    from strelton.ai import PriceTable
+    from strelton.ai.ai import instrument_ai_modules
+
+    class Completions:
+        def create(self, **kwargs):
+            return SimpleNamespace(
+                model="gpt-4o",
+                usage=SimpleNamespace(prompt_tokens=1_000_000, completion_tokens=0),
+            )
+
+    module = SimpleNamespace(
+        chat=SimpleNamespace(completions=Completions())
+    )
+    events = []
+    wrapped = instrument_ai_modules(
+        {"openai": module},
+        price_table=PriceTable.with_defaults(),
+        handler=events.append,
+    )
+    assert "chat.completions.create" in wrapped
+    module.chat.completions.create(model="gpt-4o")
+    assert events[-1]["estimated_cost"] == 2.5
+    assert events[-1]["input_tokens"] == 1_000_000
+
+
+def test_weaviate_query_and_data_instrumentation():
+    from strelton.ai.vector_stores import (
+        VectorStoreTelemetry,
+        install_vector_store_instrumentation,
+    )
+
+    class QueryCollection:
+        def near_vector(self, **kwargs):
+            return SimpleNamespace(objects=[{"id": 1}, {"id": 2}])
+
+    class DataCollection:
+        def insert(self, **kwargs):
+            return "uuid-1"
+
+    telemetry = VectorStoreTelemetry()
+    patched = install_vector_store_instrumentation(
+        {
+            "weaviate.collections.query": SimpleNamespace(
+                _QueryCollection=QueryCollection
+            ),
+            "weaviate.collections.data.sync": SimpleNamespace(
+                _DataCollection=DataCollection
+            ),
+        },
+        telemetry=telemetry,
+    )
+    assert "weaviate.collections.query._QueryCollection.near_vector" in patched
+    assert "weaviate.collections.data.sync._DataCollection.insert" in patched
+    result = QueryCollection().near_vector()
+    assert result.objects == [{"id": 1}, {"id": 2}]
+    DataCollection().insert()
+    summary = telemetry.summary()
+    assert summary["calls"] == 2
+    assert summary["stores"] == {"weaviate": 2}
+    assert summary["result_count"] == 2

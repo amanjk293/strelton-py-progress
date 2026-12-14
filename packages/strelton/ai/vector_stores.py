@@ -27,12 +27,63 @@ _VECTOR_CLASSES = {
     "chromadb": (("Collection", ("query", "get", "add", "update", "upsert", "delete")),),
     "pinecone": (("Index", ("query", "upsert", "delete", "fetch")),),
     "pymilvus": (("Collection", ("search", "query", "insert", "upsert", "delete")),),
+    "weaviate.collections.query": (
+        (
+            "_QueryCollection",
+            (
+                "near_vector",
+                "near_text",
+                "near_object",
+                "bm25",
+                "hybrid",
+                "fetch_objects",
+                "fetch_object_by_id",
+                "fetch_objects_by_ids",
+            ),
+        ),
+        (
+            "_QueryCollectionAsync",
+            (
+                "near_vector",
+                "near_text",
+                "near_object",
+                "bm25",
+                "hybrid",
+                "fetch_objects",
+                "fetch_object_by_id",
+                "fetch_objects_by_ids",
+            ),
+        ),
+    ),
+    "weaviate.collections.data.sync": (
+        (
+            "_DataCollection",
+            ("insert", "insert_many", "update", "replace", "delete_by_id", "delete_many"),
+        ),
+    ),
+    "weaviate.collections.data.async_": (
+        (
+            "_DataCollectionAsync",
+            ("insert", "insert_many", "update", "replace", "delete_by_id", "delete_many"),
+        ),
+    ),
+    "weaviate.collections.aggregate": (
+        ("_AggregateCollection", ("over_all", "near_vector", "near_text", "near_object")),
+        (
+            "_AggregateCollectionAsync",
+            ("over_all", "near_vector", "near_text", "near_object"),
+        ),
+    ),
 }
 _STORE_NAMES = {
     "qdrant_client": "qdrant",
     "chromadb": "chroma",
     "pinecone": "pinecone",
     "pymilvus": "milvus",
+    "weaviate.collections.query": "weaviate",
+    "weaviate.collections.data.sync": "weaviate",
+    "weaviate.collections.data.async_": "weaviate",
+    "weaviate.collections.aggregate": "weaviate",
 }
 _MARKERS = {
     "pgvector": ("pgvector",),
@@ -290,6 +341,9 @@ def _count(result: Any, counter: Optional[Callable[[Any], int]]) -> int:
             if isinstance(item, (list, tuple, set)):
                 return len(item)
         return len(result)
+    objects = getattr(result, "objects", None)
+    if isinstance(objects, (list, tuple, set)):
+        return len(objects)
     return 0
 
 

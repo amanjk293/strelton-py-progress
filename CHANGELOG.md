@@ -30,6 +30,12 @@ Entries are newest first and describe work landed in this repository.
 - CrewAI, PydanticAI, AutoGen, Semantic Kernel, Agno and OpenAI Agents runner
   methods are wrapped automatically with `ai.agent` spans and framework events,
   including async methods and late-imported classes.
+- AI instrumentation now uses a default token-price table for common OpenAI,
+  Anthropic, Gemini, Mistral and Cohere models, including versioned model-name
+  prefix matching. `strelton.init` passes the default table and the event sink
+  so AI calls emit cost and token events automatically.
+- Weaviate query, data and aggregate managers are auto-instrumented alongside
+  Qdrant, Chroma, Pinecone and Milvus, with result counts from `.objects`.
 
 ### Changed
 

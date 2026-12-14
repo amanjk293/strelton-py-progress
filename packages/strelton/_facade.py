@@ -290,9 +290,9 @@ def init(
 
         instrument_sqlite3_module()
     with contextlib.suppress(Exception):
-        from .ai.ai import instrument_ai_modules
+        from .ai.ai import PriceTable, instrument_ai_modules
 
-        instrument_ai_modules()
+        instrument_ai_modules(price_table=PriceTable.with_defaults(), handler=sink)
     with contextlib.suppress(Exception):
         from .ai.langchain import instrument_langchain
 
