@@ -1,6 +1,6 @@
 # SCORECARD
 
-Generated: 2026-12-14T14:30:25Z
+Generated: 2026-12-14T14:37:10Z
 
 ## Catalog (from the workbook)
 
@@ -36,7 +36,7 @@ Generated: 2026-12-14T14:30:25Z
 |---|---|
 | Public symbols in runtime package | 728 |
 | Registered drills | 123 |
-| Done plan items | 182 |
+| Done plan items | 184 |
 
 ## Reference SDK baseline
 
