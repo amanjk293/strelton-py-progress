@@ -12,8 +12,8 @@ Generated from `strelton.__all__` and live signatures by `tools/gen_reference.py
 | `Span` | class | `(trace_id: 'str', span_id: 'str', parent_span_id: 'str', name: 'str', op: 'str', sampled: 'bool', tracestate: 'str' = '', baggage: 'Optional[Mapping[str, str]]' = None) -> 'None'` | `strelton.observability.tracing` |
 | `TraceContext` | class | `(trace_id: 'str', parent_span_id: 'str', sampled: 'bool' = True, tracestate: 'str' = '', baggage: 'Mapping[str, str]' = <factory>) -> None` | `strelton.observability.tracing` |
 | `Transport` | class | `(config: 'TransportConfig') -> 'None'` | `strelton.observability.transport` |
-| `TransportConfig` | class | `(endpoint: 'str', mode: 'str' = 'thread', max_queue: 'int' = 10000, timeout: 'float' = 2.0, max_retries: 'int' = 3, base_backoff: 'float' = 0.05, max_backoff: 'float' = 1.0, breaker_threshold: 'int' = 5, breaker_reset: 'float' = 5.0, headers: 'dict[str, str]' = <factory>, wire_version: 'str' = 'auto', workers: 'int' = 4, batch_size: 'int' = 10, batch_bytes: 'int' = 524288, compress: 'bool' = True, wire_format: 'str' = 'auto', spool_dir: 'str' = '', spool_max_events: 'int' = 100000, spool_max_bytes: 'int' = 104857600, spool_fsync: 'bool' = False) -> None` | `strelton.observability.transport` |
-| `__version__` | constant | `'1.4.2'` | `strelton` |
+| `TransportConfig` | class | `(endpoint: 'str', mode: 'str' = 'thread', max_queue: 'int' = 10000, timeout: 'float' = 2.0, max_retries: 'int' = 3, base_backoff: 'float' = 0.05, max_backoff: 'float' = 1.0, breaker_threshold: 'int' = 5, breaker_reset: 'float' = 5.0, headers: 'dict[str, str]' = <factory>, wire_version: 'str' = 'auto', workers: 'int' = 4, batch_size: 'int' = 10, batch_bytes: 'int' = 524288, compress: 'bool' = True, wire_format: 'str' = 'auto', spool_dir: 'str' = '', spool_max_events: 'int' = 100000, spool_max_bytes: 'int' = 104857600, spool_fsync: 'bool' = False, client_reports: 'bool' = False, queue_policy: 'str' = 'drop_newest', enqueue_timeout: 'float' = 0.0) -> None` | `strelton.observability.transport` |
+| `__version__` | constant | `'1.4.3'` | `strelton` |
 | `add_attachment` | function | `(data: 'Any' = None, filename: 'Optional[str]' = None, path: 'Optional[str]' = None, content_type: 'Optional[str]' = None, **options: 'Any') -> 'None'` | `strelton._facade` |
 | `add_breadcrumb` | function | `(category: str = 'default', message: Any = '', *, level: str = 'info', data: Optional[dict[str, Any]] = None, timestamp: Optional[float] = None, crumb: Optional[dict[str, Any]] = None, hint: Optional[dict[str, Any]] = None, **kwargs: Any) -> bool` | `strelton` |
 | `apply_remote_config` | function | `(remote: Any) -> bool` | `strelton` |
@@ -27,13 +27,14 @@ Generated from `strelton.__all__` and live signatures by `tools/gen_reference.py
 | `capture_session` | function | `(name: str, status: str, **kwargs: Any) -> Optional[str]` | `strelton` |
 | `clear_breadcrumbs` | function | `() -> None` | `strelton` |
 | `clear_dedupe` | function | `() -> None` | `strelton` |
-| `close` | function | `(timeout: Optional[float] = None) -> None` | `strelton` |
+| `close` | function | `(timeout: Optional[float] = 5.0) -> dict[str, Any]` | `strelton` |
 | `configure_scope` | function | `(callback: Optional[collections.abc.Callable[[Any], None]] = None, **values: Any) -> Any` | `strelton` |
 | `consent_scope` | function | `(categories: collections.abc.Iterable[str]) -> collections.abc.Iterator[None]` | `strelton.core.consent` |
 | `continue_trace` | function | `(headers: collections.abc.Mapping[str, Any]) -> Any` | `strelton` |
 | `end_session` | function | `(status: 'str' = 'ok') -> 'None'` | `strelton._facade` |
 | `flush` | function | `(timeout: Optional[float] = None) -> bool` | `strelton` |
 | `flush_async` | function | `(timeout: 'Optional[float]' = None, callback: 'Optional[Callable[..., Any]]' = None) -> 'bool'` | `strelton._facade` |
+| `flush_report` | function | `(timeout: Optional[float] = None) -> dict[str, Any]` | `strelton` |
 | `get_baggage` | function | `() -> 'Optional[str]'` | `strelton._facade` |
 | `get_breadcrumbs` | function | `() -> tuple[dict[str, Any], ...]` | `strelton` |
 | `get_consent` | function | `() -> tuple[str, ...]` | `strelton` |

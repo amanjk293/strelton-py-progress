@@ -105,7 +105,7 @@ class Connection:
     def envelope_url(self) -> str:
         if self.endpoint:
             return self.endpoint
-        return f"{self.origin}/api/{self.project}/envelope"
+        return f"{self.origin}/api/{self.project}/envelope/"
 
     def redacted(self) -> dict[str, Any]:
         return {

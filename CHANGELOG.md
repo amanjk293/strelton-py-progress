@@ -14,6 +14,40 @@ Entries are newest first and describe work landed in this repository.
   exists, so a failed GitHub release step can be retried without republishing.
 - Release checksums use asset basenames instead of `dist/` paths.
 
+## [1.4.3] - 2026-12-13
+
+### Added
+
+- `flush_report(timeout)` returns `flushed`, `remaining`, `queued`,
+  `timed_out`, `dropped`, `drop_reasons` and `elapsed` instead of hiding
+  delivery state behind a boolean. `close(timeout)` uses a five-second
+  deadline by default and returns the same report plus `stopped` and
+  `shutdown_remaining`.
+- `client_reports=True` sends a batched Sentry `client_report` envelope item
+  with `discarded_events` after local queue or backpressure drops.
+- `queue_policy="drop_newest"` or `"drop_oldest"` and `enqueue_timeout`
+  provide explicit queue backpressure. Drops are counted by reason.
+- Transport statistics expose `attempted`, `rejected`, `never_attempted`,
+  `http_attempts`, `last_status`, `last_error`, `last_retry_after` and queue
+  policy.
+
+### Fixed
+
+- Every queued event is attempted at least once before a permanent rejection
+  is declared. The circuit breaker no longer opens for terminal 4xx
+  responses, so a 400 endpoint cannot leave most of a 1,000-event batch
+  unattempted.
+- Envelopes use the standard `/api/<project>/envelope/` path and send
+  `Accept: application/x-sentry-envelope`; the no-slash path remains a
+  one-time fallback.
+- Long `Retry-After` values open a rate-limit window instead of blocking a
+  worker, while short values still retry with jittered backoff.
+- An exception explicitly passed to `capture_exception()` is not emitted a
+  second time by the unhandled-exception hook.
+- Attachment filenames and content types pass through the same redaction
+  policy as the rest of the event.
+- `close()` can no longer block indefinitely on a full queue.
+
 ## [1.4.2] - 2026-12-13
 
 ### Added

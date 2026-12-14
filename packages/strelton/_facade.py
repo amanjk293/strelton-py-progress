@@ -254,10 +254,13 @@ def init(
             "breaker_reset",
             "breaker_threshold",
             "compress",
+            "client_reports",
+            "enqueue_timeout",
             "headers",
             "max_backoff",
             "max_queue",
             "max_retries",
+            "queue_policy",
             "spool_fsync",
             "spool_max_bytes",
             "spool_max_events",
@@ -451,6 +454,8 @@ def capture_exception(
     event.update(extra)
     _apply_scope(event, scope)
     enriched = _deliver(state, event, Priority.ERROR)
+    with contextlib.suppress(Exception):
+        exc.__dict__["__strelton_captured__"] = True
     return str(enriched["event_id"])
 
 
@@ -815,21 +820,49 @@ def flush(timeout: Optional[float] = None) -> bool:
     return state.transport.flush(timeout)
 
 
-def close(timeout: Optional[float] = None) -> None:
+def flush_report(timeout: Optional[float] = None) -> dict[str, Any]:
+    state = _state
+    if state is None:
+        return {
+            "flushed": True,
+            "remaining": 0,
+            "queued": 0,
+            "timed_out": False,
+            "dropped": 0,
+            "drop_reasons": {},
+            "elapsed": 0.0,
+        }
+    return state.transport.flush_report(timeout)
+
+
+def close(timeout: Optional[float] = 5.0) -> dict[str, Any]:
     global _state
     from .observability.tracing import configure_tracing, set_span_sink
 
     set_span_sink(None)
     configure_tracing(False)
+    result: Optional[dict[str, Any]] = None
     with _LOCK:
         state = _state
         _state = None
         if state is not None:
             state.hooks.uninstall()
             uninstall_logging(state.breadcrumb_handler)
-            state.transport.close(timeout)
-            breadcrumb_clear()
+            result = state.transport.close(timeout)
+    breadcrumb_clear()
     _restore_lifecycle_handlers()
+    if result is not None:
+        return result
+    return {
+        "flushed": True,
+        "remaining": 0,
+        "queued": 0,
+        "timed_out": False,
+        "dropped": 0,
+        "drop_reasons": {},
+        "elapsed": 0.0,
+        "stopped": True,
+    }
 
 
 def is_initialized() -> bool:
@@ -973,6 +1006,25 @@ def _yield_gil() -> None:
         select.select((), (), (), 0)
 
 
+def _redact_attachment_metadata(
+    redactor: Any,
+    attachments: Any,
+) -> Any:
+    if not isinstance(attachments, list):
+        return redactor.redact(attachments)
+    result: list[Any] = []
+    for item in attachments:
+        if not isinstance(item, dict):
+            result.append(redactor.redact(item))
+            continue
+        copy = dict(item)
+        for key in ("name", "content_type"):
+            if key in copy:
+                copy[key] = redactor.redact(copy[key])
+        result.append(copy)
+    return result
+
+
 def _deliver(
     state: _State,
     event: dict[str, Any],
@@ -1021,7 +1073,9 @@ def _deliver(
         }
     enriched = redacted
     if attachments is not None:
-        enriched["attachments"] = attachments
+        enriched["attachments"] = _redact_attachment_metadata(
+            state.redactor, attachments
+        )
     scrubber = state.event_scrubber
     if scrubber is not None:
         try:
@@ -1187,6 +1241,7 @@ __all__ = [
     "end_session",
     "flush",
     "flush_async",
+    "flush_report",
     "get_baggage",
     "get_breadcrumbs",
     "get_consent",

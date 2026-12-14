@@ -25,7 +25,7 @@ def main() -> int:
         "environment": connection.environment == "staging",
         "region": connection.region == "eu-west",
         "envelope": connection.envelope_url
-        == "https://ingest.strelton.io/api/demo/envelope",
+        == "https://ingest.strelton.io/api/demo/envelope/",
         "public_warning": public.kind is KeyKind.PUBLIC and bool(public.warnings),
         "fingerprint": key_fingerprint(KEY) in repr(connection),
         "no_key_in_repr": KEY not in repr(connection),

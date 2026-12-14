@@ -54,6 +54,9 @@ class TransportConfig:
     spool_max_events: int = 100000
     spool_max_bytes: int = 100 * 1024 * 1024
     spool_fsync: bool = False
+    client_reports: bool = False
+    queue_policy: str = "drop_newest"
+    enqueue_timeout: float = 0.0
 
     def __post_init__(self) -> None:
         if self.mode not in {"inline", "thread", "at_exit", "dry_run"}:
@@ -72,6 +75,10 @@ class TransportConfig:
             raise ValueError("wire_format must be auto, event or envelope")
         if self.spool_max_events < 1 or self.spool_max_bytes < 1:
             raise ValueError("spool limits must be positive")
+        if self.queue_policy not in {"drop_newest", "drop_oldest"}:
+            raise ValueError("queue_policy must be drop_newest or drop_oldest")
+        if self.enqueue_timeout < 0:
+            raise ValueError("enqueue_timeout must not be negative")
 
 
 class Transport:
@@ -91,6 +98,18 @@ class Transport:
         self._spooled = 0
         self._failures = 0
         self._active = 0
+        self._attempted = 0
+        self._rejected = 0
+        self._never_attempted = 0
+        self._http_attempts = 0
+        self._last_status: Optional[int] = None
+        self._last_error = ""
+        self._last_retry_after: Optional[float] = None
+        self._drop_reasons: dict[str, int] = {}
+        self._client_reports_sent = 0
+        self._client_reports_failed = 0
+        self._last_flush: dict[str, Any] = {}
+        self._endpoint = config.endpoint
         self._wire_version = 1 if config.wire_version == "auto" else int(config.wire_version)
         self._open_until = 0.0
         self._rate_limited_until = 0.0
@@ -150,21 +169,56 @@ class Transport:
             with self._lock:
                 self._sent += 1
             return True
+        if self._stop.is_set():
+            with self._lock:
+                self._never_attempted += 1
+            self._record_drop("shutdown_drop")
+            return False
         if self._rate_limit_active():
             with self._lock:
                 self._rate_limited += 1
+                self._never_attempted += 1
+            self._record_drop("backpressure")
             return False
         item = (int(priority), next(self._sequence), event)
-        try:
-            self._queue.put_nowait(item)
-        except queue.Full:
-            if self._spool_event(event):
+        if self._enqueue(item, self._config.enqueue_timeout):
+            self._idle.clear()
+            return True
+        if self._spool_event(event):
+            return True
+        if self._config.queue_policy == "drop_oldest":
+            self._drop_oldest()
+            if self._enqueue(item, 0.0):
+                self._idle.clear()
                 return True
-            with self._lock:
-                self._dropped += 1
+        with self._lock:
+            self._never_attempted += 1
+        self._record_drop("queue_overflow")
+        return False
+
+    def _enqueue(
+        self,
+        item: tuple[int, int, dict[str, Any]],
+        timeout: float,
+    ) -> bool:
+        try:
+            if timeout > 0:
+                self._queue.put(item, timeout=timeout)
+            else:
+                self._queue.put_nowait(item)
+        except queue.Full:
             return False
-        self._idle.clear()
         return True
+
+    def _drop_oldest(self) -> None:
+        try:
+            _, _, _ = self._queue.get_nowait()
+        except queue.Empty:
+            return
+        self._queue.task_done()
+        with self._lock:
+            self._never_attempted += 1
+        self._record_drop("queue_overflow")
 
     def _spool_event(self, event: dict[str, Any]) -> bool:
         if self._spool is None:
@@ -178,6 +232,13 @@ class Transport:
         self._idle.clear()
         return True
 
+    def _record_drop(self, reason: str, count: int = 1) -> None:
+        if count <= 0:
+            return
+        with self._lock:
+            self._dropped += count
+            self._drop_reasons[reason] = self._drop_reasons.get(reason, 0) + count
+
     def _flush_at_exit(self) -> None:
         if self._stop.is_set():
             return
@@ -185,32 +246,112 @@ class Transport:
             self.close(timeout=2.0)
 
     def flush(self, timeout: Optional[float] = None) -> bool:
-        if self._config.mode in {"inline", "dry_run"}:
-            return True
-        if self._config.mode == "at_exit":
-            with self._lock:
-                pending = list(self._at_exit)
-                self._at_exit.clear()
-            ok = True
-            for event in pending:
-                ok = self._deliver_batch([event])[0] and ok
-            attempts = 0
-            while self._spool_pending():
-                attempts += 1
-                if attempts > 1000 or not self._drain_spool():
-                    return False
-            return ok and not self._spool_pending()
-        return self._idle.wait(timeout)
+        return bool(self.flush_report(timeout)["flushed"])
 
-    def close(self, timeout: Optional[float] = None) -> None:
+    def flush_report(self, timeout: Optional[float] = None) -> dict[str, Any]:
+        started = time.monotonic()
+        deadline = None if timeout is None else started + max(0.0, timeout)
+        if self._config.mode in {"inline", "dry_run"}:
+            result = self._flush_result(True, 0, 0, False)
+        elif self._config.mode == "at_exit":
+            result = self._flush_at_exit_report(deadline)
+        else:
+            wait = None if deadline is None else max(0.0, deadline - time.monotonic())
+            self._idle.wait(wait)
+            queued = self._queue.qsize()
+            spool_events = self._spool_stats()["events"]
+            remaining = queued + spool_events
+            with self._lock:
+                active = self._active
+            flushed = remaining == 0 and active == 0
+            timed_out = (
+                deadline is not None
+                and not flushed
+                and time.monotonic() >= deadline
+            )
+            result = self._flush_result(flushed, remaining, queued, timed_out)
+            result["spool_events"] = spool_events
+            result["active"] = active
+        if self._config.client_reports:
+            self._send_client_report()
+        stats = self.stats()
+        result["dropped"] = stats["dropped"]
+        result["drop_reasons"] = dict(stats["drop_reasons"])
+        result["elapsed"] = round(time.monotonic() - started, 4)
+        with self._lock:
+            self._last_flush = dict(result)
+        return result
+
+    def _flush_result(
+        self,
+        flushed: bool,
+        remaining: int,
+        queued: int,
+        timed_out: bool,
+    ) -> dict[str, Any]:
+        return {
+            "flushed": flushed,
+            "remaining": remaining,
+            "queued": queued,
+            "timed_out": timed_out,
+        }
+
+    def _flush_at_exit_report(self, deadline: Optional[float]) -> dict[str, Any]:
+        while deadline is None or time.monotonic() < deadline:
+            with self._lock:
+                if not self._at_exit:
+                    break
+                batch = self._at_exit[: self._config.batch_size]
+            self._deliver_batch(batch)
+            with self._lock:
+                del self._at_exit[: len(batch)]
+        while self._spool_pending() and (
+            deadline is None or time.monotonic() < deadline
+        ):
+            if not self._drain_spool():
+                break
+        with self._lock:
+            queued = len(self._at_exit)
+        spool_events = self._spool_stats()["events"]
+        remaining = queued + spool_events
+        timed_out = (
+            deadline is not None
+            and remaining > 0
+            and time.monotonic() >= deadline
+        )
+        result = self._flush_result(remaining == 0, remaining, queued, timed_out)
+        result["spool_events"] = spool_events
+        result["active"] = 0
+        return result
+
+    def _spool_stats(self) -> dict[str, int]:
+        if self._spool is None:
+            return {"events": 0, "bytes": 0}
+        try:
+            stats = self._spool.stats()
+        except Exception:
+            return {"events": 0, "bytes": 0}
+        return {"events": int(stats["events"]), "bytes": int(stats["bytes"])}
+
+    def close(self, timeout: Optional[float] = 5.0) -> dict[str, Any]:
+        result = self.flush_report(timeout)
         if self._config.mode == "thread":
-            self.flush(timeout)
             self._stop.set()
             for thread in self._threads:
                 thread.join(timeout)
             self._threads.clear()
-        elif self._config.mode == "at_exit":
-            self.flush(timeout)
+        else:
+            self._stop.set()
+        remaining = self._queue.qsize() + self._spool_stats()["events"]
+        with self._lock:
+            remaining += len(self._at_exit)
+        if remaining:
+            self._record_drop("shutdown_drop", remaining)
+            if self._config.client_reports:
+                self._send_client_report()
+        result["shutdown_remaining"] = remaining
+        result["stopped"] = True
+        return result
 
     def after_fork(self) -> None:
         self._lock = threading.Lock()
@@ -230,6 +371,18 @@ class Transport:
         self._retries = 0
         self._spooled = 0
         self._failures = 0
+        self._attempted = 0
+        self._rejected = 0
+        self._never_attempted = 0
+        self._http_attempts = 0
+        self._last_status = None
+        self._last_error = ""
+        self._last_retry_after = None
+        self._drop_reasons = {}
+        self._client_reports_sent = 0
+        self._client_reports_failed = 0
+        self._last_flush = {}
+        self._endpoint = self._config.endpoint
         self._rate_limited = 0
         self._rate_limited_until = 0.0
         self._rate_limit_reason = ""
@@ -248,7 +401,7 @@ class Transport:
             self._start_workers()
 
     def stats(self) -> dict[str, Any]:
-        spool = self._spool.stats() if self._spool is not None else {"events": 0, "bytes": 0}
+        spool = self._spool_stats()
         with self._lock:
             return {
                 "sent": self._sent,
@@ -261,6 +414,18 @@ class Transport:
                 "spooled": self._spooled,
                 "spool_events": spool["events"],
                 "spool_bytes": spool["bytes"],
+                "remaining": self._queue.qsize() + spool["events"],
+                "attempted": self._attempted,
+                "rejected": self._rejected,
+                "never_attempted": self._never_attempted,
+                "http_attempts": self._http_attempts,
+                "last_status": self._last_status,
+                "last_error": self._last_error,
+                "last_retry_after": self._last_retry_after,
+                "drop_reasons": dict(self._drop_reasons),
+                "client_reports_sent": self._client_reports_sent,
+                "client_reports_failed": self._client_reports_failed,
+                "last_flush": dict(self._last_flush),
                 "workers": self._config.workers,
                 "batch_size": self._config.batch_size,
                 "wire_format": self._config.wire_format,
@@ -270,6 +435,7 @@ class Transport:
                     0.0, round(self._rate_limited_until - time.monotonic(), 3)
                 ),
                 "rate_limit_reason": self._rate_limit_reason,
+                "queue_policy": self._config.queue_policy,
             }
 
     def purge(self) -> int:
@@ -389,11 +555,17 @@ class Transport:
         if self._rate_limit_active():
             with self._lock:
                 self._rate_limited += len(events)
+                self._never_attempted += len(events)
+            self._record_drop("backpressure", len(events))
             return False, False, [False] * len(events)
         if self._breaker_open():
             with self._lock:
                 self._failed += len(events)
+                self._never_attempted += len(events)
+            self._record_drop("backpressure", len(events))
             return False, False, [False] * len(events)
+        with self._lock:
+            self._attempted += len(events)
         ok, permanent, results = self._send_batch(events)
         sent = sum(1 for result in results if result)
         failed = len(events) - sent
@@ -401,9 +573,12 @@ class Transport:
             self._sent += sent
             if failed:
                 self._failed += failed
-                self._failures += 1
-                if self._failures >= self._config.breaker_threshold:
-                    self._open_until = time.monotonic() + self._config.breaker_reset
+                if permanent:
+                    self._rejected += failed
+                else:
+                    self._failures += 1
+                    if self._failures >= self._config.breaker_threshold:
+                        self._open_until = time.monotonic() + self._config.breaker_reset
             else:
                 self._failures = 0
         return ok, permanent, results
@@ -448,43 +623,46 @@ class Transport:
                 first[1] and second[1],
                 first[2] + second[2],
             )
-        ok, permanent, status = self._send_envelope_with_retry(events)
+        ok, _, status = self._send_envelope_with_retry(events)
         if ok:
             return True, False, [True] * len(events)
         if self._config.wire_format == "auto" and status in _ENVELOPE_FALLBACK:
             self._envelope_supported = False
-            first = self._send_individual(events[:1])
-            if not first[0]:
-                return False, first[1], [False] * len(events)
-            rest = self._send_individual(events[1:])
-            return (
-                rest[0],
-                first[1] and rest[1],
-                first[2] + rest[2],
-            )
-        return False, permanent, [False] * len(events)
+            return self._send_individual(events)
+        return self._send_individual(events, retries=0)
 
     def _send_individual(
-        self, events: list[dict[str, Any]]
+        self,
+        events: list[dict[str, Any]],
+        retries: Optional[int] = None,
     ) -> tuple[bool, bool, list[bool]]:
         results: list[bool] = []
         permanent = True
         for event in events:
-            sent, failed_permanently = self._send_with_retry(event)
+            sent, failed_permanently = self._send_with_retry(event, retries)
             results.append(sent)
             if not sent and not failed_permanently:
                 permanent = False
         return all(results), permanent, results
 
-    def _send_with_retry(self, event: dict[str, Any]) -> tuple[bool, bool]:
-        attempts = max(0, self._config.max_retries) + 1
+    def _send_with_retry(
+        self,
+        event: dict[str, Any],
+        retries: Optional[int] = None,
+    ) -> tuple[bool, bool]:
+        limit = self._config.max_retries if retries is None else retries
+        attempts = max(0, limit) + 1
         for attempt in range(attempts):
+            if self._rate_limit_active():
+                return False, False
             ok, retry_after, retryable = self._post(event)
             if ok:
                 return True, False
             if not retryable:
                 return False, True
             if attempt + 1 >= attempts:
+                return False, False
+            if retry_after is not None and retry_after > 5.0:
                 return False, False
             self._backoff(attempt, retry_after)
         return False, False
@@ -494,12 +672,16 @@ class Transport:
     ) -> tuple[bool, bool, int]:
         attempts = max(0, self._config.max_retries) + 1
         for attempt in range(attempts):
+            if self._rate_limit_active():
+                return False, False, 0
             ok, retry_after, retryable, status = self._post_envelope(events)
             if ok:
                 return True, False, status
             if not retryable:
                 return False, True, status
             if attempt + 1 >= attempts:
+                return False, False, status
+            if retry_after is not None and retry_after > 5.0:
                 return False, False, status
             self._backoff(attempt, retry_after)
         return False, False, 0
@@ -511,7 +693,7 @@ class Transport:
         )
         delay *= 0.5 + random.random()
         if retry_after is not None:
-            delay = min(delay, retry_after)
+            delay = max(delay, retry_after + 0.01)
         time.sleep(delay)
         with self._lock:
             self._retries += 1
@@ -562,6 +744,11 @@ class Transport:
         compressed: bool,
     ) -> tuple[bool, Optional[float], bool, int]:
         headers = {
+            "Accept": (
+                _ENVELOPE_TYPE
+                if content_type == _ENVELOPE_TYPE
+                else "application/json"
+            ),
             "Content-Type": content_type,
             "User-Agent": f"strelton-python/{__version__}",
             "X-Strelton-Wire": str(self._wire_version),
@@ -574,19 +761,42 @@ class Transport:
             payload = gzip.compress(payload)
             headers["Content-Encoding"] = "gzip"
         headers.update(self._config.headers)
+        result = self._request(self._endpoint, payload, headers)
+        if (
+            not result[0]
+            and result[3] in {404, 405}
+            and self._endpoint.endswith("/envelope/")
+        ):
+            self._endpoint = self._endpoint[:-1]
+            result = self._request(self._endpoint, payload, headers)
+        return result
+
+    def _request(
+        self,
+        endpoint: str,
+        payload: bytes,
+        headers: dict[str, str],
+    ) -> tuple[bool, Optional[float], bool, int]:
         request = urllib.request.Request(
-            self._config.endpoint,
+            endpoint,
             data=payload,
             headers=headers,
             method="POST",
         )
+        with self._lock:
+            self._http_attempts += 1
         try:
             with _suppress_http_requests(), urllib.request.urlopen(
                 request,
                 timeout=self._config.timeout,
             ) as response:
                 self._negotiate_wire(response.headers.get("X-Strelton-Wire"))
-                return 200 <= response.status < 300, None, False, response.status
+                status = int(response.status)
+                with self._lock:
+                    self._last_status = status
+                    self._last_error = ""
+                    self._last_retry_after = None
+                return 200 <= status < 300, None, False, status
         except urllib.error.HTTPError as exc:
             retry_after = _retry_after(exc.headers.get("Retry-After"))
             header = None
@@ -597,10 +807,55 @@ class Transport:
             header_seconds = _rate_limit_seconds(header)
             if exc.code == 429 or header_seconds is not None:
                 seconds = max(retry_after or 0.0, header_seconds or 0.0)
-                self._apply_rate_limit(seconds or 60.0, f"http_{exc.code}")
+                if seconds > 0:
+                    self._apply_rate_limit(seconds, f"http_{exc.code}")
+            with self._lock:
+                self._last_status = int(exc.code)
+                self._last_error = f"http_{exc.code}"
+                self._last_retry_after = retry_after
             return False, retry_after, _retryable_status(exc.code), exc.code
-        except Exception:
+        except Exception as exc:
+            with self._lock:
+                self._last_status = None
+                self._last_error = type(exc).__name__
+                self._last_retry_after = None
             return False, None, True, 0
+
+    def _send_client_report(self) -> bool:
+        with self._lock:
+            if not self._drop_reasons:
+                return True
+            snapshot = dict(self._drop_reasons)
+        payload = _encode_client_report(snapshot)
+        compressed = bool(self._config.compress) and self._compression_supported is not False
+        result = self._post_bytes(
+            payload,
+            content_type=_ENVELOPE_TYPE,
+            event_id=None,
+            batch_size=0,
+            compressed=compressed,
+        )
+        if not result[0] and compressed and result[3] in {400, 415}:
+            self._compression_supported = False
+            result = self._post_bytes(
+                payload,
+                content_type=_ENVELOPE_TYPE,
+                event_id=None,
+                batch_size=0,
+                compressed=False,
+            )
+        with self._lock:
+            if result[0]:
+                self._client_reports_sent += 1
+                for reason, count in snapshot.items():
+                    remaining = self._drop_reasons.get(reason, 0) - count
+                    if remaining > 0:
+                        self._drop_reasons[reason] = remaining
+                    else:
+                        self._drop_reasons.pop(reason, None)
+            else:
+                self._client_reports_failed += 1
+        return bool(result[0])
 
     def _negotiate_wire(self, value: Optional[str]) -> None:
         if value not in {"1", "2"}:
@@ -635,6 +890,32 @@ def _encode_envelope(events: list[dict[str, Any]]) -> bytes:
     return b"\n".join(chunks) + b"\n"
 
 
+def _encode_client_report(reasons: dict[str, int]) -> bytes:
+    body = json.dumps(
+        {
+            "timestamp": time.time(),
+            "discarded_events": [
+                {"reason": reason, "category": "default", "quantity": count}
+                for reason, count in sorted(reasons.items())
+            ],
+        },
+        separators=(",", ":"),
+    ).encode("utf-8")
+    header = {
+        "event_id": uuid.uuid4().hex,
+        "sent_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "sdk": {"name": "strelton-python", "version": __version__},
+    }
+    item = {"type": "client_report", "length": len(body)}
+    return b"\n".join(
+        (
+            json.dumps(header, separators=(",", ":")).encode("utf-8"),
+            json.dumps(item, separators=(",", ":")).encode("utf-8"),
+            body,
+        )
+    ) + b"\n"
+
+
 def _retryable_status(status: int) -> bool:
     return status in {408, 425, 429} or 500 <= status <= 599
 
@@ -661,7 +942,7 @@ def _retry_after(value: Optional[str]) -> Optional[float]:
         seconds = float(value)
     except ValueError:
         return None
-    return max(0.0, min(seconds, 5.0))
+    return max(0.0, min(seconds, 3600.0))
 
 
 __all__ = ["Priority", "Transport", "TransportConfig"]

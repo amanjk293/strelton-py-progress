@@ -215,13 +215,35 @@ process can recover work. Use a private directory owned by the process; the SDK
 does not encrypt spool files unless you provide your own encryption layer.
 
 `flush(timeout)` waits for the memory queue and spool to drain. It returns
-`False` when the timeout expires, leaving undelivered events queued. `close()`
-flushes and stops the workers.
+`False` when the timeout expires, leaving undelivered events queued.
+`flush_report(timeout)` returns the same wait as a dictionary with `flushed`,
+`remaining`, `queued`, `timed_out`, `dropped`, `drop_reasons`, `elapsed` and
+`active` or `spool_events`. `close(timeout)` uses a five-second deadline by
+default and returns the flush report plus `stopped` and `shutdown_remaining`.
+
+Envelopes post to `/api/<project>/envelope/` with
+`Accept: application/x-sentry-envelope`. If a receiver returns 404 or 405, the
+transport retries the no-slash path once. Native JSON requests send
+`Accept: application/json`.
 
 Transient failures (connection errors, timeouts, 408, 425, 429 and 5xx) are
-retried with backoff. Permanent 4xx responses are treated as terminal
-rejections and are not retried. `X-Strelton-Event-Id` is sent on every request
-so a receiver can deduplicate retries.
+retried with backoff and jitter. Permanent 4xx responses are treated as
+terminal rejections and are not retried. A long `Retry-After` opens a
+rate-limit window instead of blocking a worker. `X-Strelton-Event-Id` is sent
+on every request so a receiver can deduplicate retries.
+
+When the memory queue is full, the transport spools the event if `queue_dir`
+is configured. Without a spool, `queue_policy="drop_newest"` drops the new
+event and `queue_policy="drop_oldest"` removes the oldest queued event first.
+Set `enqueue_timeout` to a positive number of seconds to apply blocking
+backpressure before dropping. Every drop is counted by reason and exposed by
+`flush_report()`.
+
+`transport.stats()` reports `attempted`, `rejected`, `never_attempted`,
+`dropped`, `drop_reasons`, `last_status`, `last_error`, `last_retry_after`,
+`http_attempts`, `rate_limit_reason` and queue configuration. Set
+`client_reports=True` to send a batched Sentry `client_report` item with
+`discarded_events` after local drops.
 
 SIGTERM and SIGINT flush queued events before the previous handler runs. Forked
 children reset their transport and dedupe state, so the child can send its own
@@ -870,7 +892,7 @@ and is not presented here as available until its drill passes.
 ```bash
 bash tools/verify.sh
 PYTHONPATH=packages:tools python3 -m drillkit
-python3 tools/release_gate.py --version 1.4.2 --artifacts-dir dist
+python3 tools/release_gate.py --version 1.4.3 --artifacts-dir dist
 ```
 
 5. Add a changelog entry for user-visible changes and include evidence links in

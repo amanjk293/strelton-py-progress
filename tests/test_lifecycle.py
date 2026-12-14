@@ -12,6 +12,8 @@ from typing import ClassVar
 
 import pytest
 
+import strelton
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -113,6 +115,50 @@ time.sleep(30)
                 process.wait(timeout=5)
         assert process.returncode != 0
         assert server.requests
+
+
+def test_explicitly_captured_unhandled_exception_is_not_duplicated() -> None:
+    with _Server() as server:
+        script = """
+import sys
+import strelton
+
+strelton.init(
+    dsn=sys.argv[1],
+    mode="thread",
+    max_retries=0,
+    batch_size=1,
+    wire_format="event",
+)
+try:
+    raise ValueError("only once")
+except ValueError as exc:
+    strelton.capture_exception(exc)
+    raise
+"""
+        result = _run(script, server.dsn)
+        assert result.returncode != 0
+        assert len(server.requests) == 1
+
+
+def test_dedupe_window_zero_disables_suppression(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("STRELTON_DEDUPE_WINDOW", raising=False)
+    events: list[dict[str, object]] = []
+    assert strelton.init(
+        dsn="https://bra_pub_example@localhost/1",
+        dry_run=True,
+        handler=events.append,
+        dedupe_window=0,
+    )
+    try:
+        for _ in range(2):
+            try:
+                raise ValueError("repeated")
+            except ValueError:
+                strelton.capture_exception()
+    finally:
+        strelton.close()
+    assert len(events) == 2
 
 
 def test_fork_child_can_send_events() -> None:

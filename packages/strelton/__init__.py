@@ -2,7 +2,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Optional
 
-__version__ = "1.4.2"
+__version__ = "1.4.3"
 
 __path__.append(str(Path(__file__).with_name("_compat")))
 
@@ -336,10 +336,16 @@ def flush(timeout: Optional[float] = None) -> bool:
     return _flush(timeout)
 
 
-def close(timeout: Optional[float] = None) -> None:
+def flush_report(timeout: Optional[float] = None) -> dict[str, Any]:
+    from ._facade import flush_report as _flush_report
+
+    return _flush_report(timeout)
+
+
+def close(timeout: Optional[float] = 5.0) -> dict[str, Any]:
     from ._facade import close as _close
 
-    _close(timeout)
+    return _close(timeout)
 
 
 def is_initialized() -> bool:
@@ -487,6 +493,7 @@ __all__ = [
     "end_session",
     "flush",
     "flush_async",
+    "flush_report",
     "get_baggage",
     "get_breadcrumbs",
     "get_consent",
