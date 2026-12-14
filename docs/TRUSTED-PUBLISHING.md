@@ -27,9 +27,9 @@ Owner actions (cannot be done from the sandbox):
 
 1. Create or confirm a PyPI organization account with 2FA.
 2. Reserve each name above (publish a placeholder or use PyPI's name reservation flow).
-3. Add a Trusted Publisher for each distribution: owner `strelton`, repository `py`, workflow `publish.yml`, environment `pypi`.
+3. Add a Trusted Publisher for each distribution: owner `strelton`, repository `py`, workflow `publish.yml`, environment `release`.
 4. Do not create long-lived API tokens; OIDC trusted publishing only.
-5. Create the `pypi` environment in the GitHub repository.
+5. Create the `release` environment in the GitHub repository.
 
 ## Workflow
 
@@ -42,7 +42,7 @@ existing tag. It:
 3. builds the wheel and sdist and runs `twine check`;
 4. skips the PyPI upload when that version already exists, so a failed release
    step can be retried without republishing;
-5. publishes with `pypa/gh-action-pypi-publish` through OIDC in the `pypi`
+5. publishes with `pypa/gh-action-pypi-publish` through OIDC in the `release`
    environment when the version is new;
 6. creates `SHA256SUMS` and attaches the wheel, sdist and checksums to the
    GitHub release, creating the release if needed.
