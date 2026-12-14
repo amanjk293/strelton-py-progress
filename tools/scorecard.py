@@ -189,7 +189,8 @@ def build() -> dict[str, Any]:
         },
         "reference_baseline": reference_baseline(),
         "notes": [
-            "Reference SDK baseline recorded in EVIDENCE/comparison/baseline/REFERENCE.md (P-008 complete).",
+            "Reference SDK baseline recorded in "
+            "EVIDENCE/comparison/baseline/REFERENCE.md (P-008 complete).",
             "Implemented public symbols is a lower-bound proxy, not a capability count.",
             "The Reference comparison is a single-run harness, not a statistical benchmark.",
             "Init and capture configurations differ; read those rows as directional only.",

@@ -122,6 +122,9 @@ _IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 _IPV6 = re.compile(r"\b(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{1,4}\b")
 _ENTROPY_TOKEN = re.compile(r"[A-Za-z0-9+/_=-]{20,}")
 _DIGITS = re.compile(r"[0-9]")
+_NINE_DIGITS = re.compile(r"\d{9}")
+_NON_DIGITS = str.maketrans("", "", "0123456789")
+_NON_DIGIT_SEPARATORS = str.maketrans("", "", " .-")
 _HEX_BUILD = re.compile(r"[0-9a-fA-F]{7,40}")
 _UUID_BUILD = re.compile(
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
@@ -183,12 +186,13 @@ class RedactionPolicy:
 
 
 class _Context:
-    __slots__ = ("deadline", "ops", "seen", "stats")
+    __slots__ = ("deadline", "ops", "seen", "stats", "strings")
 
     def __init__(self, budget: float) -> None:
         self.deadline = time.thread_time() + max(0.0, budget)
         self.ops = 0
         self.seen: set[int] = set()
+        self.strings: dict[str, str] = {}
         self.stats = {
             "deadline": 0,
             "entropy": 0,
@@ -262,6 +266,10 @@ class Redactor:
             return self._string(value, context)
         if isinstance(value, (bytes, bytearray)):
             return {"__type__": type(value).__name__, "length": len(value)}
+        if safe and isinstance(value, Mapping):
+            return dict(value)
+        if safe and isinstance(value, (list, tuple, set, frozenset)):
+            return list(value)
         if depth > self._policy.max_depth:
             context.stats["truncated"] += 1
             return _MARKER
@@ -309,6 +317,17 @@ class Redactor:
         return {"__type__": type(value).__name__}
 
     def _string(self, text: str, context: _Context) -> str:
+        if len(text) >= 64:
+            cached = context.strings.get(text)
+            if cached is not None:
+                return cached
+            result = self._string_value(text, context)
+            if len(context.strings) < 64:
+                context.strings[text] = result
+            return result
+        return self._string_value(text, context)
+
+    def _string_value(self, text: str, context: _Context) -> str:
         if not text or text in {_MARKER, _TRUNCATED}:
             return text
         scan = text
@@ -325,9 +344,7 @@ class Redactor:
             )
         ):
             return _truncate_string(scan, self._policy.max_string, context)
-        digit_count = 0
-        if _DIGITS.search(scan) is not None:
-            digit_count = len(_DIGITS.findall(scan))
+        digit_count = len(scan) - len(scan.translate(_NON_DIGITS))
         lower = None
         if "PRIVATE KEY" in scan:
             scan = _replace(scan, _PRIVATE_KEY, _MARKER, context)
@@ -385,25 +402,29 @@ class Redactor:
             scan = _replace(scan, pattern, replacement, context)
         if "://" in scan and "@" in scan:
             scan = _redact_userinfo(scan, context)
-        if digit_count >= 13:
-            scan = _replace_validated(
-                scan, _CARD, _MARKER, _valid_card, context, "patterns"
-            )
-        if digit_count >= 9 and "-" in scan:
-            scan = _replace_validated(
-                scan, _SSN, _MARKER, _valid_ssn, context, "patterns"
-            )
-        if digit_count >= 12:
-            scan = _replace_validated(
-                scan, _AADHAAR, _MARKER, _valid_aadhaar, context, "patterns"
-            )
-        if digit_count >= 10:
-            scan = _replace_validated(
-                scan, _PHONE, _MARKER, _valid_phone, context, "patterns"
-            )
-            scan = _replace_validated(
-                scan, _PHONE_PLAIN, _MARKER, _valid_phone, context, "patterns"
-            )
+        if (
+            digit_count >= 9
+            and _NINE_DIGITS.search(scan.translate(_NON_DIGIT_SEPARATORS)) is not None
+        ):
+            if digit_count >= 13:
+                scan = _replace_validated(
+                    scan, _CARD, _MARKER, _valid_card, context, "patterns"
+                )
+            if "-" in scan:
+                scan = _replace_validated(
+                    scan, _SSN, _MARKER, _valid_ssn, context, "patterns"
+                )
+            if digit_count >= 12:
+                scan = _replace_validated(
+                    scan, _AADHAAR, _MARKER, _valid_aadhaar, context, "patterns"
+                )
+            if digit_count >= 10:
+                scan = _replace_validated(
+                    scan, _PHONE, _MARKER, _valid_phone, context, "patterns"
+                )
+                scan = _replace_validated(
+                    scan, _PHONE_PLAIN, _MARKER, _valid_phone, context, "patterns"
+                )
         if digit_count >= 1:
             has_upper = scan.lower() != scan
             if digit_count >= 4 and has_upper:
@@ -422,9 +443,11 @@ class Redactor:
             scan = _replace_validated(
                 scan, _UPI, _MARKER, _valid_upi, context, "patterns"
             )
-        if "." in scan or ":" in scan:
+        if digit_count and ("." in scan or ":" in scan):
             scan = self._redact_ips(scan, context)
-        if self._policy.entropy and len(scan) >= 20:
+        if self._policy.entropy and len(scan) >= 20 and (
+            digit_count or any(character in scan for character in "+/_=-")
+        ):
             scan = self._redact_entropy(scan, context)
         return _truncate_string(scan, self._policy.max_string, context)
 
@@ -452,6 +475,8 @@ class Redactor:
         return text
 
     def _redact_entropy(self, text: str, context: _Context) -> str:
+        if len(set(text)) < 12:
+            return text
         pieces: list[str] = []
         last = 0
         for match in _ENTROPY_TOKEN.finditer(text):

@@ -57,6 +57,9 @@ _IDENTITY = _new_identity()
 
 def process_identity() -> ProcessIdentity:
     global _IDENTITY
+    identity = _IDENTITY
+    if identity.pid == os.getpid():
+        return identity
     with _LOCK:
         if _IDENTITY.pid != os.getpid():
             _IDENTITY = _new_identity()

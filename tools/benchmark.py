@@ -13,17 +13,22 @@ import threading
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
+
+if TYPE_CHECKING:
+    from ingest.simulator import IngestServer
 
 REPO = Path(__file__).resolve().parents[1]
 for entry in (REPO / "packages", REPO / "tools"):
     if str(entry) not in sys.path:
         sys.path.insert(0, str(entry))
 
-from ingest.simulator import IngestServer
-
 
 _BASELINE_ENV = "STRELTON_BASELINE_SDK"
+
+
+def _ingest_server() -> Any:
+    return importlib.import_module("ingest.simulator").IngestServer
 
 
 def _baseline_module() -> Any:
@@ -84,7 +89,7 @@ def percentile(values: list[float], fraction: float) -> float:
     if not values:
         return 0.0
     ordered = sorted(values)
-    index = min(len(ordered) - 1, max(0, int(round(fraction * (len(ordered) - 1)))))
+    index = min(len(ordered) - 1, max(0, round(fraction * (len(ordered) - 1))))
     return ordered[index]
 
 
@@ -219,12 +224,7 @@ def _run_workers(
     starts = [sum(counts[:worker]) for worker in range(workers)]
 
     def capture(index: int) -> None:
-        if kind == "exception":
-            try:
-                raise RuntimeError(f"benchmark {index} {suffix}")
-            except Exception as exc:
-                capture_exception(exc)
-        elif kind == "mixed" and index % 2:
+        if kind == "exception" or (kind == "mixed" and index % 2):
             try:
                 raise RuntimeError(f"benchmark {index} {suffix}")
             except Exception as exc:
@@ -295,7 +295,7 @@ def latency_run(
     max_queue: int,
     attach_stacktrace: bool,
 ) -> Run:
-    server = IngestServer(fault="ok").start() if network and sdk == "strelton" else None
+    server = _ingest_server()(fault="ok").start() if network and sdk == "strelton" else None
     try:
         capture_message, capture_exception, close = _init(
             sdk,
@@ -352,7 +352,7 @@ def memory_run(
 ) -> Run:
     import tracemalloc
 
-    server = IngestServer(fault="ok").start() if network and sdk == "strelton" else None
+    server = _ingest_server()(fault="ok").start() if network and sdk == "strelton" else None
     try:
         capture_message, capture_exception, close = _init(
             sdk,
@@ -378,7 +378,7 @@ def memory_run(
                 tracemalloc.start()
                 tracemalloc.reset_peak()
             try:
-                samples, elapsed = _run_workers(
+                _samples, elapsed = _run_workers(
                     workers=workers,
                     events=events,
                     kind=kind,

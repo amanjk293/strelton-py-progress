@@ -101,6 +101,8 @@ class ErrorFilter:
             or simple in _FRAMEWORK_CONTROL_FLOW
         ) and self.control_flow == "drop":
             return FilterDecision(True, "control_flow")
+        if not self.types and not self.modules and not self.messages:
+            return FilterDecision(False)
         for ignored in self.types:
             if type_name == ignored or simple == ignored:
                 return FilterDecision(True, "exception_type")

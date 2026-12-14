@@ -35,8 +35,7 @@ class ConsentState:
         )
 
     def allows(self, category: str) -> bool:
-        with self._lock:
-            return category in self._categories
+        return category in self._categories
 
     def set(self, categories: Iterable[str]) -> None:
         normalized = _normalize(categories)
@@ -51,8 +50,7 @@ class ConsentState:
                 self._categories = self._categories - _normalize(categories)
 
     def snapshot(self) -> frozenset[str]:
-        with self._lock:
-            return self._categories
+        return self._categories
 
 
 _consent = ConsentState()

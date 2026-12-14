@@ -2,6 +2,8 @@ import builtins
 import os
 import re
 import sysconfig
+import threading
+import time
 import traceback
 from collections.abc import Iterable
 from functools import lru_cache
@@ -34,6 +36,42 @@ def _external_roots() -> tuple[str, ...]:
 
 
 _EXTERNAL_ROOTS = _external_roots()
+
+_ROOT_LOCK = threading.Lock()
+_ROOT_CACHE: Optional[tuple[float, str]] = None
+_ROOT_TTL = 60.0
+
+
+def _default_root() -> str:
+    global _ROOT_CACHE
+    cached = _ROOT_CACHE
+    now = time.monotonic()
+    if cached is not None and now - cached[0] < _ROOT_TTL:
+        return cached[1]
+    with _ROOT_LOCK:
+        cached = _ROOT_CACHE
+        now = time.monotonic()
+        if cached is None or now - cached[0] >= _ROOT_TTL:
+            cached = (now, os.path.abspath(os.getcwd()))
+            _ROOT_CACHE = cached
+        return cached[1]
+
+
+_ABS_CACHE: dict[tuple[str, str], str] = {}
+
+
+def _absolute_path(path: str) -> str:
+    if os.path.isabs(path):
+        return path
+    key = (_default_root(), path)
+    cached = _ABS_CACHE.get(key)
+    if cached is not None:
+        return cached
+    value = os.path.abspath(path)
+    if len(_ABS_CACHE) >= 2048:
+        _ABS_CACHE.clear()
+    _ABS_CACHE[key] = value
+    return value
 
 
 def normalize_message(text: str, max_length: int = 1024) -> str:
@@ -80,8 +118,8 @@ def capture_exception(
 
 def _resolve_roots(roots: Optional[Iterable[str]]) -> tuple[str, ...]:
     if roots is None:
-        return (os.path.abspath(os.getcwd()),)
-    return tuple(os.path.abspath(root) for root in roots)
+        return (_default_root(),)
+    return tuple(_absolute_path(root) for root in roots)
 
 
 def _snapshot(
@@ -285,7 +323,7 @@ def _frame_info(frame: Any, lineno: int, roots: tuple[str, ...]) -> dict[str, An
     filename = code.co_filename
     if not isinstance(filename, str):
         filename = ""
-    abs_path = os.path.abspath(filename) if filename else ""
+    abs_path = _absolute_path(filename) if filename else ""
     module = frame.f_globals.get("__name__", "")
     if not isinstance(module, str) or not module:
         module = _module_from_path(filename)

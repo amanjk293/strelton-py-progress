@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import atexit
+import itertools
 import json
 import queue
 import random
@@ -54,7 +55,7 @@ class Transport:
             queue.PriorityQueue(maxsize=config.max_queue)
         )
         self._lock = threading.Lock()
-        self._sequence = 0
+        self._sequence = itertools.count(1)
         self._sent = 0
         self._failed = 0
         self._dropped = 0
@@ -100,16 +101,15 @@ class Transport:
             with self._lock:
                 self._rate_limited += 1
             return False
-        with self._lock:
-            self._sequence += 1
-            item = (int(priority), self._sequence, event)
+        item = (int(priority), next(self._sequence), event)
         try:
             self._queue.put_nowait(item)
         except queue.Full:
             with self._lock:
                 self._dropped += 1
             return False
-        self._idle.clear()
+        if self._idle.is_set():
+            self._idle.clear()
         return True
 
     def flush(self, timeout: Optional[float] = None) -> bool:
@@ -209,10 +209,14 @@ class Transport:
         return ok
 
     def _breaker_open(self) -> bool:
+        if self._open_until <= time.monotonic():
+            return False
         with self._lock:
             return self._open_until > time.monotonic()
 
     def _rate_limit_active(self) -> bool:
+        if self._rate_limited_until <= time.monotonic():
+            return False
         with self._lock:
             return self._rate_limited_until > time.monotonic()
 

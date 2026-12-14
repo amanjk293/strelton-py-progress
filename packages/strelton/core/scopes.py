@@ -280,10 +280,14 @@ def isolation(**values: Any) -> Iterator[None]:
 
 
 def merged() -> dict[str, Any]:
+    isolation_frames = _isolation.get()
+    current_frames = _current.get()
+    if not _global and not isolation_frames and not current_frames:
+        return {}
     result = global_values()
-    for frame in _isolation.get():
+    for frame in isolation_frames:
         result.update(frame)
-    for frame in _current.get():
+    for frame in current_frames:
         result.update(frame)
     return result
 

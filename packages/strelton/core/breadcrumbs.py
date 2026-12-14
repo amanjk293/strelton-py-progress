@@ -84,6 +84,8 @@ def add_breadcrumb(
 
 
 def get_breadcrumbs() -> tuple[dict[str, Any], ...]:
+    if not _BUFFER:
+        return ()
     with _LOCK:
         return tuple(dict(item) for item in _BUFFER)
 

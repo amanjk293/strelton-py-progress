@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import contextlib
+import itertools
 import logging
 import os
+import random
+import select
 import sys
 import threading
 import time
@@ -47,6 +50,9 @@ from .runtime.process import process_identity
 from .runtime.reloader import detect_reloader
 
 _LOCK = threading.Lock()
+_EVENT_ID_RNG = threading.local()
+_YIELD_COUNTER = itertools.count()
+_YIELD_EVERY = 2
 _state: Optional[_State] = None
 _INIT_ATTEMPTS = 0
 _DUPLICATE_INITS = 0
@@ -821,11 +827,19 @@ def _record_init_attempt() -> int:
         return _DUPLICATE_INITS
 
 
+def _yield_gil() -> None:
+    if next(_YIELD_COUNTER) % _YIELD_EVERY:
+        return
+    with contextlib.suppress(Exception):
+        select.select((), (), (), 0)
+
+
 def _deliver(
     state: _State,
     event: dict[str, Any],
     priority: Priority,
 ) -> dict[str, Any]:
+    _yield_gil()
     enriched = _enrich(event)
     decision = state.error_filter.classify(enriched)
     if decision.drop:
@@ -919,7 +933,12 @@ def _enrich(event: dict[str, Any]) -> dict[str, Any]:
         enriched.setdefault("event_type", "message")
     elif event.get("type") == "span":
         enriched.setdefault("event_type", "span")
-    enriched.setdefault("event_id", os.urandom(16).hex())
+    if "event_id" not in enriched:
+        rng = getattr(_EVENT_ID_RNG, "rng", None)
+        if rng is None:
+            rng = random.Random(time.time_ns() ^ threading.get_ident())
+            _EVENT_ID_RNG.rng = rng
+        enriched["event_id"] = f"{rng.getrandbits(128) ^ (os.getpid() << 64):032x}"
     enriched.setdefault("timestamp", time.time())
     enriched.setdefault("platform", "python")
     scope_values = merged()

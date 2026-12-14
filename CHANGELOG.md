@@ -6,6 +6,39 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Entries are newest first and describe work landed in this repository.
 
+## [1.3.7] - 2026-12-14
+
+### Performance
+
+- Removed the per-event `os.urandom` call used for event IDs. It occasionally
+  blocked for hundreds of milliseconds under load; event IDs now come from a
+  thread-local PRNG, mix in the PID so forked workers do not repeat sequences,
+  and keep the same 32-character hex shape.
+- Hand the GIL to other threads every two deliveries with a zero-timeout
+  `select`. Concurrent capture keeps near single-thread tail latency without
+  the syscall stalls that `os.urandom` introduced.
+- Cached the working directory used for stack roots and relative frame paths.
+  `capture_exception` no longer calls `os.getcwd()` or `os.path.abspath()` for
+  every frame on every event; the path cache is keyed by the cached working
+  directory so `chdir` cannot leave stale absolute paths.
+- Redaction counts digits in one pass, gates numeric patterns on a cheap
+  nine-digit probe, skips entropy scans for low-diversity strings, and reuses
+  the redacted form of repeated long strings within one event.
+- `process_identity()` returns the cached identity without taking a lock while
+  the PID is unchanged; scopes, breadcrumbs, consent, filters, telemetry,
+  transport sequencing and lazy facade lookups take their fast paths.
+
+Benchmark on 4 vCPU, 4 KiB payload, 3,000 events, network ingest, median of 5:
+messages at 4-10 workers P50 0.09 ms, P99 0.16-0.17 ms, 9.5k-10.0k events/s;
+exceptions P50 0.14 ms, P99 0.23-0.24 ms, P999 0.29-0.55 ms, 6.6k-6.8k
+events/s. Exception P999 was 78-226 ms before. Full tables:
+`docs/workbook/EVIDENCE/comparison/baseline/STRELTON-1.3.7.md`.
+
+### Fixed
+
+- Release gate no longer fails when the current version tag points at an
+  earlier commit; the version is advanced to 1.3.7.
+
 ## [1.3.6] - 2026-12-14
 
 ### Changed

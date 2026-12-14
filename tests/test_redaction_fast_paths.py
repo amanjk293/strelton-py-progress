@@ -25,3 +25,13 @@ def test_build_ids_are_preserved():
 def test_zero_budget_fails_closed():
     redactor = Redactor(RedactionPolicy(budget_seconds=0.0))
     assert redactor.redact({"message": "hello"}) == "[Filtered]"
+
+
+def test_repeated_long_string_uses_same_redacted_value():
+    redactor = Redactor(RedactionPolicy())
+    text = "card 4111 1111 1111 1111 " + "x" * 128
+    result = redactor.redact(
+        {"message": text, "exception": {"values": [{"value": text}]}}
+    )
+    assert result["message"] == result["exception"]["values"][0]["value"]
+    assert "4111 1111 1111 1111" not in result["message"]

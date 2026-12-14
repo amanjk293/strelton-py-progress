@@ -2,9 +2,12 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Optional
 
-__version__ = "1.3.6"
+__version__ = "1.3.7"
 
 __path__.append(str(Path(__file__).with_name("_compat")))
+
+_capture_exception_impl: Optional[Callable[..., Optional[str]]] = None
+_capture_message_impl: Optional[Callable[..., Optional[str]]] = None
 
 _LAZY = {
     "CheckInError": ("jobs", "CheckInError"),
@@ -85,9 +88,13 @@ def init(
 
 
 def capture_exception(exc: Any = None, **extra: Any) -> Optional[str]:
-    from ._facade import capture_exception as _capture_exception
-
-    return _capture_exception(exc, **extra)
+    global _capture_exception_impl
+    impl = _capture_exception_impl
+    if impl is None:
+        from ._facade import capture_exception as _capture
+        impl = _capture
+        _capture_exception_impl = _capture
+    return impl(exc, **extra)
 
 
 def get_remote_config() -> dict[str, Any]:
@@ -232,9 +239,13 @@ def capture_message(
     severity: Optional[str] = None,
     **extra: Any,
 ) -> Optional[str]:
-    from ._facade import capture_message as _capture_message
-
-    return _capture_message(message, severity, **extra)
+    global _capture_message_impl
+    impl = _capture_message_impl
+    if impl is None:
+        from ._facade import capture_message as _capture
+        impl = _capture
+        _capture_message_impl = _capture
+    return impl(message, severity, **extra)
 
 
 def configure_scope(
