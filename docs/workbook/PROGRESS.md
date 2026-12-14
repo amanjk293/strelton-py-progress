@@ -225,3 +225,4 @@ See `docs/workbook/DECISIONS.md` and workbook section 1.4 (Q-P1..Q-P11).
 | P-155 | Version 2.0.0, changelog, README, package README and generated reference refresh | done | `packages/strelton/__init__.py`, `CHANGELOG.md`, `README.md`, `docs/reference/` |
 
 The Hug adapter is included, but there is no `strelton[hug]` extra: Hug pins Falcon 2.0 and cannot coexist with the modern Falcon extra in one lockfile. Install `hug` directly when needed. Optional AI, Airflow and OpenSearch dependencies carry Python-version markers where upstream support starts above the 3.9 floor.
+| P-156 | Post-release 2.0.0 capture-latency regression check against v1.3.7 on the same host, with five repeats and raw JSON evidence | done | `docs/workbook/EVIDENCE/comparison/baseline/STRELTON-2.0.0.md`, `docs/workbook/EVIDENCE/comparison/baseline/STRELTON-2.0.0.json` |
