@@ -29,6 +29,8 @@ Entries are newest first and describe work landed in this repository.
   free-threaded builds.
 - Framework drills pass on CPython 3.15 with the optional Django, Flask and
   FastAPI dependencies installed.
+- PyPI wheel installs verified on CPython 3.11 through 3.15; the installed CLI
+  and all 215 modules load on CPython 3.15.
 - Conformance, Ruff, mypy, release gate and the full drill suite pass.
 
 ## [1.3.2] - 2026-12-14

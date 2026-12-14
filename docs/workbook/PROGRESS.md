@@ -199,6 +199,7 @@ Status values: `done`, `in_progress`, `todo`, `partial`, `blocked`.
 | P-143 | Reference SDK 3.1.0 parity: crons module, APScheduler monitor conversion, HTTP server span attributes, longest rate-limit window and safe regex matching | done | `packages/strelton/crons.py`, `packages/strelton/integrations/apscheduler.py`, `packages/strelton/integrations/web.py`, `packages/strelton/core/matching.py`, `tools/drills/sdk_parity_drill.py`, `docs/adr/0095-reference-sdk-parity.md` |
 | P-144 | Publish 1.3.0 and 1.3.1 wheels to PyPI, complete the wheel contents, add the APScheduler extra, rewrite the README and support self-hosted DSN allowlists | done | `packages/strelton/pyproject.toml`, `packages/strelton/core/config.py`, `packages/strelton/_facade.py`, `README.md`, `CHANGELOG.md`, `https://pypi.org/project/strelton/` |
 | P-145 | Publish 1.3.2 wheel and sdist to PyPI with the current positioning, runnable README examples, PyPI classifiers and project URLs, a public contract test suite and refreshed provenance | done | `README.md`, `packages/strelton/pyproject.toml`, `tests/`, `tools/verify.sh`, `tools/conformance.py`, `docs/release/`, `https://pypi.org/project/strelton/1.3.2/` |
+| P-146 | Publish 1.3.3 with CPython 3.14 and 3.15 classifiers, compatibility coverage through free-threaded 3.15 and PyPI installs verified on 3.11 through 3.15 | done | `packages/strelton/pyproject.toml`, `tools/compat_matrix.py`, `docs/workbook/COMPAT.md`, `README.md`, `CHANGELOG.md`, `https://pypi.org/project/strelton/1.3.3/` |
 
 ## Checkpoints
 
