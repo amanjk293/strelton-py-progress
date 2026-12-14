@@ -313,6 +313,12 @@ def init(
         from .integrations.messaging_auto import install_messaging_instrumentation
 
         install_messaging_instrumentation(handler=sink)
+    with contextlib.suppress(Exception):
+        from .integrations.orchestration_auto import (
+            install_orchestration_instrumentation,
+        )
+
+        install_orchestration_instrumentation(handler=sink)
     instrument_http()
     if config.profiling:
         from .profiler import start_profiler

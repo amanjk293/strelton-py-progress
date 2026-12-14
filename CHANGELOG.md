@@ -39,6 +39,9 @@ Entries are newest first and describe work landed in this repository.
 - NATS publish/request, Google Pub/Sub publish, Azure Service Bus send and
   AWS SQS send/receive calls are auto-instrumented with messaging spans,
   trace-header propagation where the protocol supports it, and error events.
+- Airflow `BaseOperator.execute`, Temporal `Client.start_workflow` and
+  `Client.execute_workflow`, and Prefect `Task.run` are auto-instrumented with
+  orchestration spans and success/error events.
 
 ### Changed
 
