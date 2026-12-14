@@ -443,6 +443,10 @@ def kube_health() -> DrillResult:
     return _json_drill("kube-health", "kube_health_drill.py")
 
 
+def notifications() -> DrillResult:
+    return _json_drill("notifications", "notifications_drill.py")
+
+
 def batch() -> DrillResult:
     return _json_drill("batch", "batch_drill.py")
 

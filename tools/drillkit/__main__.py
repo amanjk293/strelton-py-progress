@@ -74,6 +74,7 @@ from .drills import (
     n_plus_one,
     network_reliability,
     notebooks,
+    notifications,
     orchestration,
     os_spawn,
     otel_bridge,
@@ -631,6 +632,11 @@ REGISTRY = {
         "kube-health",
         "Kubernetes pod phase, restart and waiting-reason health",
         kube_health,
+    ),
+    "notifications": Drill(
+        "notifications",
+        "Slack, Teams, Discord, PagerDuty and issue-tracker alert routing",
+        notifications,
     ),
     "vector-stores": Drill(
         "vector-stores",

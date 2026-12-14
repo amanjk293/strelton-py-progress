@@ -45,6 +45,9 @@ Entries are newest first and describe work landed in this repository.
 - Kubernetes pod listings are instrumented with `kube.health` spans and
   `kube_health` events covering phases, restarts, CrashLoopBackOff,
   ImagePullBackOff and not-ready containers.
+- Enterprise alert routing supports Slack, Teams, Discord and PagerDuty
+  webhooks with severity filtering and fingerprint deduplication, plus issue
+  creation for GitHub, GitLab, Jira and Linear.
 
 ### Changed
 
