@@ -74,12 +74,40 @@ jobs:
     environment: pypi
     permissions:
       id-token: write
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: dist
           path: dist
-      - uses: pypa/gh-action-pypi-publish@release/v1
+      - name: Check whether this version is already on PyPI
+        id: pypi
+        run: |
+          exists=$(python - <<'PY'
+          import json
+          import os
+          import urllib.error
+          import urllib.request
+
+          version = os.environ["RELEASE_TAG"].removeprefix("v")
+          url = f"https://pypi.org/pypi/strelton/{version}/json"
+          try:
+              with urllib.request.urlopen(url, timeout=15) as response:
+                  json.load(response)
+          except urllib.error.HTTPError as error:
+              if error.code != 404:
+                  raise
+              print("false")
+          else:
+              print("true")
+          PY
+          )
+          echo "exists=$exists" >> "$GITHUB_OUTPUT"
+          echo "strelton $RELEASE_TAG already on PyPI: $exists"
+      - name: Publish distributions
+        if: steps.pypi.outputs.exists != 'true'
+        uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: dist/
 

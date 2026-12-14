@@ -33,13 +33,16 @@ existing tag. It:
    `packages/strelton/pyproject.toml`;
 2. runs `bash tools/verify.sh`;
 3. builds the wheel and sdist and runs `twine check`;
-4. publishes with `pypa/gh-action-pypi-publish` through OIDC in the `pypi`
-   environment;
-5. creates `SHA256SUMS` and attaches the wheel, sdist and checksums to the
+4. skips the PyPI upload when that version already exists, so a failed release
+   step can be retried without republishing;
+5. publishes with `pypa/gh-action-pypi-publish` through OIDC in the `pypi`
+   environment when the version is new;
+6. creates `SHA256SUMS` and attaches the wheel, sdist and checksums to the
    GitHub release, creating the release if needed.
 
 A failed release step can be retried without republishing by re-running only
-the failed `release` job.
+the failed `release` job. New versions still require a matching trusted
+publisher on PyPI.
 
 ## Local release dry run (no publish)
 
