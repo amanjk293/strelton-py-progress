@@ -12,12 +12,17 @@ from strelton.observability.tracing import start_span
 
 _MARKER = "__strelton_agent_framework__"
 
+_ORIGINAL_ATTR = "__strelton_original__"
+_HANDLER_ATTR = "__strelton_handler__"
+
 _SPECS = {
     "crewai": (("Crew", ("kickoff", "kickoff_async", "kickoff_for_each")),),
     "pydantic_ai": (("Agent", ("run", "run_sync")),),
     "autogen": (("ConversableAgent", ("generate_reply", "initiate_chat")),),
+    "autogen_agentchat.agents": (("AssistantAgent", ("run",)),),
     "semantic_kernel": (("Kernel", ("invoke", "invoke_prompt")),),
     "agno": (("Agent", ("run", "arun")),),
+    "agno.agent": (("Agent", ("run", "arun")),),
     "agents": (("Runner", ("run", "run_sync")),),
 }
 
@@ -25,10 +30,14 @@ _FRAMEWORK_NAMES = {
     "crewai": "crewai",
     "pydantic_ai": "pydantic_ai",
     "autogen": "autogen",
+    "autogen_agentchat.agents": "autogen",
     "semantic_kernel": "semantic_kernel",
     "agno": "agno",
+    "agno.agent": "agno",
     "agents": "openai_agents",
 }
+
+_ROOTS = {module_name.split(".", 1)[0] for module_name in _SPECS}
 
 
 def _finish(
@@ -118,10 +127,19 @@ def _install_method(
     handler: Optional[Callable[[dict[str, Any]], Any]],
 ) -> bool:
     original = getattr(cls, method, None)
-    if not callable(original) or getattr(original, _MARKER, False):
+    if not callable(original):
         return False
+    if getattr(original, _MARKER, False):
+        existing_handler = getattr(original, "__strelton_handler__", None)
+        if handler is None or existing_handler is handler or existing_handler == handler:
+            return False
+        original = getattr(original, "__strelton_original__", None)
+        if not callable(original):
+            return False
     wrapper = _instrument_method(original, framework, method, handler)
     setattr(wrapper, _MARKER, True)
+    setattr(wrapper, _ORIGINAL_ATTR, original)
+    setattr(wrapper, _HANDLER_ATTR, handler)
     descriptor = inspect.getattr_static(cls, method, None)
     try:
         if isinstance(descriptor, (classmethod, staticmethod)):
@@ -134,7 +152,7 @@ def _install_method(
 
 
 def _on_agent_framework_import(name: str) -> None:
-    if name.split(".", 1)[0] in _SPECS:
+    if name.split(".", 1)[0] in _ROOTS:
         instrument_agent_frameworks()
 
 

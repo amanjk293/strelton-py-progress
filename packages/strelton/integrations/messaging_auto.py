@@ -11,6 +11,9 @@ from strelton.core.import_hook import register_import_callback
 from strelton.integrations.queues import publish_span
 
 _MARKER = "__strelton_messaging__"
+
+_ORIGINAL_ATTR = "__strelton_original__"
+_HANDLER_ATTR = "__strelton_handler__"
 _ROOTS = frozenset({"nats", "google", "azure", "botocore"})
 
 
@@ -37,11 +40,29 @@ def _emit(
     )
 
 
-def _patch(cls: Any, method: str, wrapper: Callable[..., Any]) -> bool:
+def _patch(
+    cls: Any,
+    method: str,
+    factory: Callable[
+        [Callable[..., Any], Optional[Callable[[dict[str, Any]], Any]]],
+        Callable[..., Any],
+    ],
+    handler: Optional[Callable[[dict[str, Any]], Any]],
+) -> bool:
     original = getattr(cls, method, None)
-    if not callable(original) or getattr(original, _MARKER, False):
+    if not callable(original):
         return False
+    if getattr(original, _MARKER, False):
+        existing_handler = getattr(original, "__strelton_handler__", None)
+        if handler is None or existing_handler is handler or existing_handler == handler:
+            return False
+        original = getattr(original, "__strelton_original__", None)
+        if not callable(original):
+            return False
+    wrapper = factory(original, handler)
     setattr(wrapper, _MARKER, True)
+    setattr(wrapper, _ORIGINAL_ATTR, original)
+    setattr(wrapper, _HANDLER_ATTR, handler)
     try:
         setattr(cls, method, wrapper)
     except (AttributeError, TypeError):
@@ -49,60 +70,64 @@ def _patch(cls: Any, method: str, wrapper: Callable[..., Any]) -> bool:
     return True
 
 
-def _nats_publish(
+def _nats_call(
     original: Callable[..., Any],
     handler: Optional[Callable[[dict[str, Any]], Any]],
+    operation: str,
 ) -> Callable[..., Any]:
+    signature = inspect.signature(original)
+
+    def merged_arguments(
+        self: Any, subject: str, payload: Any, args: tuple[Any, ...], kwargs: dict[str, Any]
+    ) -> Any:
+        bound = signature.bind(self, subject, payload, *args, **kwargs)
+        current = bound.arguments.get("headers")
+        return bound, current
+
     if inspect.iscoroutinefunction(original):
 
         @functools.wraps(original)
         async def async_wrapper(
-            self: Any,
-            subject: str,
-            payload: Any = b"",
-            headers: Any = None,
-            **kwargs: Any,
+            self: Any, subject: str, payload: Any = b"", *args: Any, **kwargs: Any
         ) -> Any:
             started = time.perf_counter()
+            bound, current = merged_arguments(self, subject, payload, args, kwargs)
             try:
                 with publish_span(
-                    str(subject),
-                    attributes={"messaging.system": "nats"},
+                    str(subject), attributes={"messaging.system": "nats"}
                 ) as envelope:
-                    merged = dict(headers or {})
-                    merged.update(envelope.headers)
-                    result = await original(
-                        self, subject, payload, headers=merged, **kwargs
-                    )
+                    bound.arguments["headers"] = {
+                        **(current if isinstance(current, dict) else {}),
+                        **envelope.headers,
+                    }
+                    result = await original(*bound.args, **bound.kwargs)
             except Exception as exc:
-                _emit(handler, "nats", "publish", str(subject), started, exc)
+                _emit(handler, "nats", operation, str(subject), started, exc)
                 raise
-            _emit(handler, "nats", "publish", str(subject), started)
+            _emit(handler, "nats", operation, str(subject), started)
             return result
 
         return async_wrapper
 
     @functools.wraps(original)
     def wrapper(
-        self: Any,
-        subject: str,
-        payload: Any = b"",
-        headers: Any = None,
-        **kwargs: Any,
+        self: Any, subject: str, payload: Any = b"", *args: Any, **kwargs: Any
     ) -> Any:
         started = time.perf_counter()
+        bound, current = merged_arguments(self, subject, payload, args, kwargs)
         try:
             with publish_span(
-                str(subject),
-                attributes={"messaging.system": "nats"},
+                str(subject), attributes={"messaging.system": "nats"}
             ) as envelope:
-                merged = dict(headers or {})
-                merged.update(envelope.headers)
-                result = original(self, subject, payload, headers=merged, **kwargs)
+                bound.arguments["headers"] = {
+                    **(current if isinstance(current, dict) else {}),
+                    **envelope.headers,
+                }
+                result = original(*bound.args, **bound.kwargs)
         except Exception as exc:
-            _emit(handler, "nats", "publish", str(subject), started, exc)
+            _emit(handler, "nats", operation, str(subject), started, exc)
             raise
-        _emit(handler, "nats", "publish", str(subject), started)
+        _emit(handler, "nats", operation, str(subject), started)
         return result
 
     return wrapper
@@ -113,14 +138,16 @@ def _google_publish(
     handler: Optional[Callable[[dict[str, Any]], Any]],
 ) -> Callable[..., Any]:
     @functools.wraps(original)
-    def wrapper(self: Any, topic: str, data: Any = b"", **kwargs: Any) -> Any:
+    def wrapper(
+        self: Any, topic: str, data: Any = b"", *args: Any, **kwargs: Any
+    ) -> Any:
         started = time.perf_counter()
         try:
             with publish_span(
                 str(topic),
                 attributes={"messaging.system": "google_pubsub"},
             ):
-                result = original(self, topic, data, **kwargs)
+                result = original(self, topic, data, *args, **kwargs)
         except Exception as exc:
             _emit(handler, "google_pubsub", "publish", str(topic), started, exc)
             raise
@@ -235,41 +262,35 @@ def install_messaging_instrumentation(
         client = getattr(nats, "Client", None)
         if client is not None:
             for method in ("publish", "request"):
-                original = getattr(client, method, None)
-                if callable(original) and _patch(
-                    client, method, _nats_publish(original, handler)
+                if _patch(
+                    client,
+                    method,
+                    functools.partial(_nats_call, operation=method),
+                    handler,
                 ):
                     patched.append(f"nats.aio.client.Client.{method}")
 
     pubsub = module("google.cloud.pubsub_v1")
     if pubsub is not None:
         publisher = getattr(pubsub, "PublisherClient", None)
-        if publisher is not None:
-            original = getattr(publisher, "publish", None)
-            if callable(original) and _patch(
-                publisher, "publish", _google_publish(original, handler)
-            ):
-                patched.append("google.cloud.pubsub_v1.PublisherClient.publish")
+        if publisher is not None and _patch(
+            publisher, "publish", _google_publish, handler
+        ):
+            patched.append("google.cloud.pubsub_v1.PublisherClient.publish")
 
     servicebus = module("azure.servicebus")
     if servicebus is not None:
         sender = getattr(servicebus, "ServiceBusSender", None)
-        if sender is not None:
-            original = getattr(sender, "send_messages", None)
-            if callable(original) and _patch(
-                sender, "send_messages", _azure_send(original, handler)
-            ):
-                patched.append("azure.servicebus.ServiceBusSender.send_messages")
+        if sender is not None and _patch(
+            sender, "send_messages", _azure_send, handler
+        ):
+            patched.append("azure.servicebus.ServiceBusSender.send_messages")
 
     botocore = module("botocore.client")
     if botocore is not None:
         base = getattr(botocore, "BaseClient", None)
-        if base is not None:
-            original = getattr(base, "_make_api_call", None)
-            if callable(original) and _patch(
-                base, "_make_api_call", _sqs_call(original, handler)
-            ):
-                patched.append("botocore.client.BaseClient._make_api_call")
+        if base is not None and _patch(base, "_make_api_call", _sqs_call, handler):
+            patched.append("botocore.client.BaseClient._make_api_call")
 
     return patched
 

@@ -39,21 +39,36 @@ Entries are newest first and describe work landed in this repository.
 - NATS publish/request, Google Pub/Sub publish, Azure Service Bus send and
   AWS SQS send/receive calls are auto-instrumented with messaging spans,
   trace-header propagation where the protocol supports it, and error events.
+  Wrappers preserve positional arguments such as NATS `reply`/`timeout` and
+  Pub/Sub `ordering_key`.
 - Airflow `BaseOperator.execute`, Temporal `Client.start_workflow` and
-  `Client.execute_workflow`, and Prefect `Task.run` are auto-instrumented with
-  orchestration spans and success/error events.
+  `Client.execute_workflow`, Prefect `Task.__call__`/`Task.run`, and Dagster
+  `execute_core_compute` are auto-instrumented with orchestration spans and
+  success/error events. Dagster failures report the root cause instead of the
+  wrapper exception.
 - Kubernetes pod listings are instrumented with `kube.health` spans and
   `kube_health` events covering phases, restarts, CrashLoopBackOff,
   ImagePullBackOff and not-ready containers.
 - Enterprise alert routing supports Slack, Teams, Discord and PagerDuty
   webhooks with severity filtering and fingerprint deduplication, plus issue
   creation for GitHub, GitLab, Jira and Linear.
-- Optional real-package structural tests verify the Weaviate, Google Pub/Sub
-  and Azure Service Bus adapters against the installed clients; they skip when
-  those clients are absent.
+- Real-package integration tests now exercise the adapters against installed
+  upstream clients: Dagster jobs, Airflow operators, Temporal clients, Prefect
+  tasks, NATS publish/request, AWS SQS via `Stubber`, Google Pub/Sub publish,
+  Azure Service Bus send, Weaviate collection managers, LangChain, LlamaIndex,
+  CrewAI, Pydantic AI, AutoGen, Semantic Kernel, Agno and OpenAI Agents. Tests
+  skip when a client is absent; an adapter is not treated as supported until
+  its real-package test passes with the client installed.
 
 ### Changed
 
+- Airflow instrumentation patches both the legacy
+  `airflow.models.baseoperator.BaseOperator` path and the Airflow 3
+  `airflow.sdk.bases.operator.BaseOperator` path. The `airflow` extra now
+  installs on Python 3.13.
+- Adapter wrappers upgrade cleanly when an explicit handler is installed after
+  a late-import hook has already patched a framework, instead of leaving the
+  first handler in place.
 - HTTP and AI late-import instrumentation share one guarded
   `builtins.__import__` dispatcher instead of installing separate wrappers.
 

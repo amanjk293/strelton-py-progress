@@ -171,7 +171,7 @@ pika = ["pika>=1.3"]
 aio-pika = ["aio-pika>=9.4"]
 prefect = ["prefect>=2.19"]
 dagster = ["dagster>=1.7"]
-airflow = ["apache-airflow>=2.8; python_version >= '3.10' and python_version < '3.13'"]
+airflow = ["apache-airflow>=2.8; python_version >= '3.10'"]
 luigi = ["luigi>=3.5"]
 temporal = ["temporalio>=1.5"]
 dask = ["dask[distributed]>=2024.1"]
@@ -197,7 +197,7 @@ queues = [
   "arq>=0.26",
   "prefect>=2.19",
   "dagster>=1.7",
-  "apache-airflow>=2.8; python_version >= '3.10' and python_version < '3.13'",
+  "apache-airflow>=2.8; python_version >= '3.10'",
   "luigi>=3.5",
   "temporalio>=1.5",
   "dask[distributed]>=2024.1",

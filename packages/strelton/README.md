@@ -129,6 +129,13 @@ Data app and orchestration adapters are included in the SDK. Install the
 framework directly, for example Streamlit, Gradio, Airflow or Prefect, when you
 use those adapters.
 
+Real-package integration tests live in `tests/` for Dagster, Airflow, Temporal,
+Prefect, NATS, SQS, Google Pub/Sub, Azure Service Bus, Weaviate, LangChain,
+LlamaIndex, CrewAI, Pydantic AI, AutoGen, Semantic Kernel, Agno and OpenAI
+Agents. They skip when the upstream client is absent. Install the client and run
+the matching test before relying on an adapter in production; a passing
+structural test alone is not treated as support evidence.
+
 For a service without a dedicated adapter, use `start_span`, `trace` or
 `instrument_http` to emit the same traces, metrics and events.
 
@@ -808,7 +815,7 @@ and is not presented here as available until its drill passes.
 ```bash
 bash tools/verify.sh
 PYTHONPATH=packages:tools python3 -m drillkit
-python3 tools/release_gate.py --version 1.3.2 --artifacts-dir dist
+python3 tools/release_gate.py --version 1.4.0 --artifacts-dir dist
 ```
 
 5. Add a changelog entry for user-visible changes and include evidence links in
