@@ -3,7 +3,7 @@
 **Pure-Python observability SDK for applications, jobs and AI/ML workloads.**
 
 [![PyPI](https://img.shields.io/pypi/v/strelton.svg)](https://pypi.org/project/strelton/)
-[![Python](https://img.shields.io/pypi/pyversions/strelton.svg)](https://pypi.org/project/strelton/)
+[![Python](https://img.shields.io/badge/python-3.9%20%7C%203.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14%20%7C%203.15-blue.svg)](https://pypi.org/project/strelton/)
 [![Typed](https://img.shields.io/badge/typing-py.typed-blue.svg)](https://peps.python.org/pep-0561/)
 
 Strelton is a lightweight, unified Python observability SDK for applications,
@@ -66,7 +66,9 @@ The same API covers:
 | Job and queue integrations | Celery, APScheduler, RQ, Dramatiq, Huey, ARQ, Kafka, RabbitMQ | Implemented, optional |
 | Data integrations | DB-API, SQLite, psycopg, PyMySQL, asyncpg, SQLAlchemy, Django ORM, pymongo, Redis | Implemented, optional |
 | Serverless | AWS Lambda, Azure Functions | Implemented |
-| AI/ML telemetry | AI clients, model serving, GPU health, vector stores, training runs, evaluations, budgets, prompt signals, cloud ML jobs | Implemented |
+| AI/ML telemetry | PyTorch, TensorFlow and JAX runtime facts, AI clients, model serving, GPU health, vector stores, training runs, evaluations, budgets, prompt signals, cloud ML jobs | Implemented, optional |
+| Plotting | Matplotlib figure save/show spans and plot events | Implemented, optional |
+| Custom services | `start_span`, `trace`, `instrument_http` for protocols without a dedicated adapter | Implemented |
 | Operations | `strelton doctor`, `manifest`, `explain`, `deps inventory`, `deps audit`, `sourcebundle`, `wizard`, `coldstart` | Implemented |
 
 Optional integrations are real integrations, not placeholders. They require
@@ -88,12 +90,37 @@ tools. A source distribution is also published for source builds and auditing.
 Install optional integrations with extras:
 
 ```bash
+python -m pip install "strelton[all]"
+python -m pip install "strelton[web]"
+python -m pip install "strelton[jobs]"
+python -m pip install "strelton[databases]"
+python -m pip install "strelton[queues]"
+python -m pip install "strelton[ml]"
+python -m pip install "strelton[plotting]"
 python -m pip install "strelton[django]"
 python -m pip install "strelton[fastapi]"
-python -m pip install "strelton[celery]"
-python -m pip install "strelton[openai]"
-python -m pip install "strelton[apscheduler]"
+python -m pip install "strelton[flask]"
+python -m pip install "strelton[torch]"
+python -m pip install "strelton[matplotlib]"
 ```
+
+| Extra | Includes |
+|---|---|
+| `all` | Web, jobs, databases, queues, OpenTelemetry, MCP, GPU, OpenAI, PyTorch and Matplotlib |
+| `web` | Django, FastAPI, Uvicorn, Flask, Starlette, aiohttp, Sanic, Tornado |
+| `jobs` | Celery, APScheduler, RQ, Dramatiq, Huey, ARQ |
+| `databases` | SQLAlchemy, Redis, PyMongo, asyncpg, psycopg, PyMySQL |
+| `queues` | Kafka, RabbitMQ (`pika`) and `aio-pika` |
+| `ml`, `torch`, `pytorch` | PyTorch runtime and training instrumentation |
+| `plotting`, `matplotlib`, `plots` | Matplotlib figure instrumentation |
+| `opentelemetry`, `mcp`, `gpu`, `grpc`, `graphql`, `scrapy` | Individual service integrations |
+
+Data app and orchestration adapters are included in the SDK. Install the
+framework directly, for example Streamlit, Gradio, Airflow or Prefect, when you
+use those adapters.
+
+For a service without a dedicated adapter, use `start_span`, `trace` or
+`instrument_http` to emit the same traces, metrics and events.
 
 Verify the installation:
 
@@ -603,6 +630,26 @@ with vector_store_span("chroma", "query") as state:
 Training, serving, GPU, vector, evaluation, prompt-signal, and cloud ML job
 events are count- and metadata-oriented by default. Data, weights, prompts, and
 file contents are not collected unless an explicit allowlist enables a field.
+
+### Matplotlib plots
+
+```python
+import matplotlib.pyplot as plt
+
+from strelton.integrations.plotting import instrument_matplotlib
+
+plots = instrument_matplotlib(print)
+try:
+    figure, axis = plt.subplots()
+    axis.plot([1, 2, 3], [1, 4, 9])
+    figure.savefig("plot.png")
+finally:
+    plots.uninstall()
+    plt.close(figure)
+```
+
+`instrument_matplotlib` records `savefig` and `show` duration, output format and
+errors as `plot` events and spans. It does not capture image data.
 
 ## Background job monitoring
 

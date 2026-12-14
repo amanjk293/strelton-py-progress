@@ -16,6 +16,7 @@ Generated from `strelton/integrations` by `tools/gen_reference.py`.
 | `strelton.integrations.mcp` | `MCPServerInstrumentation`, `instrument_mcp_call`, `instrument_mcp_client` |
 | `strelton.integrations.orchestration` | `Freshness`, `airflow_task`, `dagster_op`, `dataset_counts`, `dbt_model`, `freshness`, `instrument_orchestrator`, `kedro_node`, `luigi_task`, `prefect_task`, `snakemake_rule` |
 | `strelton.integrations.otel_bridge` | `OTelBridge`, `OTelError`, `export_to_otel`, `to_otel_span` |
+| `strelton.integrations.plotting` | `MatplotlibInstrumentation`, `MatplotlibNotInstalledError`, `instrument_matplotlib` |
 | `strelton.integrations.queues` | `ConsumeContext`, `QueueEnvelope`, `consume_span`, `extract_headers`, `inject_headers`, `instrument_aio_pika`, `instrument_arq`, `instrument_dramatiq`, `instrument_huey`, `instrument_kafka_producer`, `instrument_pika`, `instrument_rq`, `publish_span` |
 | `strelton.integrations.schedulers` | `SchedulerPolicy`, `SchedulerRunner`, `SchedulerTimeoutError`, `instrument_apscheduler`, `instrument_celery_beat`, `instrument_django_command`, `instrument_schedule` |
 | `strelton.integrations.scrapy_integration` | `ScrapyMiddleware`, `instrument_scrapy_callback` |

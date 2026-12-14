@@ -6,6 +6,37 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Entries are newest first and describe work landed in this repository.
 
+## [1.3.4] - 2026-12-14
+
+### Added
+
+- Matplotlib integration: `instrument_matplotlib` and
+  `MatplotlibInstrumentation` emit `plot` events and spans for `Figure.savefig`,
+  `Figure.show`, `pyplot.savefig` and `pyplot.show`, including output format,
+  duration, status and error type. Image data is not collected.
+- Optional extras for named services and groups: `web`, `jobs`, `databases`,
+  `queues`, `ml`, `torch`, `pytorch`, `plotting`, `matplotlib`, `plots`,
+  `opentelemetry`, `mcp`, `gpu`, `grpc`, `graphql`, `scrapy` and `all`.
+- PyPI classifiers for Matplotlib, AI and visualization topics.
+- Matplotlib integration tests for save, show, output format, errors and
+  uninstall.
+
+### Fixed
+
+- The README Python badge now lists 3.9, 3.10, 3.11, 3.12, 3.13, 3.14 and 3.15
+  instead of stopping at 3.13.
+- The README extras table documents service coverage and directs custom
+  services to `start_span`, `trace` and `instrument_http`.
+
+### Verification
+
+- 21 contract tests pass on CPython 3.9 through 3.15, including the Matplotlib
+  save, show and error paths.
+- Conformance reports 355 files and 0 problems; Ruff and mypy are clean over
+  216 source files.
+- Wheel and sdist build, `twine check`, release gate and installed-wheel smoke
+  tests pass.
+
 ## [1.3.3] - 2026-12-14
 
 ### Added

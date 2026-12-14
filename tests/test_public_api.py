@@ -48,6 +48,8 @@ def test_version_and_metadata() -> None:
     )
     for version in ("3.11", "3.12", "3.13", "3.14", "3.15"):
         assert f'"Programming Language :: Python :: {version}"' in text
+    for framework in ("Django", "FastAPI", "Flask", "Matplotlib"):
+        assert f'"Framework :: {framework}"' in text
 
 
 def test_initialise_and_capture_message() -> None:
