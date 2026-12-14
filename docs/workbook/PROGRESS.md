@@ -210,3 +210,18 @@ Status values: `done`, `in_progress`, `todo`, `partial`, `blocked`.
 ## Open owner questions
 
 See `docs/workbook/DECISIONS.md` and workbook section 1.4 (Q-P1..Q-P11).
+
+## Wave 2.0 Phase 1 — Latency spikes and integration breadth
+
+| Item | Description | Status | Evidence |
+|---|---|---|---|
+| P-148 | Collapse nested HTTP client layers into one event and support `requests`, `httpx`, `urllib3`, `aiohttp`, `httpcore`, `curl_cffi` and `niquests` with tracing disabled | done | `packages/strelton/observability/tracing.py`, `tests/test_phase1_integrations.py` |
+| P-149 | Generic WSGI/ASGI correlation IDs, route patterns, slow-request flag, WebSocket close codes, lifespan phases and duplicate-report suppression | done | `packages/strelton/integrations/web.py`, `packages/strelton/core/hooks.py`, `tools/drills/web_drill.py` |
+| P-150 | Framework adapters for Litestar, Falcon, Pyramid, Quart, Bottle, CherryPy, Hug, BlackSheep, Robyn and Reflex | done | `packages/strelton/integrations/frameworks.py`, `packages/strelton/_compat/frameworks.py`, `tools/drills/frameworks_drill.py`, `tools/drills/framework_integrations_drill.py` |
+| P-151 | Automatic SQLite patching, generic DB-API proxies, transaction commit/rollback spans and DuckDB, ClickHouse, Snowflake, Oracle, MySQL, MariaDB, CockroachDB, TiDB, Elasticsearch, OpenSearch, Cassandra, Neo4j and Couchbase adapters | done | `packages/strelton/integrations/db.py`, `tools/drills/db_drill.py`, `tests/test_phase1_integrations.py` |
+| P-152 | OpenTelemetry metric and log conversion, OTLP/JSON payloads and `OTLPHTTPExporter` | done | `packages/strelton/integrations/otel_bridge.py`, `tools/drills/otel_bridge_drill.py`, `tests/test_phase1_integrations.py` |
+| P-153 | AI module auto-instrumentation for OpenAI, Google, Anthropic, Cohere, Groq, LiteLLM, Ollama and Mistral | done | `packages/strelton/ai/ai.py`, `packages/strelton/_facade.py`, `tests/test_phase1_integrations.py` |
+| P-154 | Integration registry, optional-dependency health, doctor summary and expanded extras | done | `packages/strelton/integrations/registry.py`, `packages/strelton/ops/doctor.py`, `packages/strelton/pyproject.toml` |
+| P-155 | Version 2.0.0, changelog, README, package README and generated reference refresh | done | `packages/strelton/__init__.py`, `CHANGELOG.md`, `README.md`, `docs/reference/` |
+
+The Hug adapter is included, but there is no `strelton[hug]` extra: Hug pins Falcon 2.0 and cannot coexist with the modern Falcon extra in one lockfile. Install `hug` directly when needed. Optional AI, Airflow and OpenSearch dependencies carry Python-version markers where upstream support starts above the 3.9 floor.

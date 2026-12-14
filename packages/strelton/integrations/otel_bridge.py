@@ -1,6 +1,9 @@
 import importlib
+import json
 import threading
-from collections.abc import Callable, Mapping
+import time
+import urllib.request
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
@@ -27,8 +30,14 @@ class OTelBridge:
     exporter: Optional[Callable[[dict[str, Any]], Any]] = None
     resource: Mapping[str, Any] = field(default_factory=dict)
     otel_tracer: Any = None
+    metric_exporter: Optional[Callable[[dict[str, Any]], Any]] = None
+    log_exporter: Optional[Callable[[dict[str, Any]], Any]] = None
     _exported: int = field(default=0, init=False)
     _failed: int = field(default=0, init=False)
+    _metrics_exported: int = field(default=0, init=False)
+    _metrics_failed: int = field(default=0, init=False)
+    _logs_exported: int = field(default=0, init=False)
+    _logs_failed: int = field(default=0, init=False)
     _lock: threading.Lock = field(
         default_factory=threading.Lock,
         init=False,
@@ -58,9 +67,46 @@ class OTelBridge:
                 result.append(payload)
         return result
 
+    def export_metric(self, metric: Any) -> Optional[dict[str, Any]]:
+        try:
+            payload = to_otel_metric(metric, resource=self.resource)
+            if self.metric_exporter is not None:
+                self.metric_exporter(payload)
+        except Exception:
+            with self._lock:
+                self._metrics_failed += 1
+            return None
+        with self._lock:
+            self._metrics_exported += 1
+        return payload
+
+    def export_log(self, record: Any) -> Optional[dict[str, Any]]:
+        try:
+            payload = to_otel_log(record, resource=self.resource)
+            if self.log_exporter is not None:
+                self.log_exporter(payload)
+        except Exception:
+            with self._lock:
+                self._logs_failed += 1
+            return None
+        with self._lock:
+            self._logs_exported += 1
+        return payload
+
     def stats(self) -> dict[str, int]:
         with self._lock:
             return {"exported": self._exported, "failed": self._failed}
+
+    def all_stats(self) -> dict[str, int]:
+        with self._lock:
+            return {
+                "spans_exported": self._exported,
+                "spans_failed": self._failed,
+                "metrics_exported": self._metrics_exported,
+                "metrics_failed": self._metrics_failed,
+                "logs_exported": self._logs_exported,
+                "logs_failed": self._logs_failed,
+            }
 
 
 def to_otel_span(
@@ -181,4 +227,289 @@ def _links(values: Any) -> list[dict[str, Any]]:
     return result
 
 
-__all__ = ["OTelBridge", "OTelError", "export_to_otel", "to_otel_span"]
+def to_otel_metric(
+    metric: Any,
+    *,
+    resource: Optional[Mapping[str, Any]] = None,
+) -> dict[str, Any]:
+    data = metric if isinstance(metric, Mapping) else {}
+    name = str(data.get("name", "")).strip()
+    if not name:
+        raise OTelError("metric name is required")
+    kind = str(data.get("type", "gauge")).lower()
+    if kind not in {"counter", "gauge", "histogram"}:
+        raise OTelError("metric type must be counter, gauge or histogram")
+    value = data.get("value")
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise OTelError("metric value must be numeric")
+    payload: dict[str, Any] = {
+        "name": name,
+        "type": kind,
+        "unit": str(data.get("unit", "")),
+        "value": float(value),
+        "timestamp_unix_nano": _timestamp(data.get("timestamp", time.time())),
+        "attributes": _attributes(data.get("attributes")),
+    }
+    if kind == "histogram":
+        payload["count"] = int(data.get("count", 1))
+        payload["sum"] = float(data.get("sum", value))
+        payload["min"] = float(data.get("min", value))
+        payload["max"] = float(data.get("max", value))
+    if resource:
+        payload["resource"] = dict(resource)
+    return payload
+
+
+def to_otel_log(
+    record: Any,
+    *,
+    resource: Optional[Mapping[str, Any]] = None,
+) -> dict[str, Any]:
+    data = record if isinstance(record, Mapping) else {}
+    body = data.get("body", data.get("message", ""))
+    severity = str(data.get("severity", data.get("level", "info"))).upper()
+    payload: dict[str, Any] = {
+        "timestamp_unix_nano": _timestamp(data.get("timestamp", time.time())),
+        "severity_text": severity,
+        "severity_number": _severity_number(severity),
+        "body": str(body),
+        "attributes": _attributes(data.get("attributes")),
+    }
+    trace_id = data.get("trace_id")
+    span_id = data.get("span_id")
+    if trace_id:
+        payload["trace_id"] = _identifier(trace_id, 32, "trace_id")
+    if span_id:
+        payload["span_id"] = _identifier(span_id, 16, "span_id")
+    if resource:
+        payload["resource"] = dict(resource)
+    return payload
+
+
+def _attributes(values: Any) -> dict[str, Any]:
+    if not isinstance(values, Mapping):
+        return {}
+    return {
+        str(key): value
+        for key, value in values.items()
+        if isinstance(value, (str, bool, int, float))
+    }
+
+
+def _severity_number(severity: str) -> int:
+    return {
+        "TRACE": 1,
+        "DEBUG": 5,
+        "INFO": 9,
+        "WARN": 13,
+        "WARNING": 13,
+        "ERROR": 17,
+        "FATAL": 21,
+        "CRITICAL": 21,
+    }.get(severity, 9)
+
+
+class OTLPHTTPExporter:
+    def __init__(
+        self,
+        endpoint: str,
+        *,
+        headers: Optional[Mapping[str, str]] = None,
+        timeout: float = 5.0,
+        resource: Optional[Mapping[str, Any]] = None,
+    ) -> None:
+        self.endpoint = str(endpoint).rstrip("/")
+        self.headers = dict(headers or {})
+        self.timeout = max(0.1, float(timeout))
+        self.resource = dict(resource or {})
+
+    def send_spans(self, spans: Sequence[Any]) -> bool:
+        payload = otlp_traces_payload(spans, resource=self.resource)
+        return self._post("/v1/traces", payload)
+
+    def send_metrics(self, metrics: Sequence[Any]) -> bool:
+        payload = otlp_metrics_payload(metrics, resource=self.resource)
+        return self._post("/v1/metrics", payload)
+
+    def send_logs(self, logs: Sequence[Any]) -> bool:
+        payload = otlp_logs_payload(logs, resource=self.resource)
+        return self._post("/v1/logs", payload)
+
+    def _post(self, path: str, payload: Mapping[str, Any]) -> bool:
+        request = urllib.request.Request(
+            f"{self.endpoint}{path}",
+            data=json.dumps(payload, separators=(",", ":")).encode("utf-8"),
+            headers={"content-type": "application/json", **self.headers},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                return 200 <= int(response.status) < 300
+        except Exception:
+            return False
+
+
+def otlp_traces_payload(
+    spans: Sequence[Any],
+    *,
+    resource: Optional[Mapping[str, Any]] = None,
+) -> dict[str, Any]:
+    records = [to_otel_span(span, resource=None) for span in spans]
+    return {
+        "resourceSpans": [
+            {
+                "resource": _otlp_resource(resource),
+                "scopeSpans": [
+                    {
+                        "scope": {"name": "strelton"},
+                        "spans": [_otlp_span(record) for record in records],
+                    }
+                ],
+            }
+        ]
+    }
+
+
+def otlp_metrics_payload(
+    metrics: Sequence[Any],
+    *,
+    resource: Optional[Mapping[str, Any]] = None,
+) -> dict[str, Any]:
+    records = [to_otel_metric(metric, resource=None) for metric in metrics]
+    return {
+        "resourceMetrics": [
+            {
+                "resource": _otlp_resource(resource),
+                "scopeMetrics": [
+                    {
+                        "scope": {"name": "strelton"},
+                        "metrics": [_otlp_metric(record) for record in records],
+                    }
+                ],
+            }
+        ]
+    }
+
+
+def otlp_logs_payload(
+    logs: Sequence[Any],
+    *,
+    resource: Optional[Mapping[str, Any]] = None,
+) -> dict[str, Any]:
+    records = [to_otel_log(log, resource=None) for log in logs]
+    return {
+        "resourceLogs": [
+            {
+                "resource": _otlp_resource(resource),
+                "scopeLogs": [
+                    {
+                        "scope": {"name": "strelton"},
+                        "logRecords": [_otlp_log(record) for record in records],
+                    }
+                ],
+            }
+        ]
+    }
+
+
+def _otlp_span(record: Mapping[str, Any]) -> dict[str, Any]:
+    span: dict[str, Any] = {
+        "traceId": record["trace_id"],
+        "spanId": record["span_id"],
+        "name": record["name"],
+        "kind": record["kind"],
+        "startTimeUnixNano": str(record["start_time_unix_nano"]),
+        "endTimeUnixNano": str(record["end_time_unix_nano"]),
+        "attributes": _otlp_attributes(record.get("attributes")),
+        "status": record["status"],
+    }
+    if record.get("parent_span_id"):
+        span["parentSpanId"] = record["parent_span_id"]
+    links = record.get("links") or []
+    if links:
+        span["links"] = [
+            {
+                "traceId": link["trace_id"],
+                "spanId": link["span_id"],
+                "attributes": _otlp_attributes(link.get("attributes")),
+            }
+            for link in links
+        ]
+    return span
+
+
+def _otlp_metric(record: Mapping[str, Any]) -> dict[str, Any]:
+    point: dict[str, Any] = {
+        "timeUnixNano": str(record["timestamp_unix_nano"]),
+        "attributes": _otlp_attributes(record.get("attributes")),
+    }
+    kind = record["type"]
+    if kind == "histogram":
+        point.update(
+            {
+                "count": record["count"],
+                "sum": record["sum"],
+                "min": record["min"],
+                "max": record["max"],
+            }
+        )
+    else:
+        point["asDouble"] = record["value"]
+    metric: dict[str, Any] = {
+        "name": record["name"],
+        "unit": record["unit"],
+    }
+    metric[kind] = {"dataPoints": [point]}
+    return metric
+
+
+def _otlp_log(record: Mapping[str, Any]) -> dict[str, Any]:
+    log: dict[str, Any] = {
+        "timeUnixNano": str(record["timestamp_unix_nano"]),
+        "severityText": record["severity_text"],
+        "severityNumber": record["severity_number"],
+        "body": {"stringValue": record["body"]},
+        "attributes": _otlp_attributes(record.get("attributes")),
+    }
+    if record.get("trace_id"):
+        log["traceId"] = record["trace_id"]
+    if record.get("span_id"):
+        log["spanId"] = record["span_id"]
+    return log
+
+
+def _otlp_attributes(values: Any) -> list[dict[str, Any]]:
+    if not isinstance(values, Mapping):
+        return []
+    result: list[dict[str, Any]] = []
+    for key, value in values.items():
+        if isinstance(value, bool):
+            encoded: dict[str, Any] = {"boolValue": value}
+        elif isinstance(value, int):
+            encoded = {"intValue": str(value)}
+        elif isinstance(value, float):
+            encoded = {"doubleValue": value}
+        elif isinstance(value, str):
+            encoded = {"stringValue": value}
+        else:
+            continue
+        result.append({"key": str(key), "value": encoded})
+    return result
+
+
+def _otlp_resource(resource: Optional[Mapping[str, Any]]) -> dict[str, Any]:
+    return {"attributes": _otlp_attributes(resource or {})}
+
+
+__all__ = [
+    "OTLPHTTPExporter",
+    "OTelBridge",
+    "OTelError",
+    "export_to_otel",
+    "otlp_logs_payload",
+    "otlp_metrics_payload",
+    "otlp_traces_payload",
+    "to_otel_log",
+    "to_otel_metric",
+    "to_otel_span",
+]

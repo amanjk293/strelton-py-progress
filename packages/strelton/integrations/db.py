@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import hashlib
 import importlib
 import re
@@ -175,6 +176,12 @@ class CursorProxy:
                 )
             return result
 
+    def __setattr__(self, name: str, value: Any) -> None:
+        if name.startswith("_"):
+            object.__setattr__(self, name, value)
+        else:
+            setattr(self._cursor, name, value)
+
     def __getattr__(self, name: str) -> Any:
         return getattr(self._cursor, name)
 
@@ -216,6 +223,20 @@ class ConnectionProxy:
     def executemany(self, statement: str, parameters: Any) -> Any:
         return self.cursor().executemany(statement, parameters)
 
+    def commit(self) -> Any:
+        with db_span(self._system, operation="commit", target=self._target):
+            return self._connection.commit()
+
+    def rollback(self) -> Any:
+        with db_span(self._system, operation="rollback", target=self._target):
+            return self._connection.rollback()
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        if name.startswith("_"):
+            object.__setattr__(self, name, value)
+        else:
+            setattr(self._connection, name, value)
+
     def __getattr__(self, name: str) -> Any:
         return getattr(self._connection, name)
 
@@ -236,9 +257,12 @@ def instrument_connection(
 
 
 def instrument_sqlite3(
-    connection: Any,
+    connection: Any = None,
     target: Optional[str] = None,
-) -> ConnectionProxy:
+) -> Any:
+    if connection is None:
+        instrument_sqlite3_module()
+        return []
     return instrument_connection(connection, "sqlite", target)
 
 
@@ -513,6 +537,192 @@ def _mongo_statement(
     return " ".join(parts)
 
 
+_DBAPI_MARKER = "__strelton_dbapi__"
+_SEARCH_METHODS = frozenset(
+    {
+        "bulk",
+        "count",
+        "create",
+        "delete",
+        "delete_by_query",
+        "exists",
+        "get",
+        "index",
+        "mget",
+        "msearch",
+        "scroll",
+        "search",
+        "update",
+        "update_by_query",
+    }
+)
+
+
+def instrument_dbapi_module(
+    module: Any,
+    system: str,
+    target: Optional[str] = None,
+) -> bool:
+    connect = getattr(module, "connect", None)
+    if not callable(connect) or getattr(connect, _DBAPI_MARKER, False):
+        return False
+
+    @functools.wraps(connect)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        return ConnectionProxy(connect(*args, **kwargs), system, target)
+
+    setattr(wrapper, _DBAPI_MARKER, True)
+    try:
+        module.connect = wrapper
+    except (AttributeError, TypeError):
+        return False
+    return True
+
+
+def instrument_dbapi(
+    module_name: str,
+    system: str,
+    target: Optional[str] = None,
+) -> bool:
+    try:
+        module = importlib.import_module(module_name)
+    except ImportError:
+        return False
+    return instrument_dbapi_module(module, system, target)
+
+
+def instrument_sqlite3_module() -> bool:
+    try:
+        module = importlib.import_module("sqlite3")
+    except ImportError:
+        return False
+    return instrument_dbapi_module(module, "sqlite")
+
+
+def instrument_duckdb() -> bool:
+    return instrument_dbapi("duckdb", "duckdb")
+
+
+def instrument_clickhouse() -> bool:
+    return instrument_dbapi("clickhouse_connect", "clickhouse")
+
+
+def instrument_snowflake() -> bool:
+    return instrument_dbapi("snowflake.connector", "snowflake")
+
+
+def instrument_oracledb() -> bool:
+    return instrument_dbapi("oracledb", "oracle")
+
+
+def instrument_mysql() -> bool:
+    return instrument_dbapi("mysql.connector", "mysql")
+
+
+def instrument_mariadb() -> bool:
+    return instrument_dbapi("mariadb", "mariadb")
+
+
+def instrument_cockroach() -> bool:
+    return instrument_dbapi("psycopg", "cockroachdb")
+
+
+def instrument_tidb() -> bool:
+    return instrument_dbapi("pymysql", "tidb")
+
+
+def instrument_cassandra(session: Any, target: Optional[str] = None) -> Any:
+    return _SearchClientProxy(session, "cassandra", target, frozenset({"execute", "execute_async"}))
+
+
+def instrument_neo4j(session: Any, target: Optional[str] = None) -> Any:
+    return _SearchClientProxy(
+        session,
+        "neo4j",
+        target,
+        frozenset(
+            {
+                "run",
+                "execute_read",
+                "execute_write",
+                "read_transaction",
+                "write_transaction",
+            }
+        ),
+    )
+
+
+def instrument_couchbase(collection: Any, target: Optional[str] = None) -> Any:
+    return _SearchClientProxy(
+        collection,
+        "couchbase",
+        target,
+        frozenset({"get", "insert", "upsert", "replace", "remove", "lookup_in", "mutate_in"}),
+    )
+
+
+def instrument_elasticsearch(client: Any, target: Optional[str] = None) -> Any:
+    return _SearchClientProxy(client, "elasticsearch", target, _SEARCH_METHODS)
+
+
+def instrument_opensearch(client: Any, target: Optional[str] = None) -> Any:
+    return _SearchClientProxy(client, "opensearch", target, _SEARCH_METHODS)
+
+
+class _SearchClientProxy:
+    def __init__(
+        self,
+        client: Any,
+        system: str,
+        target: Optional[str],
+        methods: frozenset[str],
+    ) -> None:
+        self._client = client
+        self._system = system
+        self._target = target
+        self._methods = methods
+
+    def _call(self, name: str, *args: Any, **kwargs: Any) -> Any:
+        statement = _search_statement(name, args, kwargs)
+        with db_span(
+            self._system,
+            operation=name,
+            statement=statement,
+            target=self._target,
+        ):
+            return getattr(self._client, name)(*args, **kwargs)
+
+    def __getattr__(self, name: str) -> Any:
+        value = getattr(self._client, name)
+        if name not in self._methods or not callable(value):
+            return value
+
+        @functools.wraps(value)
+        def wrapper(*args: Any, **kwargs: Any) -> Any:
+            return self._call(name, *args, **kwargs)
+
+        return wrapper
+
+
+def _search_statement(
+    name: str,
+    args: tuple[Any, ...],
+    kwargs: Mapping[str, Any],
+) -> str:
+    parts: list[str] = [name]
+    for value in args:
+        if isinstance(value, str):
+            parts.append(value[:128])
+        elif isinstance(value, Mapping):
+            parts.append("<body>")
+        else:
+            parts.append("<value>")
+    for key, value in kwargs.items():
+        if key in {"index", "id", "routing"} and isinstance(value, str):
+            parts.append(f"{key}={value[:128]}")
+    return " ".join(parts)
+
+
 __all__ = [
     "AsyncConnectionProxy",
     "ConnectionProxy",
@@ -523,13 +733,29 @@ __all__ = [
     "emit_db_span",
     "instrument_async_redis",
     "instrument_asyncpg",
+    "instrument_cassandra",
+    "instrument_clickhouse",
+    "instrument_cockroach",
     "instrument_connection",
+    "instrument_couchbase",
+    "instrument_dbapi",
+    "instrument_dbapi_module",
+    "instrument_duckdb",
+    "instrument_elasticsearch",
+    "instrument_mariadb",
+    "instrument_mysql",
+    "instrument_neo4j",
+    "instrument_opensearch",
+    "instrument_oracledb",
     "instrument_psycopg",
     "instrument_pymongo",
     "instrument_pymysql",
     "instrument_redis",
+    "instrument_snowflake",
     "instrument_sqlalchemy",
     "instrument_sqlite3",
+    "instrument_sqlite3_module",
+    "instrument_tidb",
     "sanitize_statement",
     "statement_fingerprint",
 ]

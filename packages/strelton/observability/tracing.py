@@ -31,6 +31,7 @@ _MAX_BAGGAGE_KEY = 64
 _MAX_BAGGAGE_VALUE = 256
 
 _sink: Optional[Callable[[dict[str, Any]], Any]] = None
+_http_sink: Optional[Callable[[dict[str, Any]], Any]] = None
 _enabled = False
 _sample_rate = 1.0
 _sampler: Optional[Callable[[dict[str, Any]], Any]] = None
@@ -222,6 +223,7 @@ class Span:
 _current_span: ContextVar[Optional[Span]] = ContextVar("strelton_span", default=None)
 _force_new_trace: ContextVar[bool] = ContextVar("strelton_new_trace", default=False)
 _suppress_http: ContextVar[bool] = ContextVar("strelton_suppress_http", default=False)
+_in_http_call: ContextVar[bool] = ContextVar("strelton_in_http_call", default=False)
 
 
 @contextlib.contextmanager
@@ -505,6 +507,9 @@ def instrument_http() -> list[str]:
             ("urllib3", _patch_urllib3),
             ("httpx", _patch_httpx),
             ("aiohttp", _patch_aiohttp),
+            ("httpcore", _patch_httpcore),
+            ("curl_cffi", _patch_curl_cffi),
+            ("niquests", _patch_niquests),
         ):
             if name in _instrumented:
                 continue
@@ -624,7 +629,87 @@ def _safe_url(url: str) -> str:
 
 
 def _status(response: Any) -> int:
-    return int(getattr(response, "status", getattr(response, "code", 0)) or 0)
+    for name in ("status", "status_code", "code"):
+        value = getattr(response, name, None)
+        if value is not None:
+            try:
+                return int(value)
+            except (TypeError, ValueError):
+                continue
+    return 0
+
+
+def set_http_sink(handler: Optional[Callable[[dict[str, Any]], Any]]) -> None:
+    global _http_sink
+    _http_sink = handler
+
+
+def _retry_count(response: Any) -> int:
+    count = 0
+    history = getattr(response, "history", None)
+    if isinstance(history, (list, tuple)):
+        count += len(history)
+    raw = getattr(response, "raw", None)
+    retries = getattr(raw, "retries", None)
+    retry_history = getattr(retries, "history", None)
+    if isinstance(retry_history, (list, tuple)):
+        count += len(retry_history)
+    return count
+
+
+def _emit_http_call(
+    method: str,
+    url: str,
+    started: float,
+    *,
+    response: Any = None,
+    error: Optional[BaseException] = None,
+) -> None:
+    sink = _http_sink
+    if sink is None:
+        return
+    event: dict[str, Any] = {
+        "type": "http_client",
+        "method": method.upper(),
+        "url": url,
+        "duration_ms": round((time.perf_counter() - started) * 1000.0, 3),
+        "status": _status(response) if response is not None else 0,
+        "error_type": type(error).__name__ if error is not None else "",
+        "retry_count": _retry_count(response) if response is not None else 0,
+    }
+    try:
+        sink(event)
+    except Exception:
+        return
+
+
+def _start_http_span(method: str, url: str) -> Optional[Span]:
+    if not tracing_enabled():
+        return None
+    span = start_span(
+        f"{method.upper()} {url}",
+        op="http.client",
+        attributes={"http.method": method.upper(), "http.url": url},
+    )
+    span.__enter__()
+    return span
+
+
+def _finish_http_span(
+    span: Optional[Span],
+    method: str,
+    url: str,
+    response: Any = None,
+    error: Optional[BaseException] = None,
+) -> None:
+    if span is not None:
+        if error is not None:
+            span.set_status("error", type(error).__name__)
+        elif response is not None:
+            _mark_status(span, response)
+        span.finish()
+    if response is not None:
+        record_http(method.upper(), url, _status(response))
 
 
 def _mark_status(span: Span, response: Any) -> None:
@@ -655,7 +740,7 @@ def _patch_http_client() -> None:
         *,
         encode_chunked: bool = False,
     ) -> Any:
-        if _suppress_http.get() or not tracing_enabled():
+        if _suppress_http.get() or _in_http_call.get() or not tracing_enabled():
             return original_request(
                 self,
                 method,
@@ -735,20 +820,30 @@ def _patch_requests() -> bool:
     original = sessions.Session.request
 
     def request(self: Any, method: str, url: Any, **kwargs: Any) -> Any:
-        if _suppress_http.get() or not tracing_enabled():
+        if _suppress_http.get():
             return original(self, method, url, **kwargs)
         safe = _safe_url(str(url))
-        with start_span(
-            f"{method.upper()} {safe}",
-            op="http.client",
-            attributes={"http.method": method.upper(), "http.url": safe},
-        ) as span:
-            headers = dict(kwargs.get("headers") or {})
-            headers.update(propagation_headers(span))
-            kwargs["headers"] = headers
+        started = time.perf_counter()
+        span = _start_http_span(method, safe)
+        nested = _in_http_call.get()
+        token = _in_http_call.set(True)
+        try:
+            if span is not None:
+                headers = dict(kwargs.get("headers") or {})
+                headers.update(propagation_headers(span))
+                kwargs["headers"] = headers
             response = original(self, method, url, **kwargs)
-            _mark_status(span, response)
-            return response
+        except BaseException as exc:
+            _in_http_call.reset(token)
+            if not nested:
+                _finish_http_span(span, method, safe, error=exc)
+                _emit_http_call(method, safe, started, error=exc)
+            raise
+        _in_http_call.reset(token)
+        if not nested:
+            _finish_http_span(span, method, safe, response=response)
+            _emit_http_call(method, safe, started, response=response)
+        return response
 
     sessions.Session.request = request
     return True
@@ -769,20 +864,30 @@ def _patch_urllib3() -> bool:
         *args: Any,
         **kwargs: Any,
     ) -> Any:
-        if _suppress_http.get() or not tracing_enabled():
+        if _suppress_http.get():
             return original(self, method, url, body, headers, *args, **kwargs)
         scheme = getattr(self, "scheme", "http")
         safe = _safe_url(f"{scheme}://{self.host}:{self.port}{url}")
-        with start_span(
-            f"{method.upper()} {safe}",
-            op="http.client",
-            attributes={"http.method": method.upper(), "http.url": safe},
-        ) as span:
+        started = time.perf_counter()
+        span = _start_http_span(method, safe)
+        nested = _in_http_call.get()
+        token = _in_http_call.set(True)
+        try:
             merged = dict(headers or {})
-            merged.update(propagation_headers(span))
+            if span is not None:
+                merged.update(propagation_headers(span))
             response = original(self, method, url, body, merged, *args, **kwargs)
-            _mark_status(span, response)
-            return response
+        except BaseException as exc:
+            _in_http_call.reset(token)
+            if not nested:
+                _finish_http_span(span, method, safe, error=exc)
+                _emit_http_call(method, safe, started, error=exc)
+            raise
+        _in_http_call.reset(token)
+        if not nested:
+            _finish_http_span(span, method, safe, response=response)
+            _emit_http_call(method, safe, started, response=response)
+        return response
 
     pool_module.HTTPConnectionPool.urlopen = urlopen
     return True
@@ -800,20 +905,30 @@ def _patch_httpx() -> bool:
         original = client.request
 
         def request(self: Any, method: str, url: Any, **kwargs: Any) -> Any:
-            if _suppress_http.get() or not tracing_enabled():
+            if _suppress_http.get():
                 return original(self, method, url, **kwargs)
             safe = _safe_url(str(url))
-            with start_span(
-                f"{method.upper()} {safe}",
-                op="http.client",
-                attributes={"http.method": method.upper(), "http.url": safe},
-            ) as span:
-                headers = dict(kwargs.get("headers") or {})
-                headers.update(propagation_headers(span))
-                kwargs["headers"] = headers
+            started = time.perf_counter()
+            span = _start_http_span(method, safe)
+            nested = _in_http_call.get()
+            token = _in_http_call.set(True)
+            try:
+                if span is not None:
+                    headers = dict(kwargs.get("headers") or {})
+                    headers.update(propagation_headers(span))
+                    kwargs["headers"] = headers
                 response = original(self, method, url, **kwargs)
-                _mark_status(span, response)
-                return response
+            except BaseException as exc:
+                _in_http_call.reset(token)
+                if not nested:
+                    _finish_http_span(span, method, safe, error=exc)
+                    _emit_http_call(method, safe, started, error=exc)
+                raise
+            _in_http_call.reset(token)
+            if not nested:
+                _finish_http_span(span, method, safe, response=response)
+                _emit_http_call(method, safe, started, response=response)
+            return response
 
         client.request = request
     if async_client is not None:
@@ -825,20 +940,30 @@ def _patch_httpx() -> bool:
             url: Any,
             **kwargs: Any,
         ) -> Any:
-            if _suppress_http.get() or not tracing_enabled():
+            if _suppress_http.get():
                 return await original_async(self, method, url, **kwargs)
             safe = _safe_url(str(url))
-            with start_span(
-                f"{method.upper()} {safe}",
-                op="http.client",
-                attributes={"http.method": method.upper(), "http.url": safe},
-            ) as span:
-                headers = dict(kwargs.get("headers") or {})
-                headers.update(propagation_headers(span))
-                kwargs["headers"] = headers
+            started = time.perf_counter()
+            span = _start_http_span(method, safe)
+            nested = _in_http_call.get()
+            token = _in_http_call.set(True)
+            try:
+                if span is not None:
+                    headers = dict(kwargs.get("headers") or {})
+                    headers.update(propagation_headers(span))
+                    kwargs["headers"] = headers
                 response = await original_async(self, method, url, **kwargs)
-                _mark_status(span, response)
-                return response
+            except BaseException as exc:
+                _in_http_call.reset(token)
+                if not nested:
+                    _finish_http_span(span, method, safe, error=exc)
+                    _emit_http_call(method, safe, started, error=exc)
+                raise
+            _in_http_call.reset(token)
+            if not nested:
+                _finish_http_span(span, method, safe, response=response)
+                _emit_http_call(method, safe, started, response=response)
+            return response
 
         async_client.request = async_request
     return True
@@ -859,23 +984,177 @@ def _patch_aiohttp() -> bool:
         str_or_url: Any,
         **kwargs: Any,
     ) -> Any:
-        if _suppress_http.get() or not tracing_enabled():
+        if _suppress_http.get():
             return await original(self, method, str_or_url, **kwargs)
         safe = _safe_url(str(str_or_url))
-        with start_span(
-            f"{method.upper()} {safe}",
-            op="http.client",
-            attributes={"http.method": method.upper(), "http.url": safe},
-        ) as span:
-            headers = dict(kwargs.get("headers") or {})
-            headers.update(propagation_headers(span))
-            kwargs["headers"] = headers
+        started = time.perf_counter()
+        span = _start_http_span(method, safe)
+        nested = _in_http_call.get()
+        token = _in_http_call.set(True)
+        try:
+            if span is not None:
+                headers = dict(kwargs.get("headers") or {})
+                headers.update(propagation_headers(span))
+                kwargs["headers"] = headers
             response = await original(self, method, str_or_url, **kwargs)
-            _mark_status(span, response)
-            return response
+        except BaseException as exc:
+            _in_http_call.reset(token)
+            if not nested:
+                _finish_http_span(span, method, safe, error=exc)
+                _emit_http_call(method, safe, started, error=exc)
+            raise
+        _in_http_call.reset(token)
+        if not nested:
+            _finish_http_span(span, method, safe, response=response)
+            _emit_http_call(method, safe, started, response=response)
+        return response
 
     client_session._request = _request
     return True
+
+
+def _patch_sync_session_request(session_class: Any) -> bool:
+    original = getattr(session_class, "request", None)
+    if not callable(original) or getattr(original, "_strelton_patched", False):
+        return False
+
+    def request(self: Any, method: str, url: Any, **kwargs: Any) -> Any:
+        if _suppress_http.get():
+            return original(self, method, url, **kwargs)
+        safe = _safe_url(str(url))
+        started = time.perf_counter()
+        span = _start_http_span(method, safe)
+        nested = _in_http_call.get()
+        token = _in_http_call.set(True)
+        try:
+            if span is not None:
+                headers = dict(kwargs.get("headers") or {})
+                headers.update(propagation_headers(span))
+                kwargs["headers"] = headers
+            response = original(self, method, url, **kwargs)
+        except BaseException as exc:
+            _in_http_call.reset(token)
+            if not nested:
+                _finish_http_span(span, method, safe, error=exc)
+                _emit_http_call(method, safe, started, error=exc)
+            raise
+        _in_http_call.reset(token)
+        if not nested:
+            _finish_http_span(span, method, safe, response=response)
+            _emit_http_call(method, safe, started, response=response)
+        return response
+
+    marker = "_strelton_patched"
+    setattr(request, marker, True)
+    session_class.request = request
+    return True
+
+
+def _patch_curl_cffi() -> bool:
+    module = sys.modules.get("curl_cffi.requests") or sys.modules.get("curl_cffi")
+    session = getattr(module, "Session", None) if module is not None else None
+    if session is None:
+        return False
+    return _patch_sync_session_request(session)
+
+
+def _patch_niquests() -> bool:
+    module = sys.modules.get("niquests.sessions") or sys.modules.get("niquests")
+    session = getattr(module, "Session", None) if module is not None else None
+    if session is None:
+        return False
+    return _patch_sync_session_request(session)
+
+
+def _patch_httpcore() -> bool:
+    module = sys.modules.get("httpcore")
+    if module is None:
+        return False
+    patched = False
+    sync_pool = getattr(module, "ConnectionPool", None)
+    if sync_pool is not None:
+        sync_original = getattr(sync_pool, "handle_request", None)
+        if callable(sync_original) and not getattr(sync_original, "_strelton_patched", False):
+            def handle(self: Any, request: Any) -> Any:
+                return _httpcore_request(self, request, sync_original)
+
+            marker = "_strelton_patched"
+            setattr(handle, marker, True)
+            sync_pool.handle_request = handle
+            patched = True
+    async_pool = getattr(module, "AsyncConnectionPool", None)
+    if async_pool is not None:
+        async_original = getattr(async_pool, "handle_async_request", None)
+        if callable(async_original) and not getattr(
+            async_original, "_strelton_patched", False
+        ):
+            async def handle_async(self: Any, request: Any) -> Any:
+                return await _httpcore_request_async(self, request, async_original)
+
+            marker = "_strelton_patched"
+            setattr(handle_async, marker, True)
+            async_pool.handle_async_request = handle_async
+            patched = True
+    return patched
+
+def _httpcore_url(request: Any) -> tuple[str, str]:
+    url = getattr(request, "url", None)
+    scheme = getattr(url, "scheme", b"http")
+    host = getattr(url, "host", b"")
+    port = getattr(url, "port", None)
+    target = getattr(url, "target", b"/")
+    scheme_text = scheme.decode("latin-1") if isinstance(scheme, bytes) else str(scheme)
+    host_text = host.decode("latin-1") if isinstance(host, bytes) else str(host)
+    target_text = target.decode("latin-1") if isinstance(target, bytes) else str(target)
+    authority = f"{host_text}:{port}" if port else host_text
+    method = getattr(request, "method", "GET")
+    if isinstance(method, bytes):
+        method = method.decode("latin-1")
+    return _safe_url(f"{scheme_text}://{authority}{target_text}"), str(method)
+
+
+def _httpcore_request(connection: Any, request: Any, original: Callable[..., Any]) -> Any:
+    if _suppress_http.get() or _in_http_call.get():
+        return original(connection, request)
+    safe, method = _httpcore_url(request)
+    started = time.perf_counter()
+    span = _start_http_span(method, safe)
+    token = _in_http_call.set(True)
+    try:
+        response = original(connection, request)
+    except BaseException as exc:
+        _in_http_call.reset(token)
+        _finish_http_span(span, method, safe, error=exc)
+        _emit_http_call(method, safe, started, error=exc)
+        raise
+    _in_http_call.reset(token)
+    _finish_http_span(span, method, safe, response=response)
+    _emit_http_call(method, safe, started, response=response)
+    return response
+
+
+async def _httpcore_request_async(
+    connection: Any,
+    request: Any,
+    original: Callable[..., Any],
+) -> Any:
+    if _suppress_http.get() or _in_http_call.get():
+        return await original(connection, request)
+    safe, method = _httpcore_url(request)
+    started = time.perf_counter()
+    span = _start_http_span(method, safe)
+    token = _in_http_call.set(True)
+    try:
+        response = await original(connection, request)
+    except BaseException as exc:
+        _in_http_call.reset(token)
+        _finish_http_span(span, method, safe, error=exc)
+        _emit_http_call(method, safe, started, error=exc)
+        raise
+    _in_http_call.reset(token)
+    _finish_http_span(span, method, safe, response=response)
+    _emit_http_call(method, safe, started, response=response)
+    return response
 
 
 __all__ = [
@@ -887,6 +1166,7 @@ __all__ = [
     "instrument_http",
     "new_trace",
     "propagation_headers",
+    "set_http_sink",
     "set_span_sink",
     "start_span",
     "start_transaction",

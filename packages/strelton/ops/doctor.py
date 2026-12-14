@@ -31,6 +31,17 @@ _FRAMEWORKS = (
     "pyramid",
     "tornado",
     "aiohttp",
+    "blacksheep",
+    "robyn",
+    "reflex",
+    "cherrypy",
+    "hug",
+    "requests",
+    "httpx",
+    "urllib3",
+    "httpcore",
+    "curl_cffi",
+    "niquests",
     "celery",
     "rq",
     "dramatiq",
@@ -73,6 +84,7 @@ def run_doctor(
             "at_fork": hasattr(os, "register_at_fork"),
         },
         "frameworks": [name for name in _FRAMEWORKS if name in sys.modules],
+        "integrations": _integration_health(),
         "conflicting_libraries": [
             name for name in _CONFLICTS if name in sys.modules
         ],
@@ -133,6 +145,22 @@ def run_doctor(
         "ok": not issues,
         "issues": issues,
         "checks": checks,
+    }
+
+
+def _integration_health() -> dict[str, Any]:
+    try:
+        from strelton.integrations.registry import integration_health
+
+        health = integration_health()
+    except Exception as exc:
+        return {"error": type(exc).__name__}
+    return {
+        "total": health["total"],
+        "installed": health["installed"],
+        "loaded": health["loaded"],
+        "missing_count": len(health["missing"]),
+        "auto": health["auto"],
     }
 
 

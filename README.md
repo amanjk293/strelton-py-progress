@@ -92,25 +92,35 @@ Install optional integrations with extras:
 ```bash
 python -m pip install "strelton[all]"
 python -m pip install "strelton[web]"
+python -m pip install "strelton[http]"
 python -m pip install "strelton[jobs]"
 python -m pip install "strelton[databases]"
 python -m pip install "strelton[queues]"
+python -m pip install "strelton[ai]"
+python -m pip install "strelton[vector]"
+python -m pip install "strelton[cloud]"
+python -m pip install "strelton[infra]"
+python -m pip install "strelton[opentelemetry]"
 python -m pip install "strelton[ml]"
 python -m pip install "strelton[plotting]"
-python -m pip install "strelton[django]"
-python -m pip install "strelton[fastapi]"
-python -m pip install "strelton[flask]"
 python -m pip install "strelton[torch]"
 python -m pip install "strelton[matplotlib]"
 ```
 
 | Extra | Includes |
 |---|---|
-| `all` | Web, jobs, databases, queues, OpenTelemetry, MCP, GPU, OpenAI, PyTorch and Matplotlib |
-| `web` | Django, FastAPI, Uvicorn, Flask, Starlette, aiohttp, Sanic, Tornado |
+| `all` | Django, FastAPI, Flask, Starlette, aiohttp, Sanic, Tornado, Celery, APScheduler, RQ, Dramatiq, Huey, ARQ, SQLAlchemy, Redis, PyMongo, asyncpg, psycopg, PyMySQL, Kafka, RabbitMQ, gRPC, GraphQL, Scrapy, OpenTelemetry, MCP, GPU, PyTorch, OpenAI and Matplotlib |
+| `web` | Django, FastAPI, Uvicorn, Flask, Starlette, aiohttp, Sanic, Tornado, Litestar, Falcon, Pyramid, Quart, Bottle, CherryPy, BlackSheep, Robyn, Reflex, requests and httpx |
+| `http` | requests, httpx, urllib3, httpcore, curl_cffi and niquests |
 | `jobs` | Celery, APScheduler, RQ, Dramatiq, Huey, ARQ |
-| `databases` | SQLAlchemy, Redis, PyMongo, asyncpg, psycopg, PyMySQL |
-| `queues` | Kafka, RabbitMQ (`pika`) and `aio-pika` |
+| `databases` | SQLAlchemy, Redis, PyMongo, asyncpg, psycopg, PyMySQL, DuckDB, Elasticsearch, OpenSearch, Cassandra, Neo4j, Couchbase, ClickHouse, Snowflake, Oracle, MySQL and MariaDB |
+| `queues` | Kafka, RabbitMQ (`pika`, `aio-pika`), Celery, RQ, Dramatiq, Huey, ARQ, Prefect, Dagster, Airflow, Luigi, Temporal, Dask, Ray, Beam, Taskiq, Procrastinate, NATS, SQS/SNS, Pub/Sub, Service Bus and Pulsar |
+| `cloud` | boto3, Google Cloud Pub/Sub and BigQuery, Azure Functions, Service Bus and Cosmos DB, Modal, Hugging Face Hub and Replicate |
+| `ai`, `llm` | OpenAI, Anthropic, Gemini, Bedrock, Mistral, Cohere, Groq, Together, Fireworks, Ollama, vLLM, LiteLLM, LangChain, LangGraph, LlamaIndex, Haystack, DSPy, CrewAI, AutoGen, Pydantic AI, Semantic Kernel, Agno and OpenAI Agents |
+| `vector` | Qdrant, Weaviate, Chroma, Milvus, Pinecone and FAISS |
+| `infra` | Prometheus, Datadog, New Relic, StatsD, InfluxDB, Kubernetes, Docker, psutil and OpenTelemetry |
+| `notifications` | Slack, Discord webhooks, PagerDuty, Jira, GitHub and GitLab |
+| `profiling` | pyinstrument, memory-profiler, psutil and yappi |
 | `ml`, `torch`, `pytorch` | PyTorch runtime and training instrumentation |
 | `plotting`, `matplotlib`, `plots` | Matplotlib figure instrumentation |
 | `opentelemetry`, `mcp`, `gpu`, `grpc`, `graphql`, `scrapy` | Individual service integrations |
@@ -394,6 +404,27 @@ strelton.init(
 
 ## Integration examples
 
+### Generic WSGI and ASGI middleware
+
+Every WSGI or ASGI app can use the generic middleware. It propagates
+`x-request-id` or `x-correlation-id`, records route patterns and slow requests,
+monitors WebSocket close codes and ASGI lifespan phases, and suppresses
+duplicate exception reports between the middleware and global hooks.
+
+```python
+from strelton.web import asgi_middleware, wsgi_middleware
+
+app = asgi_middleware(app, framework="litestar", slow_ms=500)
+wsgi_app = wsgi_middleware(wsgi_app, framework="falcon", slow_ms=500)
+```
+
+Dedicated helpers are available for Django, Flask, FastAPI, Starlette, Litestar,
+Falcon, Pyramid, Quart, Bottle, CherryPy, BlackSheep, Robyn, Reflex, aiohttp,
+Sanic and Tornado through `strelton.frameworks`. The Hug adapter is included;
+install `hug` directly because it pins Falcon 2.0 and conflicts with modern
+Falcon releases. Background work can opt into exception capture with
+`capture_background` from `strelton.web`.
+
 ### FastAPI
 
 ```python
@@ -499,18 +530,44 @@ def main(req):
 
 ```python
 import strelton
-from strelton.integrations.db import instrument_sqlite3
+from strelton.integrations.db import (
+    instrument_elasticsearch,
+    instrument_sqlite3_module,
+)
 
 strelton.init(tracing=True, traces_sample_rate=0.1)
-instrument_sqlite3()
+instrument_sqlite3_module()
+client = instrument_elasticsearch(elasticsearch_client, target="search")
 patched = strelton.instrument_http()
 print("patched", patched)
 ```
 
-`instrument_sqlite3()` patches the stdlib SQLite driver. The database module
-also provides adapters for psycopg, PyMySQL, asyncpg, SQLAlchemy, Django,
-pymongo, and Redis. `instrument_http()` patches `http.client` and any installed
-`requests`, `urllib3`, `httpx`, or `aiohttp` clients.
+`init` installs HTTP client and SQLite instrumentation by default.
+`instrument_sqlite3_module()` patches the stdlib SQLite driver; `init` also
+calls it. The database module provides DB-API patching plus adapters for
+DuckDB, ClickHouse, Snowflake, Oracle, MySQL, MariaDB, CockroachDB, TiDB,
+psycopg, PyMySQL, asyncpg, SQLAlchemy, Django, pymongo, Redis, Elasticsearch,
+OpenSearch, Cassandra, Neo4j and Couchbase. HTTP instrumentation covers
+`http.client`, `requests`, `urllib3`, `httpx`, `aiohttp`, `httpcore`,
+`curl_cffi` and `niquests`, and records duration, status, retry count and error
+type even when tracing is disabled.
+
+### OpenTelemetry
+
+`OTelBridge` exports spans, metrics and logs. `OTLPHTTPExporter` sends OTLP/JSON
+to an HTTP collector without extra dependencies.
+
+```python
+from strelton.integrations.otel_bridge import OTLPHTTPExporter
+
+exporter = OTLPHTTPExporter(
+    "http://localhost:4318",
+    resource={"service.name": "checkout"},
+)
+exporter.send_spans(spans)
+exporter.send_metrics(metrics)
+exporter.send_logs(logs)
+```
 
 ## Error handling
 

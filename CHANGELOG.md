@@ -6,6 +6,41 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Entries are newest first and describe work landed in this repository.
 
+## [2.0.0] - 2026-12-14
+
+### Added
+
+- Generic WSGI and ASGI middleware now propagates correlation identifiers,
+  reports route patterns, flags slow requests, monitors WebSocket close codes
+  and ASGI lifespan startup/shutdown, and prevents duplicate exception reports
+  between middleware and global hooks. Background work can opt into the same
+  capture path with `capture_background`.
+- Framework adapters now cover Litestar, Falcon, Pyramid, Quart, Bottle,
+  CherryPy, Hug, BlackSheep, Robyn and Reflex in addition to Django, Flask,
+  FastAPI, Starlette, aiohttp, Sanic and Tornado.
+- HTTP client telemetry records duration, status, retry count and error type
+  for `requests`, `httpx`, `urllib3`, `aiohttp`, `httpcore`, `curl_cffi` and
+  `niquests` even when tracing is disabled. Nested client layers are collapsed
+  into one event and query strings are never captured.
+- Database instrumentation adds automatic SQLite patching, generic DB-API
+  support, transaction commit/rollback spans, and adapters for DuckDB,
+  ClickHouse, Snowflake, Oracle, MySQL, MariaDB, CockroachDB, TiDB,
+  Elasticsearch, OpenSearch, Cassandra, Neo4j and Couchbase.
+- OpenTelemetry export now covers metrics and logs in addition to spans, with
+  pure-stdlib OTLP/HTTP JSON payload builders and an `OTLPHTTPExporter`.
+- AI provider module instrumentation can wrap already imported OpenAI, Google,
+  Anthropic, Cohere, Groq, LiteLLM, Ollama and Mistral modules.
+- Integration registry reports installed, loaded, auto-instrumented and missing
+  optional dependencies. `strelton doctor` includes the registry summary.
+- Optional dependency groups now cover web frameworks, HTTP clients, databases,
+  queues, cloud services, AI providers, vector stores, infrastructure,
+  notifications and profiling.
+
+### Changed
+
+- `strelton.init` installs HTTP client instrumentation and SQLite instrumentation
+  by default, not only when tracing is enabled.
+
 ## [1.3.7] - 2026-12-14
 
 ### Performance

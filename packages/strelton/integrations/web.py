@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import contextlib
+import functools
+import inspect
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -30,6 +32,137 @@ def _emit(
 
 def _noop(event: dict[str, Any]) -> None:
     return None
+
+
+_DEFAULT_SLOW_MS = 500.0
+_MAX_ID = 128
+_CORRELATION_HEADERS = (
+    "x-request-id",
+    "x-correlation-id",
+    "x-trace-id",
+    "traceparent",
+)
+_CAPTURED_ATTRIBUTE = "__strelton_captured__"
+
+
+def _text(value: Any, limit: int = _MAX_ID) -> str:
+    if value is None:
+        return ""
+    text = (
+        value.decode("latin-1", "replace")
+        if isinstance(value, bytes)
+        else str(value)
+    )
+    text = "".join(
+        character
+        for character in text.strip()
+        if character.isalnum() or character in "-_.:/"
+    )
+    return text[:limit]
+
+
+def _request_id(headers: dict[str, str]) -> str:
+    for name in _CORRELATION_HEADERS:
+        value = _text(headers.get(name, ""))
+        if value:
+            return value
+    return uuid.uuid4().hex
+
+
+def _route_from_scope(scope: dict[str, Any], fallback: str) -> str:
+    route = scope.get("route")
+    if isinstance(route, str):
+        return route
+    for attribute in ("path_format", "path"):
+        value = getattr(route, attribute, None)
+        if isinstance(value, str) and value:
+            return value
+    endpoint = scope.get("endpoint")
+    name = getattr(endpoint, "__name__", None)
+    return str(name) if isinstance(name, str) and name else fallback
+
+
+def _route_from_environ(environ: dict[str, Any], fallback: str) -> str:
+    value = environ.get("strelton.route")
+    if isinstance(value, str) and value:
+        return value
+    return fallback
+
+
+def _append_header(
+    headers: list[tuple[Any, Any]],
+    name: Any,
+    value: Any,
+) -> list[tuple[Any, Any]]:
+    lowered = (
+        name.decode("latin-1") if isinstance(name, bytes) else str(name)
+    ).lower()
+    for key, _ in headers:
+        key_name = (
+            key.decode("latin-1") if isinstance(key, bytes) else str(key)
+        ).lower()
+        if key_name == lowered:
+            return headers
+    return [*headers, (name, value)]
+
+
+def _mark_captured(exc: BaseException) -> None:
+    with contextlib.suppress(Exception):
+        setattr(exc, _CAPTURED_ATTRIBUTE, True)
+
+
+def _is_captured(exc: BaseException) -> bool:
+    return bool(getattr(exc, _CAPTURED_ATTRIBUTE, False))
+
+
+def _capture(exc: BaseException, event: dict[str, Any], span: Any) -> None:
+    event["exception"] = capture_exception(exc)
+    _mark_captured(exc)
+    if span is not None:
+        span.set_status("error", type(exc).__name__)
+
+
+def _finish(
+    event: dict[str, Any],
+    span: Any,
+    started: float,
+    handler: Callable[[dict[str, Any]], None],
+    slow_ms: float,
+) -> None:
+    event["duration_ms"] = round((time.perf_counter() - started) * 1000.0, 3)
+    event["slow"] = event["duration_ms"] >= slow_ms
+    if span is not None:
+        span.set_attribute("http.duration_ms", event["duration_ms"])
+        span.set_attribute("http.slow", event["slow"])
+        if event.get("route"):
+            span.set_attribute("http.route", event["route"])
+        span.finish()
+    _emit(handler, event)
+
+
+def _background_event(exc: BaseException) -> dict[str, Any]:
+    return {
+        "type": "background",
+        "event_type": "exception",
+        "level": "error",
+        "mechanism": "background_task",
+        "exception": capture_exception(exc),
+    }
+
+
+def _emit_background(
+    event: dict[str, Any],
+    handler: Optional[Callable[[dict[str, Any]], None]],
+) -> None:
+    if handler is not None:
+        _emit(handler, event)
+        return
+    try:
+        import strelton
+
+        strelton.capture_event(event)
+    except Exception:
+        return
 
 
 def _wsgi_span_attributes(environ: dict[str, Any]) -> dict[str, Any]:
@@ -124,15 +257,23 @@ class WSGIMiddleware:
         handler: Optional[Callable[[dict[str, Any]], None]] = None,
         framework: str = "wsgi",
         tracing: Optional[bool] = None,
+        slow_ms: float = _DEFAULT_SLOW_MS,
     ) -> None:
         self._app = app
         self._handler = handler or _noop
         self._framework = framework
         self._tracing = tracing
+        self._slow_ms = max(0.0, float(slow_ms))
 
     def __call__(self, environ: dict[str, Any], start_response: Callable[..., Any]) -> Any:
         started = time.perf_counter()
-        request_id = uuid.uuid4().hex
+        request_id = _request_id(
+            {
+                "x-request-id": str(environ.get("HTTP_X_REQUEST_ID", "")),
+                "x-correlation-id": str(environ.get("HTTP_X_CORRELATION_ID", "")),
+                "traceparent": str(environ.get("HTTP_TRACEPARENT", "")),
+            }
+        )
         status_holder = {"status": 0}
 
         def capture_start_response(
@@ -141,24 +282,30 @@ class WSGIMiddleware:
             exc_info: Any = None,
         ) -> Any:
             status_holder["status"] = _status_code(status)
+            updated = _append_header(list(headers), "x-request-id", request_id)
             if exc_info is None:
-                return start_response(status, headers)
-            return start_response(status, headers, exc_info)
+                return start_response(status, updated)
+            return start_response(status, updated, exc_info)
 
+        path = str(environ.get("PATH_INFO", ""))
         event: dict[str, Any] = {
             "type": "request",
             "framework": self._framework,
             "request_id": request_id,
+            "correlation_id": request_id,
             "method": environ.get("REQUEST_METHOD", ""),
-            "path": environ.get("PATH_INFO", ""),
+            "path": path,
+            "route": _route_from_environ(environ, path),
             "status": 0,
             "duration_ms": 0.0,
+            "slow": False,
+            "threshold_ms": self._slow_ms,
         }
         use_tracing = tracing_enabled() if self._tracing is None else self._tracing
         span = None
         if use_tracing:
             span = start_transaction(
-                f"{event['method']} {event['path']}",
+                f"{event['method']} {event['route']}",
                 op="http.server",
                 attributes=_wsgi_span_attributes(environ),
                 trace_context=continue_trace(_wsgi_trace_headers(environ)),
@@ -168,25 +315,23 @@ class WSGIMiddleware:
             with isolation(
                 request_id=request_id,
                 http_method=event["method"],
-                http_path=event["path"],
+                http_path=path,
             ):
                 return self._app(environ, capture_start_response)
         except BaseException as exc:
-            event["exception"] = capture_exception(exc)
-            if span is not None:
-                span.set_status("error", type(exc).__name__)
+            if not _is_captured(exc):
+                _capture(exc, event, span)
             raise
         finally:
             event["status"] = status_holder["status"]
-            event["duration_ms"] = round((time.perf_counter() - started) * 1000.0, 3)
+            event["route"] = _route_from_environ(environ, event["route"])
             if span is not None:
                 span.set_attribute("http.status_code", event["status"])
                 if event["status"] >= 500:
                     span.set_status("error", f"HTTP {event['status']}")
                 elif event["status"]:
                     span.set_status("ok")
-                span.finish()
-            _emit(self._handler, event)
+            _finish(event, span, started, self._handler, self._slow_ms)
 
 
 class ASGIMiddleware:
@@ -196,11 +341,13 @@ class ASGIMiddleware:
         handler: Optional[Callable[[dict[str, Any]], None]] = None,
         framework: str = "asgi",
         tracing: Optional[bool] = None,
+        slow_ms: float = _DEFAULT_SLOW_MS,
     ) -> None:
         self._app = app
         self._handler = handler or _noop
         self._framework = framework
         self._tracing = tracing
+        self._slow_ms = max(0.0, float(slow_ms))
 
     async def __call__(
         self,
@@ -208,62 +355,185 @@ class ASGIMiddleware:
         receive: Callable[[], Awaitable[Any]],
         send: Callable[[dict[str, Any]], Awaitable[Any]],
     ) -> Any:
-        if scope.get("type") != "http":
-            return await self._app(scope, receive, send)
+        scope_type = scope.get("type")
+        if scope_type == "http":
+            return await self._http(scope, receive, send)
+        if scope_type == "websocket":
+            return await self._websocket(scope, receive, send)
+        if scope_type == "lifespan":
+            return await self._lifespan(scope, receive, send)
+        return await self._app(scope, receive, send)
+
+    async def _http(
+        self,
+        scope: dict[str, Any],
+        receive: Callable[[], Awaitable[Any]],
+        send: Callable[[dict[str, Any]], Awaitable[Any]],
+    ) -> Any:
         started = time.perf_counter()
-        request_id = uuid.uuid4().hex
+        headers = _asgi_trace_headers(scope)
+        request_id = _request_id(headers)
         status_holder = {"status": 0}
 
         async def capture_send(message: dict[str, Any]) -> Any:
             if message.get("type") == "http.response.start":
                 status_holder["status"] = int(message.get("status", 0))
+                message["headers"] = _append_header(
+                    list(message.get("headers") or []),
+                    b"x-request-id",
+                    request_id.encode("latin-1", "replace"),
+                )
             return await send(message)
 
+        path = str(scope.get("path", ""))
         event: dict[str, Any] = {
             "type": "request",
             "framework": self._framework,
             "request_id": request_id,
+            "correlation_id": request_id,
             "method": scope.get("method", ""),
-            "path": scope.get("path", ""),
+            "path": path,
+            "route": _route_from_scope(scope, path),
             "status": 0,
             "duration_ms": 0.0,
+            "slow": False,
+            "threshold_ms": self._slow_ms,
         }
         use_tracing = tracing_enabled() if self._tracing is None else self._tracing
         span = None
         if use_tracing:
-            route = scope.get("route")
-            span_path = route if isinstance(route, str) else event["path"]
-            attributes = _asgi_span_attributes(scope, event["path"])
-            attributes["http.route"] = span_path
+            attributes = _asgi_span_attributes(scope, path)
+            attributes["http.route"] = event["route"]
             span = start_transaction(
-                f"{event['method']} {span_path}",
+                f"{event['method']} {event['route']}",
                 op="http.server",
                 attributes=attributes,
-                trace_context=continue_trace(_asgi_trace_headers(scope)),
+                trace_context=continue_trace(headers),
             )
             span.__enter__()
         try:
             with isolation(
                 request_id=request_id,
                 http_method=event["method"],
-                http_path=event["path"],
+                http_path=path,
             ):
                 return await self._app(scope, receive, capture_send)
         except BaseException as exc:
-            event["exception"] = capture_exception(exc)
-            if span is not None:
-                span.set_status("error", type(exc).__name__)
+            if not _is_captured(exc):
+                _capture(exc, event, span)
             raise
         finally:
             event["status"] = status_holder["status"]
-            event["duration_ms"] = round((time.perf_counter() - started) * 1000.0, 3)
+            event["route"] = _route_from_scope(scope, event["route"])
             if span is not None:
                 span.set_attribute("http.status_code", event["status"])
                 if event["status"] >= 500:
                     span.set_status("error", f"HTTP {event['status']}")
                 elif event["status"]:
                     span.set_status("ok")
-                span.finish()
+            _finish(event, span, started, self._handler, self._slow_ms)
+
+    async def _websocket(
+        self,
+        scope: dict[str, Any],
+        receive: Callable[[], Awaitable[Any]],
+        send: Callable[[dict[str, Any]], Awaitable[Any]],
+    ) -> Any:
+        started = time.perf_counter()
+        headers = _asgi_trace_headers(scope)
+        request_id = _request_id(headers)
+        status_holder = {"status": 0}
+
+        async def capture_send(message: dict[str, Any]) -> Any:
+            if message.get("type") == "websocket.close":
+                status_holder["status"] = int(message.get("code", 1000) or 1000)
+            return await send(message)
+
+        path = str(scope.get("path", ""))
+        event: dict[str, Any] = {
+            "type": "websocket",
+            "framework": self._framework,
+            "request_id": request_id,
+            "correlation_id": request_id,
+            "method": "WEBSOCKET",
+            "path": path,
+            "route": _route_from_scope(scope, path),
+            "status": 0,
+            "duration_ms": 0.0,
+            "slow": False,
+            "threshold_ms": self._slow_ms,
+        }
+        use_tracing = tracing_enabled() if self._tracing is None else self._tracing
+        span = None
+        if use_tracing:
+            span = start_transaction(
+                f"WEBSOCKET {event['route']}",
+                op="websocket.server",
+                attributes=_asgi_span_attributes(scope, path),
+                trace_context=continue_trace(headers),
+            )
+            span.__enter__()
+        try:
+            with isolation(
+                request_id=request_id,
+                http_method="WEBSOCKET",
+                http_path=path,
+            ):
+                return await self._app(scope, receive, capture_send)
+        except BaseException as exc:
+            if not _is_captured(exc):
+                _capture(exc, event, span)
+            raise
+        finally:
+            event["status"] = status_holder["status"]
+            event["route"] = _route_from_scope(scope, event["route"])
+            _finish(event, span, started, self._handler, self._slow_ms)
+
+    async def _lifespan(
+        self,
+        scope: dict[str, Any],
+        receive: Callable[[], Awaitable[Any]],
+        send: Callable[[dict[str, Any]], Awaitable[Any]],
+    ) -> Any:
+        started = time.perf_counter()
+        phase = {"name": "startup"}
+        status_holder = {"status": 0}
+
+        async def capture_receive() -> Any:
+            message = await receive()
+            if message.get("type") == "lifespan.shutdown":
+                phase["name"] = "shutdown"
+            return message
+
+        async def capture_send(message: dict[str, Any]) -> Any:
+            if message.get("type") in {
+                "lifespan.startup.complete",
+                "lifespan.shutdown.complete",
+            }:
+                status_holder["status"] = 200
+            elif message.get("type") in {
+                "lifespan.startup.failed",
+                "lifespan.shutdown.failed",
+            }:
+                status_holder["status"] = 500
+            return await send(message)
+
+        event: dict[str, Any] = {
+            "type": "lifespan",
+            "framework": self._framework,
+            "phase": phase["name"],
+            "status": 0,
+            "duration_ms": 0.0,
+        }
+        try:
+            return await self._app(scope, capture_receive, capture_send)
+        except BaseException as exc:
+            _capture(exc, event, None)
+            raise
+        finally:
+            event["phase"] = phase["name"]
+            event["status"] = status_holder["status"]
+            event["duration_ms"] = round((time.perf_counter() - started) * 1000.0, 3)
             _emit(self._handler, event)
 
 
@@ -272,12 +542,14 @@ def wsgi_middleware(
     handler: Optional[Callable[[dict[str, Any]], None]] = None,
     framework: str = "wsgi",
     tracing: Optional[bool] = None,
+    slow_ms: float = _DEFAULT_SLOW_MS,
 ) -> WSGIMiddleware:
     return WSGIMiddleware(
         app,
         handler=handler,
         framework=framework,
         tracing=tracing,
+        slow_ms=slow_ms,
     )
 
 
@@ -286,13 +558,60 @@ def asgi_middleware(
     handler: Optional[Callable[[dict[str, Any]], None]] = None,
     framework: str = "asgi",
     tracing: Optional[bool] = None,
+    slow_ms: float = _DEFAULT_SLOW_MS,
 ) -> ASGIMiddleware:
     return ASGIMiddleware(
         app,
         handler=handler,
         framework=framework,
         tracing=tracing,
+        slow_ms=slow_ms,
     )
 
 
-__all__ = ["ASGIMiddleware", "WSGIMiddleware", "asgi_middleware", "wsgi_middleware"]
+def capture_background(
+    function: Optional[Callable[..., Any]] = None,
+    *,
+    handler: Optional[Callable[[dict[str, Any]], None]] = None,
+) -> Any:
+    def decorate(target: Callable[..., Any]) -> Callable[..., Any]:
+        if inspect.iscoroutinefunction(target):
+
+            @functools.wraps(target)
+            async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
+                try:
+                    return await target(*args, **kwargs)
+                except BaseException as exc:
+                    if not _is_captured(exc):
+                        event = _background_event(exc)
+                        _mark_captured(exc)
+                        _emit_background(event, handler)
+                    raise
+
+            return async_wrapper
+
+        @functools.wraps(target)
+        def wrapper(*args: Any, **kwargs: Any) -> Any:
+            try:
+                return target(*args, **kwargs)
+            except BaseException as exc:
+                if not _is_captured(exc):
+                    event = _background_event(exc)
+                    _mark_captured(exc)
+                    _emit_background(event, handler)
+                raise
+
+        return wrapper
+
+    if function is None:
+        return decorate
+    return decorate(function)
+
+
+__all__ = [
+    "ASGIMiddleware",
+    "WSGIMiddleware",
+    "asgi_middleware",
+    "capture_background",
+    "wsgi_middleware",
+]

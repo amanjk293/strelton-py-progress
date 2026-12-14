@@ -29,6 +29,12 @@ async def asgi_fail(scope, receive, send):
     raise ValueError("asgi boom")
 
 
+async def asgi_lifespan(scope, receive, send):
+    await send({"type": "lifespan.startup.complete"})
+    await receive()
+    await send({"type": "lifespan.shutdown.complete"})
+
+
 def main() -> int:
     body = io.BytesIO(b"secret-body")
     environ = {
@@ -110,14 +116,19 @@ def main() -> int:
             return None
 
         async def receive():
-            return None
+            return {"type": "lifespan.shutdown"}
 
-        app = asgi_middleware(asgi_ok, handler=handler)
+        app = asgi_middleware(asgi_lifespan, handler=handler)
         await app({"type": "lifespan"}, receive, send)
 
     before_lifespan = len(events)
     asyncio.run(run_lifespan())
-    lifespan_passthrough = len(events) == before_lifespan
+    lifespan_event = events[-1] if len(events) > before_lifespan else {}
+    lifespan_captured = (
+        lifespan_event.get("type") == "lifespan"
+        and lifespan_event.get("phase") == "shutdown"
+        and lifespan_event.get("status") == 200
+    )
 
     def broken_handler(event):
         raise RuntimeError("handler")
@@ -149,7 +160,7 @@ def main() -> int:
         "asgi_no_query": "token=secret" not in json.dumps(asgi_event),
         "asgi_error": asgi_failed
         and asgi_fail_event.get("exception", {}).get("type") == "ValueError",
-        "lifespan": lifespan_passthrough,
+        "lifespan": lifespan_captured,
         "isolated": result == [b"ok"] and isolated == [b"ok"],
         "json": isinstance(json.dumps(events), str),
     }

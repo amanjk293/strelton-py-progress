@@ -16,8 +16,8 @@ from .web import ASGIMiddleware, WSGIMiddleware
 CORE_WSGI_FRAMEWORKS = ("django", "flask")
 CORE_ASGI_FRAMEWORKS = ("fastapi", "starlette")
 CORE_FRAMEWORKS = CORE_WSGI_FRAMEWORKS + CORE_ASGI_FRAMEWORKS
-ASGI_FRAMEWORKS = ("litestar", "quart")
-WSGI_FRAMEWORKS = ("falcon", "bottle", "pyramid")
+ASGI_FRAMEWORKS = ("litestar", "quart", "blacksheep", "robyn", "reflex")
+WSGI_FRAMEWORKS = ("falcon", "bottle", "pyramid", "cherrypy", "hug")
 NATIVE_FRAMEWORKS = ("aiohttp", "sanic", "tornado")
 SUPPORTED_FRAMEWORKS = (
     CORE_FRAMEWORKS
@@ -41,6 +41,7 @@ def instrument_framework(
     *,
     handler: Optional[Callable[[dict[str, Any]], None]] = None,
     tracing: Optional[bool] = None,
+    slow_ms: float = 500.0,
 ) -> Any:
     name = framework.lower()
     if name == "sanic":
@@ -51,6 +52,7 @@ def instrument_framework(
             handler=handler,
             framework=name,
             tracing=tracing,
+            slow_ms=slow_ms,
         )
     if name in CORE_ASGI_FRAMEWORKS:
         return ASGIMiddleware(
@@ -58,6 +60,7 @@ def instrument_framework(
             handler=handler,
             framework=name,
             tracing=tracing,
+            slow_ms=slow_ms,
         )
     if name in ASGI_FRAMEWORKS:
         return ASGIMiddleware(
@@ -65,6 +68,7 @@ def instrument_framework(
             handler=handler,
             framework=name,
             tracing=tracing,
+            slow_ms=slow_ms,
         )
     if name in WSGI_FRAMEWORKS:
         return WSGIMiddleware(
@@ -72,6 +76,7 @@ def instrument_framework(
             handler=handler,
             framework=name,
             tracing=tracing,
+            slow_ms=slow_ms,
         )
     if name == "aiohttp":
         return aiohttp_middleware(handler=handler, tracing=tracing)
@@ -284,6 +289,166 @@ def _headers(request: Any) -> dict[str, str]:
         return {}
 
 
+def litestar_instrument(
+    app: Any,
+    *,
+    handler: Optional[Callable[[dict[str, Any]], None]] = None,
+    tracing: Optional[bool] = None,
+    slow_ms: float = 500.0,
+) -> Any:
+    return ASGIMiddleware(
+        app,
+        handler=handler,
+        framework="litestar",
+        tracing=tracing,
+        slow_ms=slow_ms,
+    )
+
+
+def quart_instrument(
+    app: Any,
+    *,
+    handler: Optional[Callable[[dict[str, Any]], None]] = None,
+    tracing: Optional[bool] = None,
+    slow_ms: float = 500.0,
+) -> Any:
+    return ASGIMiddleware(
+        app,
+        handler=handler,
+        framework="quart",
+        tracing=tracing,
+        slow_ms=slow_ms,
+    )
+
+
+def blacksheep_instrument(
+    app: Any,
+    *,
+    handler: Optional[Callable[[dict[str, Any]], None]] = None,
+    tracing: Optional[bool] = None,
+    slow_ms: float = 500.0,
+) -> Any:
+    return ASGIMiddleware(
+        app,
+        handler=handler,
+        framework="blacksheep",
+        tracing=tracing,
+        slow_ms=slow_ms,
+    )
+
+
+def robyn_instrument(
+    app: Any,
+    *,
+    handler: Optional[Callable[[dict[str, Any]], None]] = None,
+    tracing: Optional[bool] = None,
+    slow_ms: float = 500.0,
+) -> Any:
+    return ASGIMiddleware(
+        app,
+        handler=handler,
+        framework="robyn",
+        tracing=tracing,
+        slow_ms=slow_ms,
+    )
+
+
+def reflex_instrument(
+    app: Any,
+    *,
+    handler: Optional[Callable[[dict[str, Any]], None]] = None,
+    tracing: Optional[bool] = None,
+    slow_ms: float = 500.0,
+) -> Any:
+    return ASGIMiddleware(
+        app,
+        handler=handler,
+        framework="reflex",
+        tracing=tracing,
+        slow_ms=slow_ms,
+    )
+
+
+def falcon_instrument(
+    app: Any,
+    *,
+    handler: Optional[Callable[[dict[str, Any]], None]] = None,
+    tracing: Optional[bool] = None,
+    slow_ms: float = 500.0,
+) -> Any:
+    return WSGIMiddleware(
+        app,
+        handler=handler,
+        framework="falcon",
+        tracing=tracing,
+        slow_ms=slow_ms,
+    )
+
+
+def pyramid_instrument(
+    app: Any,
+    *,
+    handler: Optional[Callable[[dict[str, Any]], None]] = None,
+    tracing: Optional[bool] = None,
+    slow_ms: float = 500.0,
+) -> Any:
+    return WSGIMiddleware(
+        app,
+        handler=handler,
+        framework="pyramid",
+        tracing=tracing,
+        slow_ms=slow_ms,
+    )
+
+
+def bottle_instrument(
+    app: Any,
+    *,
+    handler: Optional[Callable[[dict[str, Any]], None]] = None,
+    tracing: Optional[bool] = None,
+    slow_ms: float = 500.0,
+) -> Any:
+    return WSGIMiddleware(
+        app,
+        handler=handler,
+        framework="bottle",
+        tracing=tracing,
+        slow_ms=slow_ms,
+    )
+
+
+def cherrypy_instrument(
+    app: Any,
+    *,
+    handler: Optional[Callable[[dict[str, Any]], None]] = None,
+    tracing: Optional[bool] = None,
+    slow_ms: float = 500.0,
+) -> Any:
+    return WSGIMiddleware(
+        app,
+        handler=handler,
+        framework="cherrypy",
+        tracing=tracing,
+        slow_ms=slow_ms,
+    )
+
+
+def hug_instrument(
+    app: Any,
+    *,
+    handler: Optional[Callable[[dict[str, Any]], None]] = None,
+    tracing: Optional[bool] = None,
+    slow_ms: float = 500.0,
+) -> Any:
+    return WSGIMiddleware(
+        app,
+        handler=handler,
+        framework="hug",
+        tracing=tracing,
+        slow_ms=slow_ms,
+    )
+
+
 __all__ = [
     "ASGI_FRAMEWORKS",
     "CORE_ASGI_FRAMEWORKS",
@@ -293,11 +458,21 @@ __all__ = [
     "SUPPORTED_FRAMEWORKS",
     "WSGI_FRAMEWORKS",
     "aiohttp_middleware",
+    "blacksheep_instrument",
+    "bottle_instrument",
+    "cherrypy_instrument",
     "detect_framework",
     "django_instrument",
+    "falcon_instrument",
     "fastapi_instrument",
     "flask_instrument",
+    "hug_instrument",
     "instrument_framework",
+    "litestar_instrument",
+    "pyramid_instrument",
+    "quart_instrument",
+    "reflex_instrument",
+    "robyn_instrument",
     "sanic_instrument",
     "sanic_middleware",
     "starlette_instrument",

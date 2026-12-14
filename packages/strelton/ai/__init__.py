@@ -6,6 +6,7 @@ from .ai import (
     PriceTable,
     instrument_ai_call,
     instrument_ai_client,
+    instrument_ai_modules,
 )
 from .data_loading import (
     DataLoadingMonitor,
@@ -82,6 +83,7 @@ __all__ = [
     'gpu_health_event',
     'instrument_ai_call',
     'instrument_ai_client',
+    'instrument_ai_modules',
     'instrument_model_serving',
     'instrument_vector_call',
     'model_serving_event',

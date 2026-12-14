@@ -271,7 +271,12 @@ def init(
                     "integration setup failed: %s", type(integration).__name__
                 )
     logger.debug("strelton initialised")
-    from .observability.tracing import configure_tracing, instrument_http, set_span_sink
+    from .observability.tracing import (
+        configure_tracing,
+        instrument_http,
+        set_http_sink,
+        set_span_sink,
+    )
 
     configure_tracing(
         config.tracing_enabled,
@@ -279,8 +284,16 @@ def init(
         options.get("traces_sampler"),
     )
     set_span_sink(lambda event: _deliver(state, event, Priority.DEFAULT))
-    if config.tracing_enabled:
-        instrument_http()
+    set_http_sink(lambda event: _deliver(state, event, Priority.DEFAULT))
+    with contextlib.suppress(Exception):
+        from .integrations.db import instrument_sqlite3_module
+
+        instrument_sqlite3_module()
+    with contextlib.suppress(Exception):
+        from .ai.ai import instrument_ai_modules
+
+        instrument_ai_modules()
+    instrument_http()
     if config.profiling:
         from .profiler import start_profiler
 

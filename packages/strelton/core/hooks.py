@@ -81,6 +81,8 @@ class Hooks:
             self._installed = False
 
     def _emit(self, exc: BaseException, mechanism: str, **extra: Any) -> None:
+        if getattr(exc, "__strelton_captured__", False):
+            return
         try:
             snapshot = capture_exception(exc)
             snapshot["mechanism"] = mechanism

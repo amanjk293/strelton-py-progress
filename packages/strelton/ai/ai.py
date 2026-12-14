@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import functools
 import inspect
+import sys
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
@@ -11,6 +13,22 @@ from strelton.observability.tracing import start_span
 
 _AI_MARKER = "__strelton_ai__"
 
+_AI_CLASS_PATHS = {
+    "anthropic.resources.messages": (
+        ("Messages", ("create",)),
+        ("AsyncMessages", ("create",)),
+    ),
+}
+_AI_MODULES = {
+    "openai": ("openai",),
+    "google": ("google.generativeai",),
+    "cohere": ("cohere",),
+    "groq": ("groq",),
+    "litellm": ("litellm",),
+    "ollama": ("ollama",),
+    "anthropic": ("anthropic.resources.messages",),
+    "mistral": ("mistralai",),
+}
 _DEFAULT_PATHS = {
     "openai": ("chat.completions.create", "responses.create", "embeddings.create"),
     "azure": ("chat.completions.create", "responses.create"),
@@ -420,10 +438,30 @@ def instrument_ai_client(
     return wrapped
 
 
+def instrument_ai_modules(
+    modules: Optional[Mapping[str, Any]] = None,
+) -> list[str]:
+    wrapped: list[str] = []
+    for provider, names in _AI_MODULES.items():
+        for name in names:
+            module = modules.get(name) if modules is not None else sys.modules.get(name)
+            if module is None:
+                continue
+            wrapped.extend(instrument_ai_client(module, provider))
+            for class_name, paths in _AI_CLASS_PATHS.get(name, ()):
+                target = getattr(module, class_name, None)
+                if target is not None:
+                    wrapped.extend(
+                        instrument_ai_client(target, provider, paths=paths)
+                    )
+    return wrapped
+
+
 __all__ = [
     "ContentPolicy",
     "Price",
     "PriceTable",
     "instrument_ai_call",
     "instrument_ai_client",
+    "instrument_ai_modules",
 ]
