@@ -46,6 +46,8 @@ def test_version_and_metadata() -> None:
         'description = "Pure-Python observability SDK for applications, jobs and AI/ML workloads."'
         in text
     )
+    for version in ("3.11", "3.12", "3.13", "3.14", "3.15"):
+        assert f'"Programming Language :: Python :: {version}"' in text
 
 
 def test_initialise_and_capture_message() -> None:

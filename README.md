@@ -102,9 +102,9 @@ python -c "import strelton; print(strelton.__version__)"
 strelton --help
 ```
 
-Supported Python versions are 3.9 through 3.13, including the CPython 3.13
-free-threaded build for module imports. See the compatibility matrix for the
-evidence.
+Supported Python versions are 3.9 through 3.15, including the CPython 3.13,
+3.14 and 3.15 free-threaded builds for module imports. The contract suite runs
+on CPython 3.9 through 3.15. See the compatibility matrix for the evidence.
 
 ## Quick start
 
@@ -187,7 +187,7 @@ strelton.init(dsn="https://bra_pub_example@localhost/1", dry_run=True)
 
 strelton.set_tag("service", "checkout")
 strelton.set_user({"id": "user-1"})
-strelton.set_context("runtime", {"python": "3.13"})
+strelton.set_context("runtime", {"python": "3.15"})
 strelton.add_breadcrumb(
     message="payment retried",
     category="payment",

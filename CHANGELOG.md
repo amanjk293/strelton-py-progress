@@ -6,6 +6,31 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Entries are newest first and describe work landed in this repository.
 
+## [1.3.3] - 2026-12-14
+
+### Added
+
+- Python 3.14 and 3.15 classifiers and package metadata for the latest
+  CPython releases.
+- Compatibility coverage for CPython 3.11 through 3.15, including the
+  free-threaded 3.13, 3.14 and 3.15 builds.
+- Compatibility matrix rows for CPython 3.14, 3.14 free-threaded, 3.15 and
+  3.15 free-threaded.
+
+### Changed
+
+- README support statement now covers Python 3.9 through 3.15.
+- The contract suite runs on CPython 3.9 through 3.15.
+
+### Verification
+
+- Contract tests pass on CPython 3.9 through 3.15.
+- Every runtime module imports on CPython 3.9 through 3.15, including
+  free-threaded builds.
+- Framework drills pass on CPython 3.15 with the optional Django, Flask and
+  FastAPI dependencies installed.
+- Conformance, Ruff, mypy, release gate and the full drill suite pass.
+
 ## [1.3.2] - 2026-12-14
 
 ### Changed

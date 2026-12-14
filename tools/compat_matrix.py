@@ -8,7 +8,18 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs" / "workbook" / "COMPAT.md"
-DEFAULT = ["3.9", "3.10", "3.11", "3.12", "3.13", "3.13t"]
+DEFAULT = [
+    "3.9",
+    "3.10",
+    "3.11",
+    "3.12",
+    "3.13",
+    "3.13t",
+    "3.14",
+    "3.14t",
+    "3.15",
+    "3.15t",
+]
 
 PROBE = r"""
 import importlib
