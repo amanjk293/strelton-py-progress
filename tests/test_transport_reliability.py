@@ -513,7 +513,10 @@ def test_spool_overflow_is_not_duplicated(tmp_path: Path) -> None:
             stats = transport.stats()
         finally:
             transport.close()
-        delivered = sum(len(request["items"]) for request in server.requests)
+        delivered = sum(
+            len(request["items"]) or (1 if request["body"] else 0)
+            for request in server.requests
+        )
         assert stats["sent"] == 200
         assert stats["dropped"] == 0
         assert stats["spooled"] > 0
