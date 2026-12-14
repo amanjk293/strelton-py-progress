@@ -224,7 +224,9 @@ default and returns the flush report plus `stopped` and `shutdown_remaining`.
 Envelopes post to `/api/<project>/envelope/` with
 `Accept: application/x-sentry-envelope`. If a receiver returns 404 or 405, the
 transport retries the no-slash path once. Native JSON requests send
-`Accept: application/json`.
+`Accept: application/json`. Envelope items use the standard Sentry types for
+transactions, spans, sessions, check-ins, profiles and replay events; other
+events use the generic `event` item type.
 
 Transient failures (connection errors, timeouts, 408, 425, 429 and 5xx) are
 retried with backoff and jitter. Permanent 4xx responses are treated as
@@ -251,11 +253,12 @@ events without duplicating the parent's queue. `os._exit()` and fatal signals
 such as SIGSEGV cannot run Python cleanup; call `strelton.flush()` before
 `os._exit()` and use crash files for fatal-signal diagnostics.
 
-Duplicate suppression is enabled by default for 60 seconds. Disable it for a
-debugging session or when repeated identical exceptions matter:
+Duplicate suppression is disabled by default, so repeated identical
+exceptions are sent every time. Enable it explicitly when you want a short
+suppression window:
 
 ```python
-strelton.init(dsn="...", dedupe_window=0)
+strelton.init(dsn="...", dedupe_window=60)
 ```
 
 Email addresses are redacted from event strings by default, alongside card
@@ -892,7 +895,7 @@ and is not presented here as available until its drill passes.
 ```bash
 bash tools/verify.sh
 PYTHONPATH=packages:tools python3 -m drillkit
-python3 tools/release_gate.py --version 1.4.3 --artifacts-dir dist
+python3 tools/release_gate.py --version 1.4.4 --artifacts-dir dist
 ```
 
 5. Add a changelog entry for user-visible changes and include evidence links in

@@ -97,6 +97,11 @@ class _EnvelopeRecorder(BaseHTTPRequestHandler):
                     if content_type.startswith("application/x-sentry")
                     else []
                 ),
+                "item_headers": (
+                    _parse_envelope_headers(raw)
+                    if content_type.startswith("application/x-sentry")
+                    else []
+                ),
             }
         )
         reject_envelope = type(self).mode == "reject_envelope" and content_type.startswith(
@@ -132,6 +137,19 @@ def _parse_envelope(raw: bytes) -> list[dict[str, Any]]:
         else:
             items.append(json.loads(body))
     return items
+
+
+def _parse_envelope_headers(raw: bytes) -> list[dict[str, Any]]:
+    lines = raw.splitlines()
+    if not lines:
+        return []
+    headers: list[dict[str, Any]] = []
+    index = 1
+    while index + 1 < len(lines):
+        header = json.loads(lines[index])
+        headers.append(header)
+        index += 2
+    return headers
 
 
 class _EnvelopeServer:
@@ -416,7 +434,23 @@ def test_init_dedupe_window_zero_disables_suppression(monkeypatch: Any) -> None:
     assert len(events) == 100
 
 
-def test_init_dedupe_window_default_suppresses(monkeypatch: Any) -> None:
+def test_init_dedupe_window_default_sends_repeats(monkeypatch: Any) -> None:
+    monkeypatch.delenv("STRELTON_DEDUPE_WINDOW", raising=False)
+    events: list[dict[str, Any]] = []
+    assert strelton.init(
+        dsn="https://bra_pub_example@localhost/1",
+        dry_run=True,
+        handler=events.append,
+    )
+    try:
+        for _ in range(100):
+            strelton.capture_exception(ValueError("same failure"))
+    finally:
+        strelton.close()
+    assert len(events) == 100
+
+
+def test_init_dedupe_window_opt_in_suppresses(monkeypatch: Any) -> None:
     monkeypatch.delenv("STRELTON_DEDUPE_WINDOW", raising=False)
     events: list[dict[str, Any]] = []
     assert strelton.init(
@@ -488,6 +522,53 @@ def test_batches_into_gzip_envelopes() -> None:
         assert len(items) == 20
         assert stats["sent"] == 20
         assert stats["queued"] == 0
+
+
+def test_envelope_items_use_standard_telemetry_types() -> None:
+    with _EnvelopeServer() as server:
+        transport = Transport(
+            TransportConfig(
+                endpoint=server.endpoint,
+                mode="thread",
+                workers=1,
+                batch_size=10,
+                compress=False,
+                wire_format="envelope",
+                max_retries=0,
+                base_backoff=0.001,
+                max_backoff=0.002,
+            )
+        )
+        events = [
+            {"event_id": "err", "event_type": "exception", "type": "ValueError"},
+            {"event_id": "txn", "event_type": "transaction"},
+            {"event_id": "span", "event_type": "span"},
+            {"event_id": "session", "event_type": "session"},
+            {"event_id": "check", "event_type": "job", "type": "check_in"},
+            {"event_id": "profile", "event_type": "profile"},
+            {"event_id": "replay", "event_type": "replay_event"},
+        ]
+        try:
+            for event in events:
+                assert transport.send(event)
+            assert transport.flush(10.0) is True
+        finally:
+            transport.close()
+        headers = [
+            header
+            for request in server.requests
+            for header in request["item_headers"]
+        ]
+        assert [header["type"] for header in headers] == [
+            "event",
+            "transaction",
+            "span",
+            "session",
+            "check_in",
+            "profile",
+            "replay_event",
+        ]
+        assert all(header["length"] > 0 for header in headers)
 
 
 def test_envelope_fallback_keeps_raw_event_receivers_working() -> None:

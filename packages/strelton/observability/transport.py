@@ -877,6 +877,29 @@ def _encoded_size(event: dict[str, Any]) -> int:
         return 0
 
 
+_ENVELOPE_ITEM_TYPES = {
+    "transaction": "transaction",
+    "span": "span",
+    "session": "session",
+    "sessions": "sessions",
+    "check_in": "check_in",
+    "checkin": "check_in",
+    "profile": "profile",
+    "profiling": "profile",
+    "replay": "replay_event",
+    "replay_event": "replay_event",
+    "client_report": "client_report",
+}
+
+
+def _envelope_item_type(event: dict[str, Any]) -> str:
+    for key in ("event_type", "type"):
+        value = str(event.get(key, "")).strip().lower()
+        if value in _ENVELOPE_ITEM_TYPES:
+            return _ENVELOPE_ITEM_TYPES[value]
+    return "event"
+
+
 def _encode_envelope(events: list[dict[str, Any]]) -> bytes:
     header = {
         "event_id": str(events[0].get("event_id") or uuid.uuid4().hex),
@@ -886,7 +909,7 @@ def _encode_envelope(events: list[dict[str, Any]]) -> bytes:
     chunks = [json.dumps(header, separators=(",", ":")).encode("utf-8")]
     for event in events:
         body = json.dumps(event, separators=(",", ":")).encode("utf-8")
-        item = {"type": "event", "length": len(body)}
+        item = {"type": _envelope_item_type(event), "length": len(body)}
         chunks.append(json.dumps(item, separators=(",", ":")).encode("utf-8"))
         chunks.append(body)
     return b"\n".join(chunks) + b"\n"

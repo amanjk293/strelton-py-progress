@@ -8,7 +8,7 @@ from typing import Any, Optional
 
 from .stack import normalize_message
 
-DEFAULT_WINDOW_SECONDS = 60.0
+DEFAULT_WINDOW_SECONDS = 0.0
 DEFAULT_MAX_ENTRIES = 1000
 
 

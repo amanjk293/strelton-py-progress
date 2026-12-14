@@ -51,7 +51,7 @@ class Config:
     consent_default: tuple[str, ...] = ()
     ignore_errors: tuple[str, ...] = ()
     control_flow: str = "drop"
-    dedupe_window: float = 60.0
+    dedupe_window: float = 0.0
     dedupe_max_entries: int = 1000
     breadcrumbs_logging: bool = True
     breadcrumbs_http: bool = True
@@ -158,7 +158,7 @@ class Config:
                 "drop",
             ),
             dedupe_window=_bounded_float(
-                values.get("STRELTON_DEDUPE_WINDOW"), 60.0, 0.0, 3600.0
+                values.get("STRELTON_DEDUPE_WINDOW"), 0.0, 0.0, 3600.0
             ),
             dedupe_max_entries=_bounded_int(
                 values.get("STRELTON_DEDUPE_MAX_ENTRIES"), 1000, 1, 100000

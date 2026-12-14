@@ -6,10 +6,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Entries are newest first and describe work landed in this repository.
 
-## [Unreleased]
+## [1.4.4] - 2026-12-13
+
+### Added
+
+- Envelopes now emit standard Sentry item types for transactions, spans,
+  sessions, check-ins, profiles and replay events instead of labelling every
+  item as a generic event.
 
 ### Changed
 
+- Duplicate suppression is now opt-in. The default `dedupe_window` is `0`, so
+  repeated identical exceptions are delivered every time unless
+  `dedupe_window` or `STRELTON_DEDUPE_WINDOW` explicitly enables a window.
 - The publish workflow now skips the PyPI upload when the version already
   exists, so a failed GitHub release step can be retried without republishing.
 - Release checksums use asset basenames instead of `dist/` paths.
