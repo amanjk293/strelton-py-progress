@@ -8,7 +8,11 @@ Entries are newest first and describe work landed in this repository.
 
 ## [Unreleased]
 
-No unreleased changes.
+### Changed
+
+- The publish workflow now runs on version tags, verifies the tree, checks
+  distributions with Twine, publishes through OIDC trusted publishing, and
+  attaches the wheel, sdist and checksums to the GitHub release.
 
 ## [1.4.0] - 2026-12-14
 

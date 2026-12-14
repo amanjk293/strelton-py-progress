@@ -1,6 +1,6 @@
 # Trusted Publishing and PyPI Name Reservation
 
-Status: prepared, not executed. No tag, publish or release command has been run (R-11).
+Status: tag-driven OIDC publishing. No long-lived PyPI token is used.
 
 ## PyPI names to reserve (Q-P1)
 
@@ -26,7 +26,20 @@ Owner actions (cannot be done from the sandbox):
 
 ## Workflow
 
-`.github/workflows/publish.yml` is manual-only (`workflow_dispatch`). It builds `packages/strelton` and publishes with `pypa/gh-action-pypi-publish` using OIDC (`id-token: write`). It is not triggered by tags or pushes.
+`.github/workflows/publish.yml` runs on a `v*` tag push, or manually with an
+existing tag. It:
+
+1. checks that the tag equals `v` plus the version in
+   `packages/strelton/pyproject.toml`;
+2. runs `bash tools/verify.sh`;
+3. builds the wheel and sdist and runs `twine check`;
+4. publishes with `pypa/gh-action-pypi-publish` through OIDC in the `pypi`
+   environment;
+5. creates `SHA256SUMS` and attaches the wheel, sdist and checksums to the
+   GitHub release, creating the release if needed.
+
+A failed release step can be retried without republishing by re-running only
+the failed `release` job.
 
 ## Local release dry run (no publish)
 
