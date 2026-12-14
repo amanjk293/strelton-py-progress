@@ -369,6 +369,9 @@ all = [
   "openai>=1.0",
 ]
 
+[tool.hatch.build.targets.wheel]
+core-metadata-version = "2.4"
+
 [tool.hatch.build.targets.wheel.force-include]
 "__init__.py" = "strelton/__init__.py"
 "__main__.py" = "strelton/__main__.py"
@@ -389,5 +392,6 @@ all = [
 "runtime" = "strelton/runtime"
 
 [tool.hatch.build.targets.sdist]
+core-metadata-version = "2.4"
 include = ["**/*.py", "**/*.typed", "README.md", "LICENSE", "pyproject.toml"]
 exclude = ["dist", "**/__pycache__", ".mypy_cache", ".ruff_cache"]
