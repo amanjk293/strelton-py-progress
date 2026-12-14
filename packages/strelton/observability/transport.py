@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import atexit
+import contextlib
 import itertools
 import json
 import queue
@@ -79,6 +80,7 @@ class Transport:
                 daemon=True,
             )
             self._thread.start()
+            atexit.register(self._flush_at_exit)
         elif config.mode == "at_exit":
             atexit.register(self.flush)
 
@@ -111,6 +113,12 @@ class Transport:
         if self._idle.is_set():
             self._idle.clear()
         return True
+
+    def _flush_at_exit(self) -> None:
+        if self._stop.is_set():
+            return
+        with contextlib.suppress(Exception):
+            self.close(timeout=2.0)
 
     def flush(self, timeout: Optional[float] = None) -> bool:
         if self._config.mode in {"inline", "dry_run"}:

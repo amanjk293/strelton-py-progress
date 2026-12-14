@@ -346,8 +346,24 @@ def capture_exception(
         return None
     if exc is None:
         exc = sys.exc_info()[1]
-    if isinstance(exc, tuple) and len(exc) == 3:
-        exc = exc[1]
+    if isinstance(exc, tuple):
+        if len(exc) == 3 and isinstance(exc[1], BaseException):
+            exc = exc[1]
+        else:
+            candidate = next((item for item in exc if isinstance(item, BaseException)), None)
+            if candidate is None:
+                cls = next(
+                    (
+                        item
+                        for item in exc
+                        if isinstance(item, type) and issubclass(item, BaseException)
+                    ),
+                    None,
+                )
+                candidate = cls() if cls is not None else None
+            if candidate is None:
+                raise TypeError("capture_exception requires an exception")
+            exc = candidate
     if not isinstance(exc, BaseException):
         raise TypeError("capture_exception requires an exception")
     event = exception_snapshot(exc)

@@ -72,6 +72,13 @@ Entries are newest first and describe work landed in this repository.
 - HTTP and AI late-import instrumentation share one guarded
   `builtins.__import__` dispatcher instead of installing separate wrappers.
 
+### Fixed
+
+- Background transport mode now flushes queued events during interpreter
+  shutdown instead of losing them when the process exits.
+- `capture_exception` accepts `sys.exc_info()`-style tuples and other tuples
+  containing an exception instance or exception class.
+
 ## [1.4.0] - 2026-12-14
 
 ### Added

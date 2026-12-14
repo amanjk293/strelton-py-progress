@@ -81,6 +81,36 @@ def test_capture_exception() -> None:
     assert "division by zero" in events[-1]["message"]
 
 
+def test_capture_exception_accepts_exc_info_and_exception_tuples() -> None:
+    events: list[dict[str, Any]] = []
+    assert start(events.append) is True
+
+    try:
+        raise ValueError("bad value")
+    except ValueError:
+        info = sys.exc_info()
+
+    event_id = strelton.capture_exception(info)
+    assert isinstance(event_id, str)
+    assert event_id
+    assert events[-1]["type"] == "ValueError"
+    assert "bad value" in events[-1]["message"]
+
+    event_id = strelton.capture_exception((ValueError, ValueError("tuple value")))
+    assert isinstance(event_id, str)
+    assert event_id
+    assert events[-1]["type"] == "ValueError"
+    assert "tuple value" in events[-1]["message"]
+
+    event_id = strelton.capture_exception((ValueError,))
+    assert isinstance(event_id, str)
+    assert event_id
+    assert events[-1]["type"] == "ValueError"
+
+    with pytest.raises(TypeError):
+        strelton.capture_exception(("not an exception",))
+
+
 def test_capture_event() -> None:
     events: list[dict[str, Any]] = []
     assert start(events.append) is True
