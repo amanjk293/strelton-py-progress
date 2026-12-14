@@ -20,7 +20,7 @@ Wheel: `reference_sdk-3.1.0-py3-none-any.whl`, 475 KiB. Installed with `pip inst
 
 The 1.4.2 measurement used the wheel `strelton-1.4.2-py3-none-any.whl`
 (301 KiB, SHA-256
-`8c3b1b8080b6156e1dc7985f0e7b5931dee771c0ee8b8263f8287920ed1cd740`).
+`7526aef21796d5d75280c0d793fc349356707533678dc8aa38a1f6d0548012bf`).
 
 ## Measurement harness
 

@@ -10,6 +10,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import ClassVar
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -140,3 +142,46 @@ strelton.close(5.0)
         result = _run(script, server.dsn)
         assert result.returncode == 0, result.stderr
         assert len(server.requests) >= 2
+
+
+def test_init_works_in_subinterpreter(tmp_path: Path) -> None:
+    pytest.importorskip("_interpreters")
+    marker = tmp_path / "subinterpreter.txt"
+    script = f"""
+import _interpreters as interpreters
+from pathlib import Path
+
+marker = Path({str(marker)!r})
+code = '''
+import os
+import sys
+sys.path.insert(0, os.environ["STRELTON_TEST_PACKAGES"])
+import strelton
+seen = []
+assert strelton.init(
+    dsn="http://bra_test_{"s" * 24}@127.0.0.1:9/demo",
+    dry_run=True,
+    mode="inline",
+    handler=seen.append,
+)
+assert strelton.capture_message("subinterpreter")
+assert seen
+open({str(marker)!r}, "w", encoding="utf-8").write("ok")
+'''
+interpreter = interpreters.create()
+try:
+    interpreters.run_string(interpreter, code)
+finally:
+    interpreters.destroy(interpreter)
+assert marker.read_text(encoding="utf-8") == "ok"
+"""
+    env = _environment()
+    env["STRELTON_TEST_PACKAGES"] = str(ROOT / "packages")
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=20,
+    )
+    assert result.returncode == 0, result.stderr

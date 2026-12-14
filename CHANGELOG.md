@@ -40,6 +40,8 @@ Entries are newest first and describe work landed in this repository.
 - Email addresses are redacted from event strings by default.
 - `flush(timeout)` now drains the disk spool and reports `False` when the
   deadline expires instead of relying only on an idle in-memory queue.
+- `init()` no longer fails in a Python subinterpreter that cannot install
+  process signal handlers.
 
 ## [1.4.1] - 2026-12-14
 

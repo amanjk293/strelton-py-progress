@@ -120,11 +120,18 @@ def _install_lifecycle_handlers() -> None:
         signum = getattr(signal, name, None)
         if signum is None:
             continue
-        previous = signal.getsignal(signum)
-        if previous is signal.SIG_IGN:
-            continue
-        _SIGNAL_HANDLERS[signum] = previous
-        signal.signal(signum, _signal_handler)
+        try:
+            previous = signal.getsignal(signum)
+            if previous is signal.SIG_IGN:
+                continue
+            _SIGNAL_HANDLERS[signum] = previous
+            signal.signal(signum, _signal_handler)
+        except ValueError:
+            for installed, prior in list(_SIGNAL_HANDLERS.items()):
+                with contextlib.suppress(Exception):
+                    signal.signal(installed, prior)
+            _SIGNAL_HANDLERS.clear()
+            return
     _SIGNALS_INSTALLED = True
 
 
