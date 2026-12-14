@@ -6,6 +6,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Entries are newest first and describe work landed in this repository.
 
+## [1.3.2] - 2026-12-14
+
+### Changed
+
+- Package summary and README now lead with error tracking and application
+  monitoring, replacing stale placeholder metadata still cached by search
+  engines.
+
+### Verification
+
+- Conformance, Ruff, mypy, release gate and the full drill suite pass.
+- PyPI wheel install verified on Python 3.9 and 3.13.
+
 ## [1.3.1] - 2026-12-14
 
 ### Added

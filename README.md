@@ -4,10 +4,10 @@
 [![Python](https://img.shields.io/pypi/pyversions/strelton.svg)](https://pypi.org/project/strelton/)
 [![Typed](https://img.shields.io/badge/typing-py.typed-blue.svg)](https://peps.python.org/pep-0561/)
 
-Strelton is a pure-Python observability SDK for applications, background jobs
-and AI/ML workloads. It has zero runtime dependencies, typed public APIs, a
-privacy-first event model and integrations that are exercised against real
-framework packages.
+Strelton is an error tracking and application monitoring SDK for Python
+applications, background jobs and AI/ML workloads. It has zero runtime
+dependencies, typed public APIs, a privacy-first event model and integrations
+that are exercised against real framework packages.
 
 - Python 3.9 through 3.13, including free-threaded 3.13
 - No runtime dependencies
@@ -385,7 +385,7 @@ python3 tools/scorecard.py
 python3 tools/compat_matrix.py --write
 PYTHONPATH=packages:tools python3 tools/final_report.py --write
 uv build packages/strelton
-python3 tools/release_gate.py --version 1.3.1 --artifacts-dir dist
+python3 tools/release_gate.py --version 1.3.2 --artifacts-dir dist
 ```
 
 `tools/verify.sh` runs conformance, Ruff and mypy. The drill suite runs each

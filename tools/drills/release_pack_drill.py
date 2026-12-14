@@ -7,7 +7,7 @@ import zipfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-VERSION = "1.3.1"
+VERSION = "1.3.2"
 
 
 def main() -> int:
