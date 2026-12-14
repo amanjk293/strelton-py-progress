@@ -1,25 +1,25 @@
 {
   "artifacts": [
     {
-      "bytes": 285907,
+      "bytes": 286168,
       "file": "strelton-1.4.0-py3-none-any.whl",
       "files": 223,
       "problems": [],
-      "sha256": "9d49ced47f4a2a8d05bdebf98e06f217f545c23f3206f686592edaa6392c60c9",
-      "uncompressed_bytes": 947915
+      "sha256": "b7088349bd644ae8b4247bb59e5b5cd75dad188b97ab7a5e90c80d23e484af26",
+      "uncompressed_bytes": 948892
     },
     {
-      "bytes": 216827,
+      "bytes": 217100,
       "file": "strelton-1.4.0.tar.gz",
       "files": 223,
       "problems": [],
-      "sha256": "dba187e559b8d998766f1b25c93a5a331203502e71d8cb3076a192d14e9c20b4",
-      "uncompressed_bytes": 966359
+      "sha256": "8ecb82c822ecd82abef1bb9e63ade17251db5094a177d894668c4c69211cfe5a",
+      "uncompressed_bytes": 967336
     }
   ],
   "builder": "OpenHands",
-  "built_at": "2026-12-14T10:17:35+00:00",
-  "commit": "90ec8b658ffedd3e93b868fa0663ccfc79dbeeac",
+  "built_at": "2026-12-14T10:19:56+00:00",
+  "commit": "5833e5c1ff756879c9110f876ba7448167c040ea",
   "evidence": {
     "baseline_documents": 90,
     "drill_directories": 121
@@ -32,7 +32,7 @@
   "schema": "strelton-release-provenance/1",
   "system": "Linux",
   "tag": "v1.4.0",
-  "tag_commit": "90ec8b658ffedd3e93b868fa0663ccfc79dbeeac",
+  "tag_commit": "5833e5c1ff756879c9110f876ba7448167c040ea",
   "version": "1.4.0",
   "versions": {
     "changelog": "1.4.0",

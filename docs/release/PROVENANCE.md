@@ -1,9 +1,9 @@
 # Provenance — 1.4.0
 
-- Commit: `90ec8b658ffedd3e93b868fa0663ccfc79dbeeac`
+- Commit: `5833e5c1ff756879c9110f876ba7448167c040ea`
 - Tag: `v1.4.0`
 - Builder: OpenHands
-- Built at: 2026-12-14T10:17:35+00:00
+- Built at: 2026-12-14T10:19:56+00:00
 - Python: CPython 3.13.15
 - System: Linux x86_64
 
@@ -11,8 +11,8 @@
 
 | Artifact | Bytes | Files | SHA-256 |
 |---|---:|---:|---|
-| strelton-1.4.0-py3-none-any.whl | 285,907 | 223 | `9d49ced47f4a2a8d05bdebf98e06f217f545c23f3206f686592edaa6392c60c9` |
-| strelton-1.4.0.tar.gz | 216,827 | 223 | `dba187e559b8d998766f1b25c93a5a331203502e71d8cb3076a192d14e9c20b4` |
+| strelton-1.4.0-py3-none-any.whl | 286,168 | 223 | `b7088349bd644ae8b4247bb59e5b5cd75dad188b97ab7a5e90c80d23e484af26` |
+| strelton-1.4.0.tar.gz | 217,100 | 223 | `8ecb82c822ecd82abef1bb9e63ade17251db5094a177d894668c4c69211cfe5a` |
 
 ## Gate
 

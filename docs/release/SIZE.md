@@ -5,8 +5,8 @@ release candidate directory.
 
 | Artifact | Compressed | Uncompressed | Files | SHA-256 |
 |---|---:|---:|---:|---|
-| strelton-1.4.0-py3-none-any.whl | 285,907 B | 947,915 B | 223 | `9d49ced47f4a2a8d05bdebf98e06f217f545c23f3206f686592edaa6392c60c9` |
-| strelton-1.4.0.tar.gz | 216,827 B | 966,359 B | 223 | `dba187e559b8d998766f1b25c93a5a331203502e71d8cb3076a192d14e9c20b4` |
+| strelton-1.4.0-py3-none-any.whl | 286,168 B | 948,892 B | 223 | `b7088349bd644ae8b4247bb59e5b5cd75dad188b97ab7a5e90c80d23e484af26` |
+| strelton-1.4.0.tar.gz | 217,100 B | 967,336 B | 223 | `8ecb82c822ecd82abef1bb9e63ade17251db5094a177d894668c4c69211cfe5a` |
 
 The wheel contains the package and `py.typed`. It contains no
 `pyproject.toml` or `PKG-INFO` inside the package root.

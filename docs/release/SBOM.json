@@ -1,7 +1,7 @@
 {
   "SPDXID": "SPDXRef-DOCUMENT",
   "creationInfo": {
-    "created": "2026-12-14T10:17:35+00:00",
+    "created": "2026-12-14T10:19:56+00:00",
     "creators": [
       "Tool: strelton-release-gate"
     ]
@@ -14,7 +14,7 @@
       "checksums": [
         {
           "algorithm": "SHA256",
-          "checksumValue": "9d49ced47f4a2a8d05bdebf98e06f217f545c23f3206f686592edaa6392c60c9"
+          "checksumValue": "b7088349bd644ae8b4247bb59e5b5cd75dad188b97ab7a5e90c80d23e484af26"
         }
       ],
       "fileName": "strelton-1.4.0-py3-none-any.whl"
@@ -24,7 +24,7 @@
       "checksums": [
         {
           "algorithm": "SHA256",
-          "checksumValue": "dba187e559b8d998766f1b25c93a5a331203502e71d8cb3076a192d14e9c20b4"
+          "checksumValue": "8ecb82c822ecd82abef1bb9e63ade17251db5094a177d894668c4c69211cfe5a"
         }
       ],
       "fileName": "strelton-1.4.0.tar.gz"
