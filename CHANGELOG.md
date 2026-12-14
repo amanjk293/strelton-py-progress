@@ -33,7 +33,8 @@ Entries are newest first and describe work landed in this repository.
 ### Verification
 
 - Conformance, Ruff, mypy, pytest, release gate and the full drill suite pass.
-- PyPI wheel install verified on Python 3.9 and 3.13.
+- PyPI wheel install verified on Python 3.9 and 3.13; sdist install verified
+  on Python 3.13.
 
 ## [1.3.1] - 2026-12-14
 
