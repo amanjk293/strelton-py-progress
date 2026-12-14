@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import builtins
 import contextlib
 import functools
 import http.client
@@ -14,9 +13,10 @@ import urllib.parse
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import Any, Optional, cast
+from typing import Any, Optional
 
 from strelton.core.breadcrumbs import record_http
+from strelton.core.import_hook import register_import_callback
 from strelton.core.safe_value import sanitize
 
 _TRACEPARENT_RE = re.compile(
@@ -40,8 +40,6 @@ _instrumented: set[str] = set()
 _HTTP_MODULES = frozenset(
     {"requests", "urllib3", "httpx", "aiohttp", "httpcore", "curl_cffi", "niquests"}
 )
-_import_hook_installed = False
-_import_hook_lock = threading.Lock()
 _lock = threading.Lock()
 
 
@@ -497,33 +495,15 @@ def propagation_headers(span: Span) -> dict[str, str]:
     return headers
 
 
-def _install_http_import_hook() -> None:
-    global _import_hook_installed
-    with _import_hook_lock:
-        if _import_hook_installed:
-            return
-        _import_hook_installed = True
-    original = builtins.__import__
-
-    def instrumenting_import(
-        name: str,
-        globals_: Optional[dict[str, Any]] = None,
-        locals_: Optional[dict[str, Any]] = None,
-        fromlist: tuple[str, ...] = (),
-        level: int = 0,
-    ) -> Any:
-        module = original(name, globals_, locals_, fromlist, level)
-        root = name.split(".", 1)[0]
-        if root in _HTTP_MODULES and root not in _instrumented:
-            instrument_http()
-        return module
-
-    builtins.__import__ = cast(Any, instrumenting_import)
+def _on_http_import(name: str) -> None:
+    root = name.split(".", 1)[0]
+    if root in _HTTP_MODULES and root not in _instrumented:
+        instrument_http()
 
 
 def instrument_http() -> list[str]:
     patched: list[str] = []
-    _install_http_import_hook()
+    register_import_callback(_on_http_import)
     with _lock:
         for name, patch_fn in (
             ("http.client", _patch_http_client),

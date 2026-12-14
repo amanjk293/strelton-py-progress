@@ -6,6 +6,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Entries are newest first and describe work landed in this repository.
 
+## [Unreleased]
+
+### Added
+
+- AI provider instrumentation now installs a guarded post-import hook, so
+  OpenAI, Anthropic, Gemini, Cohere, Groq, LiteLLM, Ollama, Mistral, Together,
+  Fireworks and vLLM modules are patched when imported after
+  `strelton.init()`.
+- Provider response extraction now understands Anthropic content blocks and
+  Gemini candidate parts, plus Cohere billed-unit token counts and Gemini
+  candidate finish reasons. Together, Fireworks and vLLM path maps were added.
+
+### Changed
+
+- HTTP and AI late-import instrumentation share one guarded
+  `builtins.__import__` dispatcher instead of installing separate wrappers.
+
 ## [1.4.0] - 2026-12-14
 
 ### Added

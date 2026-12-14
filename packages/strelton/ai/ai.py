@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
+from strelton.core.import_hook import register_import_callback
 from strelton.core.redaction import redact
 from strelton.observability.tracing import start_span
 
@@ -17,6 +18,9 @@ _AI_CLASS_PATHS = {
     "anthropic.resources.messages": (
         ("Messages", ("create",)),
         ("AsyncMessages", ("create",)),
+    ),
+    "vllm": (
+        ("LLM", ("generate", "chat")),
     ),
 }
 _AI_MODULES = {
@@ -28,6 +32,9 @@ _AI_MODULES = {
     "ollama": ("ollama",),
     "anthropic": ("anthropic.resources.messages",),
     "mistral": ("mistralai",),
+    "together": ("together",),
+    "fireworks": ("fireworks",),
+    "vllm": ("vllm",),
 }
 _DEFAULT_PATHS = {
     "openai": ("chat.completions.create", "responses.create", "embeddings.create"),
@@ -41,6 +48,9 @@ _DEFAULT_PATHS = {
     "groq": ("chat.completions.create",),
     "huggingface": ("text_generation",),
     "litellm": ("completion", "acompletion"),
+    "together": ("chat.completions.create", "completions.create", "embeddings.create"),
+    "fireworks": ("chat.completions.create", "embeddings.create"),
+    "vllm": ("generate", "chat"),
 }
 
 
@@ -98,13 +108,16 @@ def _int(value: Any) -> Optional[int]:
 
 def _usage(response: Any) -> dict[str, Optional[int]]:
     usage = _get(response, "usage", "usage_metadata", "token_usage")
+    billed = _get(usage, "billed_units")
     details = _get(usage, "completion_tokens_details")
     return {
         "input_tokens": _int(
             _get(usage, "input_tokens", "prompt_tokens", "prompt_token_count")
+            or _get(billed, "input_tokens")
         ),
         "output_tokens": _int(
             _get(usage, "output_tokens", "completion_tokens", "candidates_token_count")
+            or _get(billed, "output_tokens")
         ),
         "cached_tokens": _int(
             _get(usage, "cached_tokens", "cache_read_input_tokens", "cached_content_token_count")
@@ -127,6 +140,11 @@ def _finish_reason(response: Any) -> Optional[str]:
         reason = _get(choices[0], "finish_reason", "stop_reason")
         if reason:
             return str(reason)
+    candidates = _get(response, "candidates")
+    if isinstance(candidates, (list, tuple)) and candidates:
+        reason = _get(candidates[0], "finish_reason", "stop_reason")
+        if reason:
+            return str(reason)
     reason = _get(response, "stop_reason", "finish_reason")
     return str(reason) if reason else None
 
@@ -144,6 +162,22 @@ def _request_content(args: tuple[Any, ...], kwargs: dict[str, Any]) -> Any:
 
 
 def _response_content(response: Any) -> Any:
+    content = _get(response, "content")
+    if isinstance(content, (list, tuple)):
+        parts = [_get(block, "text") for block in content]
+        joined = "".join(str(part) for part in parts if part is not None)
+        if joined:
+            return joined
+    candidates = _get(response, "candidates")
+    if isinstance(candidates, (list, tuple)) and candidates:
+        candidate_content = _get(candidates[0], "content")
+        parts = _get(candidate_content, "parts")
+        if isinstance(parts, (list, tuple)):
+            joined = "".join(
+                str(part) for part in (_get(item, "text") for item in parts) if part is not None
+            )
+            if joined:
+                return joined
     text = _get(response, "output_text", "text", "content")
     if text is not None:
         return text
@@ -438,9 +472,21 @@ def instrument_ai_client(
     return wrapped
 
 
+def _on_ai_import(name: str) -> None:
+    root = name.split(".", 1)[0]
+    roots = {
+        module.split(".", 1)[0]
+        for names in _AI_MODULES.values()
+        for module in names
+    }
+    if root in roots:
+        instrument_ai_modules()
+
+
 def instrument_ai_modules(
     modules: Optional[Mapping[str, Any]] = None,
 ) -> list[str]:
+    register_import_callback(_on_ai_import)
     wrapped: list[str] = []
     for provider, names in _AI_MODULES.items():
         for name in names:
