@@ -79,6 +79,10 @@ class Deduplicator:
         with self._lock:
             self._records.clear()
 
+    def after_fork(self) -> None:
+        self._lock = threading.Lock()
+        self._records.clear()
+
     def _evict(self) -> None:
         while len(self._records) > self.max_entries:
             self._records.popitem(last=False)

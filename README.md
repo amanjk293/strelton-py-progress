@@ -186,6 +186,59 @@ strelton.close()
 is useful for tests, local pipelines, and debugging. In production, omit
 `dry_run` and `handler` and configure a real DSN.
 
+### Delivery tuning and reliability
+
+The default transport uses four worker threads, batches up to ten events into
+a Sentry envelope, compresses envelope bodies with gzip, and keeps up to 10,000
+events in memory. It posts a raw event when only one event is queued, and falls
+back to raw event requests when a receiver rejects envelopes or gzip. That
+keeps older receivers working while reducing HTTP overhead for compatible ones.
+
+```python
+import strelton
+
+strelton.init(
+    dsn="https://bra_live_your_key@strelton.io/42",
+    workers=8,
+    batch_size=25,
+    max_queue=50_000,
+    queue_dir="/var/lib/myapp/strelton-spool",
+    wire_format="auto",   # auto, event or envelope
+    compress=True,
+)
+```
+
+`queue_dir` enables a durable disk spool. Events that do not fit in the memory
+queue are written atomically to that directory and drained by the transport.
+Spooled events are also drained on the next `init`, so a short-lived or crashed
+process can recover work. Use a private directory owned by the process; the SDK
+does not encrypt spool files unless you provide your own encryption layer.
+
+`flush(timeout)` waits for the memory queue and spool to drain. It returns
+`False` when the timeout expires, leaving undelivered events queued. `close()`
+flushes and stops the workers.
+
+Transient failures (connection errors, timeouts, 408, 425, 429 and 5xx) are
+retried with backoff. Permanent 4xx responses are treated as terminal
+rejections and are not retried. `X-Strelton-Event-Id` is sent on every request
+so a receiver can deduplicate retries.
+
+SIGTERM and SIGINT flush queued events before the previous handler runs. Forked
+children reset their transport and dedupe state, so the child can send its own
+events without duplicating the parent's queue. `os._exit()` and fatal signals
+such as SIGSEGV cannot run Python cleanup; call `strelton.flush()` before
+`os._exit()` and use crash files for fatal-signal diagnostics.
+
+Duplicate suppression is enabled by default for 60 seconds. Disable it for a
+debugging session or when repeated identical exceptions matter:
+
+```python
+strelton.init(dsn="...", dedupe_window=0)
+```
+
+Email addresses are redacted from event strings by default, alongside card
+numbers, API keys, passwords, IP addresses and other configured PII patterns.
+
 ## API usage
 
 ### Errors, messages, and events
@@ -405,7 +458,9 @@ strelton.init(
 | `STRELTON_BREADCRUMBS_DB` | Enable database breadcrumbs |
 | `STRELTON_MAX_BREADCRUMBS` | Breadcrumb limit |
 | `STRELTON_IGNORE_ERRORS` | Exception types to ignore |
-| `STRELTON_DEDUPE_WINDOW` | Duplicate suppression window |
+| `STRELTON_DEDUPE_WINDOW` | Duplicate suppression window; `0` disables it |
+| `STRELTON_DEDUPE_MAX_ENTRIES` | Maximum fingerprints retained by the deduplicator |
+| `STRELTON_QUEUE_DIR` | Durable spool directory for overflow and restart recovery |
 | `STRELTON_PROCESS_MODEL` | `inline`, `thread`, `at_exit`, or `auto` |
 | `STRELTON_LOG_LEVEL` | SDK log level |
 
@@ -815,7 +870,7 @@ and is not presented here as available until its drill passes.
 ```bash
 bash tools/verify.sh
 PYTHONPATH=packages:tools python3 -m drillkit
-python3 tools/release_gate.py --version 1.4.1 --artifacts-dir dist
+python3 tools/release_gate.py --version 1.4.2 --artifacts-dir dist
 ```
 
 5. Add a changelog entry for user-visible changes and include evidence links in

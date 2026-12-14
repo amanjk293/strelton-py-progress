@@ -6,6 +6,7 @@ import logging
 import os
 import random
 import select
+import signal
 import sys
 import threading
 import time
@@ -46,7 +47,7 @@ from .observability.logging_bridge import StreltonLoggingHandler, install_loggin
 from .observability.transport import Priority, Transport, TransportConfig
 from .ops.inventory import install_exit_hook
 from .ops.remote_config import RemoteConfig
-from .runtime.process import process_identity
+from .runtime.process import install_fork_handler, process_identity
 from .runtime.reloader import detect_reloader
 
 _LOCK = threading.Lock()
@@ -56,6 +57,9 @@ _YIELD_EVERY = 2
 _state: Optional[_State] = None
 _INIT_ATTEMPTS = 0
 _DUPLICATE_INITS = 0
+_SIGNAL_HANDLERS: dict[int, Any] = {}
+_SIGNALS_INSTALLED = False
+_FORK_HANDLER_INSTALLED = False
 
 
 class _State:
@@ -103,6 +107,57 @@ class _State:
         self.dist = dist
         self.options = options or {}
         self.last_event_id: Optional[str] = None
+
+
+def _install_lifecycle_handlers() -> None:
+    global _FORK_HANDLER_INSTALLED, _SIGNALS_INSTALLED
+    if not _FORK_HANDLER_INSTALLED:
+        install_fork_handler(_after_fork)
+        _FORK_HANDLER_INSTALLED = True
+    if _SIGNALS_INSTALLED or threading.current_thread() is not threading.main_thread():
+        return
+    for name in ("SIGTERM", "SIGINT"):
+        signum = getattr(signal, name, None)
+        if signum is None:
+            continue
+        previous = signal.getsignal(signum)
+        if previous is signal.SIG_IGN:
+            continue
+        _SIGNAL_HANDLERS[signum] = previous
+        signal.signal(signum, _signal_handler)
+    _SIGNALS_INSTALLED = True
+
+
+def _restore_lifecycle_handlers() -> None:
+    global _SIGNALS_INSTALLED
+    if not _SIGNALS_INSTALLED:
+        return
+    for signum, previous in list(_SIGNAL_HANDLERS.items()):
+        with contextlib.suppress(Exception):
+            signal.signal(signum, previous)
+    _SIGNAL_HANDLERS.clear()
+    _SIGNALS_INSTALLED = False
+
+
+def _signal_handler(signum: int, frame: Any) -> None:
+    state = _state
+    if state is not None:
+        with contextlib.suppress(Exception):
+            state.transport.flush(2.0)
+    previous = _SIGNAL_HANDLERS.get(signum, signal.SIG_DFL)
+    if callable(previous):
+        previous(signum, frame)
+    elif previous == signal.SIG_DFL:
+        signal.signal(signum, signal.SIG_DFL)
+        os.kill(os.getpid(), signum)
+
+
+def _after_fork(identity: Any) -> None:
+    state = _state
+    if state is None:
+        return
+    state.transport.after_fork()
+    state.deduplicator.after_fork()
 
 
 def init(
@@ -162,6 +217,13 @@ def init(
         env["STRELTON_PROFILING"] = "1" if profiling else "0"
     if options.get("max_breadcrumbs") is not None:
         env["STRELTON_MAX_BREADCRUMBS"] = str(options["max_breadcrumbs"])
+    for option, variable in (
+        ("dedupe_window", "STRELTON_DEDUPE_WINDOW"),
+        ("dedupe_max_entries", "STRELTON_DEDUPE_MAX_ENTRIES"),
+        ("queue_dir", "STRELTON_QUEUE_DIR"),
+    ):
+        if options.get(option) is not None:
+            env[variable] = str(options[option])
     if options.get("send_default_pii"):
         env["STRELTON_REDACTION_IP"] = "keep"
     config = Config.from_environment(env, allowed_hosts=allowed_hosts)
@@ -180,14 +242,22 @@ def init(
         key: options[key]
         for key in (
             "base_backoff",
+            "batch_bytes",
+            "batch_size",
             "breaker_reset",
             "breaker_threshold",
+            "compress",
             "headers",
             "max_backoff",
             "max_queue",
             "max_retries",
+            "spool_fsync",
+            "spool_max_bytes",
+            "spool_max_events",
             "timeout",
+            "wire_format",
             "wire_version",
+            "workers",
         )
         if key in options
     }
@@ -195,6 +265,7 @@ def init(
         TransportConfig(
             endpoint=connection.envelope_url,
             mode=selected,
+            spool_dir=config.queue_dir,
             **transport_options,
         )
     )
@@ -332,6 +403,7 @@ def init(
         from .runtime.crashfiles import deliver_crash_files
 
         deliver_crash_files()
+    _install_lifecycle_handlers()
     return True
 
 
@@ -750,6 +822,7 @@ def close(timeout: Optional[float] = None) -> None:
             uninstall_logging(state.breadcrumb_handler)
             state.transport.close(timeout)
             breadcrumb_clear()
+    _restore_lifecycle_handlers()
 
 
 def is_initialized() -> bool:

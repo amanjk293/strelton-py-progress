@@ -1,0 +1,523 @@
+from __future__ import annotations
+
+import gzip
+import json
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, ClassVar
+
+import strelton
+from strelton.core.redaction import RedactionPolicy, Redactor
+from strelton.observability.diskqueue import DiskQueue
+from strelton.observability.transport import Transport, TransportConfig
+
+
+class _Recorder(BaseHTTPRequestHandler):
+    status = 200
+    requests: ClassVar[list[dict[str, Any]]] = []
+
+    def log_message(self, fmt: str, *args: object) -> None:
+        return
+
+    def do_POST(self) -> None:
+        length = int(self.headers.get("Content-Length", "0"))
+        raw = self.rfile.read(length)
+        type(self).requests.append(
+            {
+                "body": raw,
+                "headers": dict(self.headers.items()),
+            }
+        )
+        body = b"{}"
+        self.send_response(type(self).status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+class _Server:
+    def __init__(self, status: int) -> None:
+        _Recorder.status = status
+        _Recorder.requests = []
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), _Recorder)
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+
+    @property
+    def endpoint(self) -> str:
+        return f"http://127.0.0.1:{self.httpd.server_address[1]}/api/demo/envelope"
+
+    def __enter__(self) -> _Server:
+        self.thread.start()
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.thread.join(timeout=5)
+
+    @property
+    def requests(self) -> list[dict[str, Any]]:
+        return _Recorder.requests
+
+
+class _EnvelopeRecorder(BaseHTTPRequestHandler):
+    mode = "accept"
+    delay = 0.0
+    requests: ClassVar[list[dict[str, Any]]] = []
+
+    def log_message(self, fmt: str, *args: object) -> None:
+        return
+
+    def do_POST(self) -> None:
+        if type(self).delay:
+            time.sleep(type(self).delay)
+        length = int(self.headers.get("Content-Length", "0"))
+        raw = self.rfile.read(length)
+        encoding = self.headers.get("Content-Encoding", "")
+        content_type = self.headers.get("Content-Type", "")
+        if encoding == "gzip":
+            raw = gzip.decompress(raw)
+        type(self).requests.append(
+            {
+                "content_type": content_type,
+                "encoding": encoding,
+                "body": raw,
+                "items": (
+                    _parse_envelope(raw)
+                    if content_type.startswith("application/x-sentry")
+                    else []
+                ),
+            }
+        )
+        reject_envelope = type(self).mode == "reject_envelope" and content_type.startswith(
+            "application/x-sentry"
+        )
+        reject_gzip = type(self).mode == "reject_gzip" and encoding == "gzip"
+        reject_all = type(self).mode == "reject_all"
+        status = 400 if reject_all or reject_envelope or reject_gzip else 200
+        body = b"{}"
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def _parse_envelope(raw: bytes) -> list[dict[str, Any]]:
+    lines = raw.splitlines()
+    if not lines:
+        return []
+    items: list[dict[str, Any]] = []
+    index = 1
+    while index + 1 < len(lines):
+        header = json.loads(lines[index])
+        index += 1
+        length = int(header.get("length", 0))
+        body = lines[index]
+        index += 1
+        if length:
+            items.append(json.loads(body[:length]))
+        else:
+            items.append(json.loads(body))
+    return items
+
+
+class _EnvelopeServer:
+    def __init__(self, mode: str = "accept", delay: float = 0.0) -> None:
+        _EnvelopeRecorder.mode = mode
+        _EnvelopeRecorder.delay = delay
+        _EnvelopeRecorder.requests = []
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), _EnvelopeRecorder)
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+
+    @property
+    def endpoint(self) -> str:
+        return f"http://127.0.0.1:{self.httpd.server_address[1]}/api/demo/envelope"
+
+    def __enter__(self) -> _EnvelopeServer:
+        self.thread.start()
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.thread.join(timeout=5)
+
+    @property
+    def requests(self) -> list[dict[str, Any]]:
+        return _EnvelopeRecorder.requests
+
+
+
+
+def _send(status: int, retries: int = 3) -> tuple[bool, dict[str, Any], int]:
+    with _Server(status) as server:
+        transport = Transport(
+            TransportConfig(
+                endpoint=server.endpoint,
+                mode="inline",
+                max_retries=retries,
+                base_backoff=0.001,
+                max_backoff=0.002,
+            )
+        )
+        try:
+            sent = transport.send({"event_id": "evt-1", "message": "hello"})
+            stats = transport.stats()
+        finally:
+            transport.close()
+        return sent, stats, len(server.requests)
+
+
+def test_permanent_400_is_not_retried() -> None:
+    sent, stats, requests = _send(400)
+    assert sent is False
+    assert requests == 1
+    assert stats["retries"] == 0
+    assert stats["failed"] == 1
+
+
+def test_permanent_404_is_not_retried() -> None:
+    sent, stats, requests = _send(404)
+    assert sent is False
+    assert requests == 1
+    assert stats["retries"] == 0
+
+
+def test_batch_permanent_400_probes_one_raw_event() -> None:
+    with _EnvelopeServer(mode="reject_all") as server:
+        transport = Transport(
+            TransportConfig(
+                endpoint=server.endpoint,
+                mode="thread",
+                workers=1,
+                batch_size=10,
+                max_retries=3,
+                base_backoff=0.001,
+                max_backoff=0.002,
+            )
+        )
+        try:
+            for index in range(10):
+                assert transport.send({"event_id": f"evt-{index}"})
+            transport.flush(5.0)
+            stats = transport.stats()
+        finally:
+            transport.close()
+        assert len(server.requests) == 3
+        assert stats["failed"] == 10
+        assert stats["retries"] == 0
+
+
+def test_envelope_fallback_sends_raw_batch() -> None:
+    with _EnvelopeServer(mode="reject_envelope") as server:
+        transport = Transport(
+            TransportConfig(
+                endpoint=server.endpoint,
+                mode="thread",
+                workers=1,
+                batch_size=10,
+                max_retries=0,
+                base_backoff=0.001,
+                max_backoff=0.002,
+            )
+        )
+        try:
+            for index in range(10):
+                assert transport.send({"event_id": f"evt-{index}"})
+            assert transport.flush(5.0) is True
+            stats = transport.stats()
+        finally:
+            transport.close()
+        assert stats["sent"] == 10
+        assert len(server.requests) == 12
+
+
+
+def test_server_errors_are_retried() -> None:
+    for status in (500, 502, 503, 504):
+        sent, stats, requests = _send(status)
+        assert sent is False
+        assert requests == 4
+        assert stats["retries"] == 3
+
+
+def test_rate_limit_is_retried() -> None:
+    sent, stats, requests = _send(429)
+    assert sent is False
+    assert requests == 4
+    assert stats["retries"] == 3
+
+
+def test_success_is_sent_once() -> None:
+    sent, stats, requests = _send(200)
+    assert sent is True
+    assert requests == 1
+    assert stats["sent"] == 1
+    assert stats["retries"] == 0
+
+
+def test_init_dedupe_window_zero_disables_suppression(monkeypatch: Any) -> None:
+    monkeypatch.delenv("STRELTON_DEDUPE_WINDOW", raising=False)
+    events: list[dict[str, Any]] = []
+    assert strelton.init(
+        dsn="https://bra_pub_example@localhost/1",
+        dry_run=True,
+        handler=events.append,
+        dedupe_window=0,
+    )
+    try:
+        for _ in range(100):
+            strelton.capture_exception(ValueError("same failure"))
+    finally:
+        strelton.close()
+    assert len(events) == 100
+
+
+def test_init_dedupe_window_default_suppresses(monkeypatch: Any) -> None:
+    monkeypatch.delenv("STRELTON_DEDUPE_WINDOW", raising=False)
+    events: list[dict[str, Any]] = []
+    assert strelton.init(
+        dsn="https://bra_pub_example@localhost/1",
+        dry_run=True,
+        handler=events.append,
+        dedupe_window=60,
+    )
+    try:
+        for _ in range(100):
+            strelton.capture_exception(ValueError("same failure"))
+    finally:
+        strelton.close()
+    assert len(events) == 1
+
+
+def test_email_is_redacted_in_messages(monkeypatch: Any) -> None:
+    monkeypatch.delenv("STRELTON_DEDUPE_WINDOW", raising=False)
+    events: list[dict[str, Any]] = []
+    assert strelton.init(
+        dsn="https://bra_pub_example@localhost/1",
+        dry_run=True,
+        handler=events.append,
+        dedupe_window=0,
+    )
+    try:
+        strelton.capture_message("contact alice@example.com about the invoice")
+    finally:
+        strelton.close()
+    serialized = json.dumps(events)
+    assert "alice@example.com" not in serialized
+    assert "[Filtered]" in serialized
+
+
+def test_redactor_handles_email_without_entropy() -> None:
+    redactor = Redactor(RedactionPolicy(entropy=False))
+    assert redactor.redact("mail alice@example.com now") == "mail [Filtered] now"
+
+
+def test_batches_into_gzip_envelopes() -> None:
+    with _EnvelopeServer() as server:
+        transport = Transport(
+            TransportConfig(
+                endpoint=server.endpoint,
+                mode="thread",
+                workers=2,
+                batch_size=5,
+                compress=True,
+                max_retries=0,
+                base_backoff=0.001,
+                max_backoff=0.002,
+            )
+        )
+        try:
+            for index in range(20):
+                assert transport.send({"event_id": f"evt-{index}", "message": str(index)})
+            assert transport.flush(10.0) is True
+            stats = transport.stats()
+        finally:
+            transport.close()
+        envelopes = [
+            request
+            for request in server.requests
+            if request["content_type"].startswith("application/x-sentry")
+        ]
+        assert envelopes
+        assert all(request["encoding"] == "gzip" for request in envelopes)
+        items = [item for request in envelopes for item in request["items"]]
+        assert len(items) == 20
+        assert stats["sent"] == 20
+        assert stats["queued"] == 0
+
+
+def test_envelope_fallback_keeps_raw_event_receivers_working() -> None:
+    with _EnvelopeServer(mode="reject_envelope") as server:
+        transport = Transport(
+            TransportConfig(
+                endpoint=server.endpoint,
+                mode="thread",
+                workers=1,
+                batch_size=5,
+                compress=True,
+                max_retries=0,
+                base_backoff=0.001,
+                max_backoff=0.002,
+            )
+        )
+        try:
+            for index in range(20):
+                assert transport.send({"event_id": f"evt-{index}", "message": str(index)})
+            assert transport.flush(10.0) is True
+            stats = transport.stats()
+        finally:
+            transport.close()
+        raw = [
+            request
+            for request in server.requests
+            if request["content_type"] == "application/json"
+        ]
+        assert len(raw) == 20
+        assert stats["sent"] == 20
+        assert stats["retries"] == 0
+
+
+def test_gzip_falls_back_to_plain_envelope() -> None:
+    with _EnvelopeServer(mode="reject_gzip") as server:
+        transport = Transport(
+            TransportConfig(
+                endpoint=server.endpoint,
+                mode="thread",
+                workers=1,
+                batch_size=5,
+                compress=True,
+                max_retries=0,
+                base_backoff=0.001,
+                max_backoff=0.002,
+            )
+        )
+        try:
+            for index in range(20):
+                assert transport.send({"event_id": f"evt-{index}", "message": str(index)})
+            assert transport.flush(10.0) is True
+            stats = transport.stats()
+        finally:
+            transport.close()
+        envelopes = [
+            request
+            for request in server.requests
+            if request["content_type"].startswith("application/x-sentry")
+        ]
+        assert any(request["encoding"] == "gzip" for request in envelopes)
+        assert any(request["encoding"] == "" for request in envelopes)
+        assert stats["sent"] == 20
+
+
+def test_overflow_spools_and_drains(tmp_path: Path) -> None:
+    with _EnvelopeServer(delay=0.01) as server:
+        transport = Transport(
+            TransportConfig(
+                endpoint=server.endpoint,
+                mode="thread",
+                workers=1,
+                batch_size=1,
+                wire_format="event",
+                max_queue=1,
+                max_retries=0,
+                spool_dir=str(tmp_path),
+            )
+        )
+        try:
+            for index in range(50):
+                assert transport.send({"event_id": f"evt-{index}", "message": str(index)})
+            before = transport.stats()
+            assert before["spooled"] > 0
+            assert transport.flush(10.0) is True
+            after = transport.stats()
+        finally:
+            transport.close()
+        assert after["sent"] == 50
+        assert after["dropped"] == 0
+        assert after["spool_events"] == 0
+
+
+def test_spooled_events_drain_on_start(tmp_path: Path) -> None:
+    queue = DiskQueue(str(tmp_path), fsync=False)
+    queue.enqueue({"event_id": "pending", "message": "pending"})
+    with _EnvelopeServer() as server:
+        transport = Transport(
+            TransportConfig(
+                endpoint=server.endpoint,
+                mode="thread",
+                workers=1,
+                batch_size=1,
+                wire_format="event",
+                max_retries=0,
+                spool_dir=str(tmp_path),
+            )
+        )
+        try:
+            assert transport.flush(10.0) is True
+            stats = transport.stats()
+        finally:
+            transport.close()
+        assert stats["sent"] == 1
+        assert stats["spool_events"] == 0
+
+
+def test_flush_drains_under_slow_receiver() -> None:
+    with _EnvelopeServer(delay=0.02) as server:
+        transport = Transport(
+            TransportConfig(
+                endpoint=server.endpoint,
+                mode="thread",
+                workers=4,
+                batch_size=20,
+                max_queue=5000,
+                max_retries=0,
+                base_backoff=0.001,
+                max_backoff=0.002,
+            )
+        )
+        try:
+            for index in range(1000):
+                assert transport.send({"event_id": f"evt-{index}", "message": str(index)})
+            assert transport.flush(20.0) is True
+            stats = transport.stats()
+        finally:
+            transport.close()
+        assert stats["sent"] == 1000
+        assert stats["queued"] == 0
+        assert stats["spool_events"] == 0
+
+
+def test_spool_overflow_is_not_duplicated(tmp_path: Path) -> None:
+    with _EnvelopeServer(delay=0.005) as server:
+        transport = Transport(
+            TransportConfig(
+                endpoint=server.endpoint,
+                mode="thread",
+                workers=4,
+                batch_size=5,
+                max_queue=10,
+                max_retries=0,
+                base_backoff=0.001,
+                max_backoff=0.002,
+                spool_dir=str(tmp_path),
+            )
+        )
+        try:
+            for index in range(200):
+                assert transport.send({"event_id": f"evt-{index}", "message": str(index)})
+            assert transport.flush(20.0) is True
+            stats = transport.stats()
+        finally:
+            transport.close()
+        delivered = sum(len(request["items"]) for request in server.requests)
+        assert stats["sent"] == 200
+        assert stats["dropped"] == 0
+        assert stats["spooled"] > 0
+        assert delivered == 200
+
+
+

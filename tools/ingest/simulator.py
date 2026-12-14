@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import gzip
 import json
 import secrets
 import sys
@@ -85,27 +86,47 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         length = int(self.headers.get("Content-Length", "0"))
         raw = self.rfile.read(length)
-        try:
-            payload = json.loads(raw.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            self._send(400, {"error": "invalid json"})
-            return
-        self.server.recorder.record(
-            {
-                "path": self.path,
-                "payload": payload,
-                "bytes": len(raw),
-                "headers": {
-                    key: (
-                        "[Filtered]"
-                        if key.lower()
-                        in {"authorization", "cookie", "x-strelton-key"}
-                        else value
-                    )
-                    for key, value in self.headers.items()
-                },
-            }
-        )
+        if self.headers.get("Content-Encoding") == "gzip":
+            try:
+                raw = gzip.decompress(raw)
+            except OSError:
+                self._send(400, {"error": "invalid gzip"})
+                return
+        content_type = self.headers.get("Content-Type", "")
+        if content_type.startswith("application/x-sentry-envelope"):
+            try:
+                items = _parse_envelope(raw)
+            except (UnicodeDecodeError, json.JSONDecodeError, ValueError):
+                self._send(400, {"error": "invalid envelope"})
+                return
+            if not items:
+                self._send(400, {"error": "empty envelope"})
+                return
+            for item in items:
+                self.server.recorder.record(
+                    {
+                        "path": self.path,
+                        "payload": item,
+                        "bytes": len(raw),
+                        "envelope": True,
+                        "headers": _headers(self.headers),
+                    }
+                )
+        else:
+            try:
+                payload = json.loads(raw.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                self._send(400, {"error": "invalid json"})
+                return
+            self.server.recorder.record(
+                {
+                    "path": self.path,
+                    "payload": payload,
+                    "bytes": len(raw),
+                    "envelope": False,
+                    "headers": _headers(self.headers),
+                }
+            )
         fault = self.server.fault
         if fault == "status500":
             self._send(500, {"error": "injected"})
@@ -122,6 +143,38 @@ class Handler(BaseHTTPRequestHandler):
             self.connection.close()
         else:
             self._send(202, {"accepted": True})
+
+
+def _headers(headers: Any) -> dict[str, str]:
+    return {
+        key: (
+            "[Filtered]"
+            if key.lower() in {"authorization", "cookie", "x-strelton-key"}
+            else value
+        )
+        for key, value in headers.items()
+    }
+
+
+def _parse_envelope(raw: bytes) -> list[dict[str, Any]]:
+    lines = raw.splitlines()
+    if len(lines) < 3:
+        return []
+    items: list[dict[str, Any]] = []
+    index = 1
+    while index + 1 < len(lines):
+        header = json.loads(lines[index].decode("utf-8"))
+        index += 1
+        length = header.get("length") if isinstance(header, dict) else None
+        body = lines[index]
+        index += 1
+        if length is not None:
+            body = body[: int(length)]
+        item = json.loads(body.decode("utf-8"))
+        if not isinstance(item, dict):
+            raise ValueError("envelope item must be an object")
+        items.append(item)
+    return items
 
 
 class IngestServer:

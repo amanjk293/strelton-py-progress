@@ -14,6 +14,33 @@ Entries are newest first and describe work landed in this repository.
   exists, so a failed GitHub release step can be retried without republishing.
 - Release checksums use asset basenames instead of `dist/` paths.
 
+## [1.4.2] - 2026-12-13
+
+### Added
+
+- The transport batches events into Sentry envelopes, gzips envelope bodies,
+  uses four worker threads by default and raises the default memory queue to
+  10,000 events. It falls back to uncompressed envelopes and then raw event
+  requests when a receiver rejects the newer wire formats.
+- `queue_dir` / `STRELTON_QUEUE_DIR` integrates the durable disk queue with the
+  transport. Overflow events are spooled atomically and drained on send or on
+  the next `init`.
+- `workers`, `batch_size`, `batch_bytes`, `compress`, `wire_format`,
+  `spool_max_events`, `spool_max_bytes` and `spool_fsync` are available as
+  `init()` options.
+- SIGTERM and SIGINT handlers flush queued events before running the previous
+  handler, and forked children reset their transport and dedupe state.
+
+### Fixed
+
+- Permanent 4xx responses are no longer retried. Only connection failures,
+  timeouts, 408, 425, 429 and 5xx responses are retried.
+- `init(dedupe_window=0)` now disables duplicate suppression. The
+  `dedupe_max_entries` option is also honored.
+- Email addresses are redacted from event strings by default.
+- `flush(timeout)` now drains the disk spool and reports `False` when the
+  deadline expires instead of relying only on an idle in-memory queue.
+
 ## [1.4.1] - 2026-12-14
 
 ### Changed

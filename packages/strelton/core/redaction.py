@@ -113,6 +113,11 @@ _UPI = re.compile(
     r"ibl|axl|upi|apl|airtel|freecharge|jupiteraxis|naviaxis|sliceaxis|fam)\b",
     re.I,
 )
+_EMAIL = re.compile(
+    r"\b[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@"
+    r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+    r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+\b"
+)
 _PHONE = re.compile(
     r"(?<![0-9A-Za-z])(?:\+\d{1,3}[\s.-]?)?"
     r"(?:\d{2,4}[\s.-])?\d{3,5}[\s.-]\d{3,5}(?![0-9A-Za-z])"
@@ -144,6 +149,7 @@ _BASE_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (_SLACK, _MARKER),
     (_STRIPE, _MARKER),
     (_GOOGLE, _MARKER),
+    (_EMAIL, _MARKER),
     (_KEY_VALUE, r"\1=[Filtered]"),
 )
 
@@ -440,6 +446,7 @@ class Redactor:
                     scan, _IFSC, _MARKER, _valid_ifsc, context, "patterns"
                 )
         if "@" in scan:
+            scan = _replace(scan, _EMAIL, _MARKER, context)
             scan = _replace_validated(
                 scan, _UPI, _MARKER, _valid_upi, context, "patterns"
             )
