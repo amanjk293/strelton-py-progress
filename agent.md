@@ -31,8 +31,8 @@ Integrations are enabled explicitly or auto-enabled only when the instrumented l
 ## R-9 — Honesty
 A feature is "shipped" only when its drill passes in CI. Never present a no-op as a feature. Performance claims require a verification record with sample sizes and confidence; inconclusive results are labelled inconclusive.
 
-## R-10 — Clean-room study of Reference SDK
-The cloned Reference SDK Python repository is study material only. Do not copy code, tests, names or trademarks. Re-implement from understanding; keep any adapted license notice in `THIRD_PARTY_NOTICES.md`. Never claim compatibility with, or send data to, another vendor except through a clearly labelled importer or dual-send migration mode.
+## R-10 — Clean-room study of the reference SDK
+The cloned reference SDK repository is study material only. Do not copy code, tests, names or trademarks. Re-implement from understanding; keep any adapted license notice in `THIRD_PARTY_NOTICES.md`. Never claim compatibility with, or send data to, another vendor except through a clearly labelled importer or dual-send migration mode.
 
 ## R-11 — Local commits only
 Branch per wave, small commits, one concern each, message form `area: imperative summary` with the item id and evidence path; every commit passes the verify gates. Never push, publish to PyPI, tag a public release or run release commands unless the owner explicitly instructs you.

@@ -180,7 +180,7 @@ def build() -> dict[str, Any]:
         "notes": [
             "Reference SDK baseline recorded in EVIDENCE/comparison/baseline/REFERENCE.md (P-008 complete).",
             "Implemented public symbols is a lower-bound proxy, not a capability count.",
-            "The Reference SDK comparison is a single-run harness, not a statistical benchmark.",
+            "The Reference comparison is a single-run harness, not a statistical benchmark.",
             "Init and capture configurations differ; read those rows as directional only.",
         ],
     }
@@ -231,7 +231,8 @@ def render_markdown(data: dict[str, Any]) -> str:
             f"Wheel `{baseline['wheel']['name']}` "
             f"({baseline['wheel']['kib']} KiB).",
             "",
-            f"| Metric | Reference SDK {reference['version']} | Strelton {strelton['version']} "
+            f"| Metric | Reference SDK {reference['version']} "
+            f"| Strelton {strelton['version']} "
             "| Strelton / Reference SDK | Better |",
             "|---|---|---|---|---|",
         ]

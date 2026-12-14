@@ -45,7 +45,6 @@ _FRAMEWORKS = (
 )
 
 _CONFLICTS = (
-    "reference_sdk",
     "ddtrace",
     "elasticapm",
     "newrelic",

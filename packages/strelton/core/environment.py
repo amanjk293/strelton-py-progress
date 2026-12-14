@@ -6,7 +6,6 @@ from typing import Optional
 
 _RELEASE_KEYS = (
     "STRELTON_RELEASE",
-    "REFERENCE SDK_RELEASE",
     "RELEASE",
     "GIT_COMMIT_SHA",
     "GIT_SHA",
@@ -27,7 +26,6 @@ _RELEASE_KEYS = (
 )
 _ENVIRONMENT_KEYS = (
     "STRELTON_ENVIRONMENT",
-    "REFERENCE SDK_ENVIRONMENT",
     "APP_ENV",
     "ENVIRONMENT",
     "RAILS_ENV",

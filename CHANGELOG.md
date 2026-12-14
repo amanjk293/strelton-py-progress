@@ -6,6 +6,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Entries are newest first and describe work landed in this repository.
 
+## [1.3.6] - 2026-12-14
+
+### Changed
+
+- Replaced vendor-specific terminology with neutral reference SDK language in
+  documentation, benchmark tooling and scorecard evidence.
+- Removed legacy vendor-specific release and environment aliases; use
+  `STRELTON_RELEASE` and `STRELTON_ENVIRONMENT`.
+- Rate-limit parsing now accepts any response header ending in `rate-limits`.
+- Benchmark baselines load through `STRELTON_BASELINE_SDK`; `--sdk baseline`
+  and `--baseline-no-stacktrace` replace the vendor-specific options.
+
+### Fixed
+
+- Scorecard baseline evidence reports current SDK measurements instead of a
+  stale placeholder version.
+
 ## [1.3.5] - 2026-12-14
 
 ### Changed
@@ -26,7 +43,7 @@ Entries are newest first and describe work landed in this repository.
 
 ### Added
 
-- `tools/benchmark.py`: reproducible Strelton vs Reference SDK 3.1.0 benchmark with
+- `tools/benchmark.py`: reproducible Strelton vs a reference SDK benchmark with
   latency percentiles, throughput, RSS sampling, tracemalloc peak, network
   mode, think time, repeated runs and transport telemetry.
 - `network-reliability` drill: connection close, unavailable server, timeout,
@@ -47,7 +64,7 @@ Entries are newest first and describe work landed in this repository.
   by GIL and OS scheduling, not per-event work.
 - Reference SDK 3.1.0 in the same harness, 20 workers, 1 ms think time, message
   stack traces disabled: messages P50 0.199 ms, P99 3.21 ms; exceptions
-  P50 6.55 ms, P99 23.49 ms. With Reference SDK's default
+  P50 6.55 ms, P99 23.49 ms. With the reference SDK's default
   `attach_stacktrace=True`: messages P50 36.29 ms, P99 63.99 ms.
 - 1,000,000 messages, 20 workers: RSS 33.273 MiB to 33.492 MiB, peak
   33.699 MiB, zero dropped events, 16,508 events/s.
@@ -185,7 +202,7 @@ Entries are newest first and describe work landed in this repository.
   `network.protocol.name`, `server.address`, `server.port`,
   `client.address` and `user_agent.original`.
 - Rate-limit parsing keeps the longest window across all categories in a
-  single `X-Reference SDK-Rate-Limits` header.
+  single rate-limit header.
 - `strelton.core.matching.match_regex_list` tolerates empty and invalid
   patterns without raising `IndexError` or `re.error`.
 - `apscheduler` package extra.

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import gc
+import importlib
 import json
 import os
 import resource
@@ -22,11 +23,23 @@ for entry in (REPO / "packages", REPO / "tools"):
 from ingest.simulator import IngestServer
 
 
-class NullReference SDKTransport:
-    def __new__(cls, options: Any = None) -> Any:
-        from reference_sdk.transport import Transport as Reference SDKTransport
+_BASELINE_ENV = "STRELTON_BASELINE_SDK"
 
-        class _NullTransport(Reference SDKTransport):
+
+def _baseline_module() -> Any:
+    name = os.environ.get(_BASELINE_ENV, "").strip()
+    if not name:
+        raise ValueError(f"set {_BASELINE_ENV} to the baseline SDK module name")
+    return importlib.import_module(name)
+
+
+class _NullTransportFactory:
+    def __new__(cls, options: Any = None) -> Any:
+        sdk = _baseline_module()
+        transport_module = importlib.import_module(f"{sdk.__name__}.transport")
+        base = getattr(transport_module, "Transport", object)
+
+        class _NullTransport(base):
             def capture_envelope(self, envelope: Any) -> None:
                 return None
 
@@ -140,29 +153,28 @@ def _init_strelton(
     return strelton.capture_message, strelton.capture_exception, _close_strelton
 
 
-def _init_reference(
+def _init_baseline(
     *,
     network: bool,
     server: IngestServer | None,
     attach_stacktrace: bool,
 ) -> tuple[Callable[[str], Any], Callable[[BaseException], Any], Callable[[], None]]:
-    import reference_sdk
-
     if network:
         raise ValueError("network benchmarks currently support strelton only")
-    reference_sdk.init(
+    sdk = _baseline_module()
+    sdk.init(
         dsn="http://public@localhost/1",
-        transport=NullReference SDKTransport,
+        transport=_NullTransportFactory,
         default_integrations=False,
         traces_sample_rate=0,
         attach_stacktrace=attach_stacktrace,
     )
 
     def close() -> None:
-        reference_sdk.flush(timeout=5.0)
-        reference_sdk.init(dsn=None)
+        sdk.flush(timeout=5.0)
+        sdk.init(dsn=None)
 
-    return reference_sdk.capture_message, reference_sdk.capture_exception, close
+    return sdk.capture_message, sdk.capture_exception, close
 
 
 def _init(
@@ -181,7 +193,7 @@ def _init(
             dedupe_window=dedupe_window,
             max_queue=max_queue,
         )
-    return _init_reference(
+    return _init_baseline(
         network=network,
         server=server,
         attach_stacktrace=attach_stacktrace,
@@ -426,7 +438,9 @@ def _ints(value: str) -> list[int]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="strelton-benchmark")
     parser.add_argument("--mode", choices=["latency", "memory"], default="latency")
-    parser.add_argument("--sdk", choices=["strelton", "reference", "both"], default="strelton")
+    parser.add_argument(
+        "--sdk", choices=["strelton", "baseline", "both"], default="strelton"
+    )
     parser.add_argument("--workers", default="1,10,20,50,100")
     parser.add_argument("--events", type=int, default=10000)
     parser.add_argument("--payload", default="0,256,4096")
@@ -439,16 +453,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-trace", dest="trace", action="store_false")
     parser.set_defaults(trace=True)
     parser.add_argument(
-        "--reference-no-stacktrace",
-        dest="reference_attach_stacktrace",
+        "--baseline-no-stacktrace",
+        dest="baseline_attach_stacktrace",
         action="store_false",
     )
-    parser.set_defaults(reference_attach_stacktrace=True)
+    parser.set_defaults(baseline_attach_stacktrace=True)
     parser.add_argument("--dedupe-window", type=float, default=0.0)
     parser.add_argument("--json-out", default=None)
     args = parser.parse_args(argv)
 
-    sdks = ["strelton", "reference"] if args.sdk == "both" else [args.sdk]
+    sdks = ["strelton", "baseline"] if args.sdk == "both" else [args.sdk]
     workers = _ints(args.workers)
     payloads = _ints(args.payload)
     kinds = [item.strip() for item in args.kind.split(",") if item.strip()]
@@ -469,7 +483,7 @@ def main(argv: list[str] | None = None) -> int:
                                 dedupe_window=args.dedupe_window,
                                 max_queue=args.max_queue,
                                 trace=args.trace,
-                                attach_stacktrace=args.reference_attach_stacktrace,
+                                attach_stacktrace=args.baseline_attach_stacktrace,
                             )
                         else:
                             result = latency_run(
@@ -483,7 +497,7 @@ def main(argv: list[str] | None = None) -> int:
                                 network=args.network,
                                 dedupe_window=args.dedupe_window,
                                 max_queue=args.max_queue,
-                                attach_stacktrace=args.reference_attach_stacktrace,
+                                attach_stacktrace=args.baseline_attach_stacktrace,
                             )
                         result_payload = asdict(result)
                         result_payload["repeat"] = repeat

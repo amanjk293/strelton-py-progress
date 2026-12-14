@@ -23,7 +23,7 @@ Status values: `done`, `in_progress`, `todo`, `partial`, `blocked`.
 | P-005 | Conformance tool (tokenize-based) as first gate | done | `tools/conformance.py`, `tools/verify.sh`, `EVIDENCE/baseline/TOOLING.md` |
 | P-006 | Drill-kit (runner, evidence writer, venv sandboxes, canary, probes) | done | `tools/drillkit/`, `EVIDENCE/drills/hello/` |
 | P-007 | Fault ingest simulator + Python adapter | done | `tools/ingest/`, `tools/drillkit/ingest.py`, `EVIDENCE/baseline/INGEST-SIM.md` |
-| P-008 | Build Reference SDK Python packages for baseline | done | `EVIDENCE/comparison/baseline/REFERENCE.md`; wheel built from `<reference-sdk-repo>` 5f9ef55 |
+| P-008 | Build reference SDK packages for baseline | done | `EVIDENCE/comparison/baseline/REFERENCE.md`; wheel built from `<reference-sdk-repo>` 5f9ef55 |
 | P-009 | Scorecard generator + capability counter | done | `tools/scorecard.py`, `docs/workbook/SCORECARD.md`, `EVIDENCE/scorecard/scorecard.json` |
 | P-010 | Cloud requests in `CLOUD-REQUESTS.md`; align key model | done | `CLOUD-REQUESTS.md`, `docs/adr/0053-cloud-contract-alignment.md` |
 | P-011 | Shared conformance vector pack wired into a drill | done | `vectors/conformance.json`, `tools/drills/vectors_drill.py`, `vectors` drill |

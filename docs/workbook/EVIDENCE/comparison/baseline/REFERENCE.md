@@ -1,6 +1,6 @@
 # Comparison Baseline — Reference SDK (P-008)
 
-Run 2026-12-13 on CPython 3.13.15.
+Run 2026-12-14 on CPython 3.13.15. Strelton figures are the median of 3 runs; reference figures are from 2026-12-13.
 
 ## Build from clone
 
@@ -22,22 +22,22 @@ Both packages were imported in a fresh interpreter. The harness records wall tim
 
 ```
 $ PYTHONPATH=packages python3 /tmp/bench.py reference
-{"capture_1000_ms": 283.094, "import_ms": 165.04, "init_ms": 3.559,
- "name": "reference", "rss_after_kb": 33432, "rss_before_kb": 10368,
- "rss_delta_kb": 23064, "version": "3.1.0"}
+{"capture_1000_ms": 276.531, "import_ms": 177.855, "init_ms": 3.861,
+ "name": "reference", "rss_after_kb": 79564, "rss_before_kb": 36948,
+ "rss_delta_kb": 42616, "version": "3.1.0"}
 
 $ PYTHONPATH=packages python3 /tmp/bench.py strelton
-{"capture_1000_ms": 0.756, "import_ms": 2.966, "init_ms": 131.205,
- "name": "strelton", "rss_after_kb": 11136, "rss_before_kb": 10368,
- "rss_delta_kb": 768, "version": "0.0.1"}
+{"capture_1000_ms": 33.637, "import_ms": 6.841, "init_ms": 146.295,
+ "name": "strelton", "rss_after_kb": 29796, "rss_before_kb": 11648,
+ "rss_delta_kb": 18148, "version": "1.3.6"}
 ```
 
 ## Interpretation
 
-- Import: Reference SDK 165.0 ms and +23.1 MiB RSS; Strelton 3.0 ms and +0.8 MiB RSS in this harness.
-- Init: Reference SDK 3.6 ms without a DSN and without default integrations; Strelton 131.2 ms in dry-run mode with a handler. The two init configurations are not equivalent.
-- Capture: Reference SDK 283.1 ms for 1,000 messages without a DSN; Strelton 0.8 ms for 1,000 dry-run messages. Dry-run short-circuits delivery, so this number is a lower bound, not a transport comparison.
-- The harness is a single process and a single run. It is a reproducible baseline, not a statistical benchmark.
+- Import: Reference SDK 177.9 ms and +41.6 MiB RSS; Strelton 6.8 ms and +17.7 MiB RSS in this harness.
+- Init: Reference SDK 3.9 ms without a DSN and without default integrations; Strelton 146.3 ms in dry-run mode with a handler. The two init configurations are not equivalent.
+- Capture: Reference SDK 276.5 ms for 1,000 messages without a DSN; Strelton 33.6 ms for 1,000 dry-run messages with a handler. Dry-run short-circuits delivery, so this number is a lower bound, not a transport comparison.
+- The harness is a single process per SDK. Strelton figures are the median of 3 runs; the comparison is directional, not a statistical benchmark.
 
 ## Reproduce
 

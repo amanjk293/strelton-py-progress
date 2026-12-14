@@ -668,7 +668,7 @@ with strelton.monitor("nightly-etl", schedule="0 2 * * *"):
 ```
 
 A non-zero `SystemExit` or an exception records an error check-in. The
-Reference SDK-compatible cron helpers are also available:
+Wire-compatible cron helpers are also available:
 
 ```python
 from strelton.crons import MonitorStatus, capture_checkin

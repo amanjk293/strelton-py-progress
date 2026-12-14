@@ -275,9 +275,11 @@ class Transport:
                 return 200 <= response.status < 300, None
         except urllib.error.HTTPError as exc:
             retry_after = _retry_after(exc.headers.get("Retry-After"))
-            header = exc.headers.get("X-Reference SDK-Rate-Limits") or exc.headers.get(
-                "X-Strelton-Rate-Limits"
-            )
+            header = None
+            for name, value in exc.headers.items():
+                if name.lower().endswith("rate-limits"):
+                    header = value
+                    break
             header_seconds = _rate_limit_seconds(header)
             if exc.code == 429 or header_seconds is not None:
                 seconds = max(retry_after or 0.0, header_seconds or 0.0)

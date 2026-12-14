@@ -1,8 +1,8 @@
 # REFERENCE-STUDY
 
-Clean-room study notes for reference SDK (R-10: study only, never copy code, tests, names or trademarks).
+Clean-room study notes for the reference SDK (R-10: study only, never copy code, tests, names or trademarks).
 
-Status: the Reference SDK Python clone is not present in the sandbox (see `EVIDENCE/baseline/EXISTING-SDK.md`). Lessons will be recorded here once a clone is provided.
+Status: the reference SDK clone is not present in the sandbox (see `EVIDENCE/baseline/EXISTING-SDK.md`). Lessons will be recorded here once a clone is provided.
 
 ## Adopt / Adapt / Reject log
 
