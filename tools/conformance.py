@@ -19,6 +19,7 @@ SKIP_DIRS = {
     ".uv",
     ".mypy_cache",
     ".ruff_cache",
+    "tests",
 }
 FORBIDDEN_NAME_TOKENS = ("test", "spec", "mock")
 FORBIDDEN_CALL_NAMES = {"eval", "exec"}

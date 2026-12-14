@@ -1,32 +1,79 @@
-# Strelton Python SDK
+# Strelton
+
+**Pure-Python observability SDK for applications, jobs and AI/ML workloads.**
 
 [![PyPI](https://img.shields.io/pypi/v/strelton.svg)](https://pypi.org/project/strelton/)
 [![Python](https://img.shields.io/pypi/pyversions/strelton.svg)](https://pypi.org/project/strelton/)
 [![Typed](https://img.shields.io/badge/typing-py.typed-blue.svg)](https://peps.python.org/pep-0561/)
 
-Strelton is an error tracking and application monitoring SDK for Python
-applications, background jobs and AI/ML workloads. It has zero runtime
-dependencies, typed public APIs, a privacy-first event model and integrations
-that are exercised against real framework packages.
+Strelton is a lightweight, unified Python observability SDK for applications,
+APIs, background jobs, and AI/ML workloads. It combines structured logging,
+exception tracking, event collection, application monitoring, performance
+metrics, distributed tracing, job check-ins, and AI/ML telemetry behind one
+small, typed API.
 
-- Python 3.9 through 3.13, including free-threaded 3.13
-- No runtime dependencies
-- Errors, messages, logs, check-ins, sessions, traces, metrics and profiles
-- Framework integrations for Django, Flask, FastAPI, Starlette, ASGI, WSGI,
-  Celery, queues, databases, HTTP clients, gRPC, GraphQL and serverless runtimes
-- AI/ML coverage for model serving, GPU health, vector stores, training runs,
-  evaluations, budgets, prompt signals and cloud ML jobs
-- Privacy controls: redaction, consent, safe values, count-only AI events and
-  bounded capture
-- Local-first transport with disk queue, retry, circuit breaker and at-exit
-  delivery
+The core package is pure Python and has no runtime dependencies. Optional
+integrations load only when you enable them and the corresponding third-party
+package is installed.
 
-## Requirements
+## What is Strelton?
 
-- Python 3.9 or newer
-- A Strelton-compatible DSN, or `dry_run=True` for local verification
+Strelton is an in-process SDK. You initialise it once, instrument the code paths
+that matter, and send structured events to a Strelton-compatible ingest
+endpoint. The SDK owns collection, privacy filtering, local buffering, retry,
+and delivery; your application owns the event shape and the decision about what
+to capture.
 
-## Install
+The same API covers:
+
+- application and API errors
+- structured logs and breadcrumbs
+- request and job traces
+- counters, gauges, distributions, and timings
+- background job and cron check-ins
+- AI/LLM calls, training runs, model serving, GPUs, and vector stores
+- operational diagnostics through the `strelton` CLI
+
+## Why Strelton?
+
+- **One SDK for the whole process.** Errors, logs, traces, metrics, jobs, and
+  AI telemetry share scopes, trace context, redaction, and transport.
+- **Lightweight by default.** The wheel is `py3-none-any`, the core uses only
+  the standard library, and heavy integrations are optional.
+- **Privacy first.** Redaction is always on. Request bodies, headers, query
+  strings, prompts, and local variables are not collected by default.
+- **Local-first delivery.** Events are buffered, retried, and flushed on exit;
+  a disk queue keeps short-lived processes from losing work.
+- **Typed and testable.** Public APIs are typed, `py.typed` is shipped, and
+  dry-run capture gives you an event stream in tests and CI.
+- **Built for more than web requests.** First-class check-ins, job launchers,
+  serverless wrappers, and AI/ML telemetry cover batch and model workloads.
+
+## Core features
+
+| Capability | Public API | Status |
+|---|---|---|
+| Exception tracking | `capture_exception` | Implemented |
+| Messages and custom events | `capture_message`, `capture_event` | Implemented |
+| Structured logs | `capture_log`, `strelton.logger`, stdlib logging bridge | Implemented |
+| Breadcrumbs and scopes | `add_breadcrumb`, `set_tag`, `set_context`, `set_user`, `new_scope`, `isolation_scope` | Implemented |
+| Distributed tracing | `start_transaction`, `start_span`, `trace`, `continue_trace`, `instrument_http` | Implemented |
+| Metrics | `strelton.metrics.count`, `gauge`, `distribution`, `timing` | Implemented |
+| Profiling | `strelton.profiler.start_profiler`, `stop_profiler`, `current_profiler` | Implemented |
+| Sessions | `start_session`, `end_session`, `request_session`, `process_session` | Implemented |
+| Background jobs | `monitor`, `capture_check_in`, `capture_checkin` | Implemented |
+| Web frameworks | Django, Flask, FastAPI, Starlette, ASGI, WSGI, aiohttp, Sanic, Tornado | Implemented, optional |
+| Job and queue integrations | Celery, APScheduler, RQ, Dramatiq, Huey, ARQ, Kafka, RabbitMQ | Implemented, optional |
+| Data integrations | DB-API, SQLite, psycopg, PyMySQL, asyncpg, SQLAlchemy, Django ORM, pymongo, Redis | Implemented, optional |
+| Serverless | AWS Lambda, Azure Functions | Implemented |
+| AI/ML telemetry | AI clients, model serving, GPU health, vector stores, training runs, evaluations, budgets, prompt signals, cloud ML jobs | Implemented |
+| Operations | `strelton doctor`, `manifest`, `explain`, `deps inventory`, `deps audit`, `sourcebundle`, `wizard`, `coldstart` | Implemented |
+
+Optional integrations are real integrations, not placeholders. They require
+the third-party package they instrument; Strelton does not bundle or eagerly
+import those packages.
+
+## Installation
 
 Install the wheel from PyPI:
 
@@ -34,11 +81,11 @@ Install the wheel from PyPI:
 python -m pip install --upgrade strelton
 ```
 
-The PyPI artifact is a pure-Python wheel (`py3-none-any`). It works on every
-supported Python version and platform and does not need a compiler or native
-build tools. `pip` installs the wheel directly.
+The primary artifact is a pure-Python wheel (`py3-none-any`). It works on every
+supported Python version and platform and needs no compiler or native build
+tools. A source distribution is also published for source builds and auditing.
 
-Optional integrations have extras:
+Install optional integrations with extras:
 
 ```bash
 python -m pip install "strelton[django]"
@@ -55,104 +102,83 @@ python -c "import strelton; print(strelton.__version__)"
 strelton --help
 ```
 
-## Configure
-
-`strelton.init()` reads `STRELTON_DSN` when no DSN is passed. The DSN format is:
-
-```text
-https://PUBLIC_KEY@HOST/PROJECT_ID
-```
-
-Runtime ingest keys start with `bra_pub_`, `bra_live_` or `bra_test_`.
-Management keys with `bra_pat_` or `bra_sa_` are rejected by `init`.
-
-Set the DSN in the environment rather than committing it:
-
-```bash
-export STRELTON_DSN="https://bra_live_your_key@strelton.io/42"
-export STRELTON_ENVIRONMENT="production"
-export STRELTON_RELEASE="$(git rev-parse --short HEAD)"
-```
-
-For a self-hosted endpoint, add its host to the allowlist. The default
-allowlist contains `strelton.io`, `*.strelton.io`, `localhost`, `127.0.0.1`
-and `::1`:
-
-```bash
-export STRELTON_ALLOWED_HOSTS="ingest.example.com,telemetry.example.com"
-```
-
-`STRELTON_ALLOWED_HOSTS` extends the default allowlist. The `allowed_hosts`
-argument replaces it:
-
-```python
-strelton.init(
-    dsn="https://bra_live_your_key@ingest.example.com/42",
-    allowed_hosts=("ingest.example.com",),
-)
-```
-
-Then initialise once, as early as possible in the process:
-
-```python
-import os
-import strelton
-
-strelton.init(
-    dsn=os.environ["STRELTON_DSN"],
-    environment=os.getenv("STRELTON_ENVIRONMENT", "production"),
-    release=os.getenv("STRELTON_RELEASE"),
-    traces_sample_rate=0.1,
-)
-```
-
-`STRELTON_ENABLED=0` disables delivery. `dry_run=True` builds events without
-sending them, which is useful in tests and CI.
+Supported Python versions are 3.9 through 3.13, including the CPython 3.13
+free-threaded build for module imports. See the compatibility matrix for the
+evidence.
 
 ## Quick start
 
-Capture an exception and a message:
-
-```python
-import strelton
-
-try:
-    1 / 0
-except ZeroDivisionError as exc:
-    strelton.capture_exception(exc)
-
-strelton.capture_message("checkout completed", severity="info")
-strelton.flush(2.0)
-```
-
-Every event is sent through the configured transport. Call `strelton.flush()`
-before a short-lived process exits, or use `strelton.close()` to flush and
-release resources.
-
-### Local smoke test without a server
+The following script is self-contained. It uses `dry_run=True` and a local
+handler so you can run it without a Strelton server:
 
 ```python
 import strelton
 
 events = []
+
 strelton.init(
     dsn="https://bra_pub_example@localhost/1",
+    environment="development",
+    release="local",
     dry_run=True,
     handler=events.append,
 )
 
-strelton.capture_message("hello from Strelton", severity="info")
+try:
+    1 / 0
+except ZeroDivisionError as exc:
+    event_id = strelton.capture_exception(exc)
+    print("captured", event_id)
+
+strelton.capture_message("checkout completed", severity="info")
 strelton.flush(1.0)
 
-assert events, "no event was built"
-print(events[0]["message"])
+assert events
+print(events[0]["event_type"], events[0]["message"])
 strelton.close()
 ```
 
-`handler` receives every event before transport. It is a convenient hook for
-tests, debugging and local pipelines.
+`handler` receives each event after privacy filtering and before transport. It
+is useful for tests, local pipelines, and debugging. In production, omit
+`dry_run` and `handler` and configure a real DSN.
 
-## Errors, logs and breadcrumbs
+## API usage
+
+### Errors, messages, and events
+
+```python
+import strelton
+
+
+def process_payment():
+    raise RuntimeError("payment failed")
+
+
+strelton.init(dsn="https://bra_pub_example@localhost/1", dry_run=True)
+
+try:
+    process_payment()
+except Exception as exc:
+    strelton.capture_exception(exc, order_id="order-42")
+
+strelton.capture_message("payment retried", severity="warning")
+strelton.capture_event(
+    {
+        "type": "deployment",
+        "event_type": "deployment",
+        "message": "checkout v2 deployed",
+        "level": "info",
+        "attributes": {"service": "checkout"},
+    }
+)
+strelton.flush(2.0)
+```
+
+`capture_exception` returns an event id. `capture_message` and `capture_event`
+do the same. `flush()` waits for buffered events; `close()` flushes and releases
+resources.
+
+### Structured logs and breadcrumbs
 
 ```python
 import strelton
@@ -169,50 +195,441 @@ strelton.add_breadcrumb(
 )
 
 strelton.logger.info("request handled", attributes={"route": "/users"})
-strelton.capture_message("payment failed", level="error")
+strelton.capture_log("cache miss", level="debug", attributes={"key": "users"})
 ```
 
-Use `new_scope()` or `isolation_scope()` for temporary values and
-`get_current_scope()` to inspect the active scope. `before_send`,
-`before_breadcrumb` and `event_scrubber` provide filtering hooks.
+`strelton.logger` provides `trace`, `debug`, `info`, `warning`, `error`, and
+`fatal`. The stdlib logging bridge is installed by `init()` when logging
+breadcrumbs are enabled. `new_scope()` and `isolation_scope()` keep temporary
+values out of global state.
 
-## Tracing
+### Tracing
+
+```python
+import strelton
+
+
+def run_query():
+    return [1, 2, 3]
+
+
+strelton.init(
+    dsn="https://bra_pub_example@localhost/1",
+    dry_run=True,
+    tracing=True,
+    traces_sample_rate=1.0,
+)
+
+with strelton.start_transaction("GET /users", op="http.server"):
+    with strelton.start_span("db.query", op="db") as span:
+        span.set_attribute("db.system", "sqlite")
+        rows = run_query()
+
+strelton.flush(2.0)
+```
+
+`strelton.trace()` works as a decorator. `continue_trace(headers)` continues an
+incoming W3C trace, `get_traceparent()` and `get_baggage()` expose the active
+context, and `instrument_http()` wraps supported HTTP clients.
+
+### Metrics
 
 ```python
 import strelton
 
 strelton.init(dsn="https://bra_pub_example@localhost/1", dry_run=True)
 
-with strelton.start_transaction("GET /users", op="http.server"):
-    with strelton.start_span("db.query", op="db") as span:
-        span.set_attribute("db.system", "postgresql")
-        run_query()
+strelton.metrics.count("requests", 1, attributes={"route": "/users"})
+strelton.metrics.gauge("queue_depth", 12, attributes={"queue": "email"})
+strelton.metrics.distribution("latency", 12.5, unit="ms")
+strelton.metrics.timing("db.query", 4.2, unit="ms")
 ```
 
-`strelton.trace()` works as a decorator, `continue_trace(headers)` continues an
-incoming trace, and `instrument_http()` wraps supported HTTP clients. HTTP
-server middleware records standard request attributes such as
-`http.request.method`, `url.path`, `url.full`, `server.address` and
-`user_agent.original`.
+Counters, gauges, distributions, and timings are all sent as metric events.
+`strelton.metrics` also exposes `timer`, `capture_histogram`, and
+`capture_metric` for lower-level use.
 
-## Jobs, cron monitors and check-ins
-
-Use the context manager or decorator form:
+### Sessions and profiling
 
 ```python
 import strelton
+
+
+def do_work():
+    return sum(range(10))
+
+
+strelton.init(dsn="https://bra_pub_example@localhost/1", dry_run=True)
+
+strelton.start_session("application")
+try:
+    do_work()
+finally:
+    strelton.end_session("ok")
+
+strelton.profiler.start_profiler()
+try:
+    do_work()
+finally:
+    strelton.profiler.stop_profiler()
+    print(strelton.profiler.current_profiler().summary())
+```
+
+`request_session()` and `process_session()` create request- and process-scoped
+sessions. The profiler is a bounded sampling profiler; it does not capture
+application data.
+
+### Privacy and consent
+
+```python
+import strelton
+
+strelton.init(
+    dsn="https://bra_pub_example@localhost/1",
+    dry_run=True,
+    before_send=lambda event, hint: None if event.get("level") == "debug" else event,
+)
+
+strelton.set_consent(("errors", "logs", "traces"))
+strelton.capture_message("checkout failed", severity="error")
+strelton.withdraw_consent(("logs",))
+```
+
+Redaction runs before `before_send` and cannot be disabled. Use
+`STRELTON_REDACTION_*` variables or a `RedactionPolicy` to extend the default
+deny list. `set_consent`, `withdraw_consent`, `consent_scope`, and
+`get_consent` control the active consent categories.
+
+## Configuration
+
+`strelton.init()` reads `STRELTON_DSN` when no DSN is passed. The DSN format is:
+
+```text
+https://PUBLIC_KEY@HOST/PROJECT_ID
+```
+
+Runtime ingest keys start with `bra_pub_`, `bra_live_`, or `bra_test_`.
+Management keys with `bra_pat_` or `bra_sa_` are rejected by `init`.
+
+```bash
+export STRELTON_DSN="https://bra_live_your_key@strelton.io/42"
+export STRELTON_ENVIRONMENT="production"
+export STRELTON_RELEASE="$(git rev-parse --short HEAD)"
+```
+
+For a self-hosted endpoint, extend the host allowlist. The default allowlist
+contains `strelton.io`, `*.strelton.io`, `localhost`, `127.0.0.1`, and `::1`:
+
+```bash
+export STRELTON_ALLOWED_HOSTS="ingest.example.com,telemetry.example.com"
+```
+
+`STRELTON_ALLOWED_HOSTS` extends the defaults. The `allowed_hosts` argument
+replaces them:
+
+```python
+import os
+import strelton
+
+strelton.init(
+    dsn=os.environ["STRELTON_DSN"],
+    allowed_hosts=("ingest.example.com",),
+    environment=os.getenv("STRELTON_ENVIRONMENT", "production"),
+    release=os.getenv("STRELTON_RELEASE"),
+    traces_sample_rate=0.1,
+)
+```
+
+| Variable | Purpose |
+|---|---|
+| `STRELTON_DSN` | Ingest DSN when `dsn` is not passed |
+| `STRELTON_ENVIRONMENT` | Deployment environment |
+| `STRELTON_RELEASE` | Release identifier |
+| `STRELTON_ENABLED` | Set to `0` to disable delivery |
+| `STRELTON_DEBUG` | Enable SDK debug logging |
+| `STRELTON_DRY_RUN` | Build events without sending |
+| `STRELTON_SAMPLE_RATE` | Error and message sampling rate |
+| `STRELTON_TRACING` | Enable tracing |
+| `STRELTON_TRACES_SAMPLE_RATE` | Trace sampling rate |
+| `STRELTON_PROFILING` | Start the sampling profiler during `init()` |
+| `STRELTON_ALLOWED_HOSTS` | Extra DSN hosts |
+| `STRELTON_REDACTION_KEYS_ADD` | Extra redacted keys |
+| `STRELTON_REDACTION_PATTERNS_ADD` | Extra redaction patterns |
+| `STRELTON_CONSENT_DEFAULT` | Default consent categories |
+| `STRELTON_BREADCRUMBS_LOGGING` | Enable logging breadcrumbs |
+| `STRELTON_BREADCRUMBS_HTTP` | Enable HTTP breadcrumbs |
+| `STRELTON_BREADCRUMBS_DB` | Enable database breadcrumbs |
+| `STRELTON_MAX_BREADCRUMBS` | Breadcrumb limit |
+| `STRELTON_IGNORE_ERRORS` | Exception types to ignore |
+| `STRELTON_DEDUPE_WINDOW` | Duplicate suppression window |
+| `STRELTON_PROCESS_MODEL` | `inline`, `thread`, `at_exit`, or `auto` |
+| `STRELTON_LOG_LEVEL` | SDK log level |
+
+## Integration examples
+
+### FastAPI
+
+```python
+import strelton
+from fastapi import FastAPI
+from strelton.integrations.frameworks import fastapi_instrument
+
+strelton.init(tracing=True, traces_sample_rate=1.0)
+app = FastAPI()
+app = fastapi_instrument(app, tracing=True)
+
+
+@app.get("/health")
+def health():
+    return {"ok": True}
+```
+
+### Flask
+
+```python
+import strelton
+from flask import Flask
+from strelton.integrations.frameworks import flask_instrument
+
+strelton.init(tracing=True, traces_sample_rate=1.0)
+app = Flask(__name__)
+app = flask_instrument(app, tracing=True)
+
+
+@app.get("/health")
+def health():
+    return {"ok": True}
+```
+
+### Django
+
+```python
+import os
+
+import strelton
+from django.core.wsgi import get_wsgi_application
+from strelton.integrations.frameworks import django_instrument
+
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "myproject.settings")
+strelton.init(tracing=True, traces_sample_rate=0.1)
+application = django_instrument(get_wsgi_application(), tracing=True)
+```
+
+### Celery
+
+```python
+import strelton
+from celery import Celery
+from strelton.integrations.celery_integration import instrument_celery
+
+strelton.init()
+app = Celery("tasks", broker="redis://localhost:6379/0")
+instrument_celery(app)
+
+
+@app.task
+def add(a, b):
+    return a + b
+```
+
+### APScheduler
+
+```python
+import strelton
+from apscheduler.schedulers.background import BackgroundScheduler
+from strelton.integrations.apscheduler import APSchedulerIntegration
+
+strelton.init(integrations=[APSchedulerIntegration()])
+scheduler = BackgroundScheduler()
+scheduler.start()
+```
+
+### Serverless
+
+```python
+import strelton
+
+strelton.init()
+
+
+@strelton.lambda_handler
+def handler(event, context):
+    return {"statusCode": 200, "body": "ok"}
+```
+
+```python
+import strelton
+
+strelton.init()
+
+
+@strelton.azure_function_handler
+def main(req):
+    return "ok"
+```
+
+### Database and HTTP clients
+
+```python
+import strelton
+from strelton.integrations.db import instrument_sqlite3
+
+strelton.init(tracing=True, traces_sample_rate=0.1)
+instrument_sqlite3()
+patched = strelton.instrument_http()
+print("patched", patched)
+```
+
+`instrument_sqlite3()` patches the stdlib SQLite driver. The database module
+also provides adapters for psycopg, PyMySQL, asyncpg, SQLAlchemy, Django,
+pymongo, and Redis. `instrument_http()` patches `http.client` and any installed
+`requests`, `urllib3`, `httpx`, or `aiohttp` clients.
+
+## Error handling
+
+Strelton is designed not to raise into application code. Transport failures,
+handler failures, and optional integration failures are contained and recorded
+in SDK telemetry. Initialisation returns `False` when the SDK is disabled or no
+usable DSN is configured.
+
+Use `before_send` to drop or rewrite events, `event_scrubber` to remove fields,
+and `STRELTON_IGNORE_ERRORS` to ignore exception types:
+
+```python
+import strelton
+
+
+def before_send(event, hint):
+    if event.get("event_type") == "log" and event.get("level") == "debug":
+        return None
+    event.setdefault("tags", {})["team"] = "checkout"
+    return event
+
+
+strelton.init(
+    dsn="https://bra_pub_example@localhost/1",
+    dry_run=True,
+    before_send=before_send,
+)
+
+print(strelton.get_telemetry())
+strelton.flush(2.0)
+```
+
+`capture_exception()` raises `TypeError` only when it is called with something
+that is not an exception or exception tuple. Use `flush()` before a short-lived
+process exits, or `close()` to flush and release resources.
+
+## AI/ML observability use cases
+
+### LLM and model calls
+
+`instrument_ai_client()` wraps supported provider client paths in place and
+returns the list of wrapped paths. It records model, provider, operation, token
+usage, finish reason, latency, and estimated cost when a price table is given.
+Prompt and completion content is disabled by default.
+
+```python
+import strelton
+from strelton.ai import Price, PriceTable, instrument_ai_client
+
+
+class Completions:
+    def create(self, **kwargs):
+        return {
+            "model": kwargs["model"],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+            "choices": [
+                {"message": {"content": "ok"}, "finish_reason": "stop"}
+            ],
+        }
+
+
+class Chat:
+    completions = Completions()
+
+
+class Client:
+    chat = Chat()
+
+
+prices = PriceTable()
+prices.set("openai", "demo", Price(input_per_million=1.0, output_per_million=2.0))
+
+strelton.init(
+    dsn="https://bra_pub_example@localhost/1",
+    dry_run=True,
+    tracing=True,
+    traces_sample_rate=1.0,
+)
+
+client = Client()
+print(instrument_ai_client(client, provider="openai", price_table=prices))
+client.chat.completions.create(model="demo", messages=[{"role": "user", "content": "hi"}])
+strelton.flush(2.0)
+```
+
+### Training runs and budgets
+
+```python
+from strelton.ai.ai_budgets import AIBudgetManager
+from strelton.ai.training_runs import training_run
+
+with training_run("run-1", "pytorch", handler=print) as run:
+    run.step(12.5, samples=32)
+    run.checkpoint(200.0)
+
+budget = AIBudgetManager(token_limit=1000, cost_limit=1.0, handler=print)
+status = budget.record(tokens=100, cost=0.01, user_hash="user-1")
+print(status.exceeded, status.snapshot())
+```
+
+### GPU, serving, and vector stores
+
+```python
+from strelton.ai import (
+    collect_gpu_health,
+    collect_model_serving_health,
+    vector_store_span,
+)
+
+print(collect_gpu_health())
+print(collect_model_serving_health({"queue_depth": 3, "tokens_per_second": 1200}))
+
+with vector_store_span("chroma", "query") as state:
+    state.result_count = 5
+```
+
+Training, serving, GPU, vector, evaluation, prompt-signal, and cloud ML job
+events are count- and metadata-oriented by default. Data, weights, prompts, and
+file contents are not collected unless an explicit allowlist enables a field.
+
+## Background job monitoring
+
+Use `strelton.monitor` as a context manager or a sync/async decorator:
+
+```python
+import strelton
+
+
+def run_etl():
+    return 42
+
 
 with strelton.monitor("nightly-etl", schedule="0 2 * * *"):
     run_etl()
 ```
 
-`strelton.monitor` supports sync and async functions. A non-zero `SystemExit`
-or an exception records an error check-in.
-
-The Reference SDK-compatible cron helpers are also available:
+A non-zero `SystemExit` or an exception records an error check-in. The
+Reference SDK-compatible cron helpers are also available:
 
 ```python
 from strelton.crons import MonitorStatus, capture_checkin
+
+
+def run_etl():
+    return 42
+
 
 check_in_id = capture_checkin(
     monitor_slug="nightly-etl",
@@ -232,22 +649,6 @@ else:
     capture_checkin(check_in_id, MonitorStatus.OK, monitor_slug="nightly-etl")
 ```
 
-For APScheduler, install the extra and register the integration:
-
-```python
-import strelton
-from strelton.integrations.apscheduler import APSchedulerIntegration
-
-strelton.init(
-    dsn="https://bra_pub_example@localhost/1",
-    integrations=[APSchedulerIntegration()],
-)
-```
-
-Jobs with cron or whole-minute interval triggers get automatic in-progress,
-ok and error check-ins. Triggers that Reference SDK Cron monitors cannot express are
-skipped instead of guessed.
-
 Run an existing script or module without editing it:
 
 ```bash
@@ -256,57 +657,19 @@ STRELTON_DSN="https://bra_pub_example@localhost/1" \
 ```
 
 The launcher initialises Strelton, wraps the target in a check-in, captures an
-unhandled crash, flushes on exit and returns the target exit code. It does not
+unhandled crash, flushes on exit, and returns the target exit code. It does not
 use a `.pth` file or `sitecustomize`.
 
-## Web frameworks
+## Documentation
 
-FastAPI and Starlette use ASGI middleware; Flask and Django use WSGI
-middleware. Initialise Strelton before creating or serving the app.
+- [API reference](https://github.com/strelton/py/blob/HEAD/docs/reference/API.md)
+- [Compatibility matrix](https://github.com/strelton/py/blob/HEAD/docs/workbook/COMPAT.md)
+- [Architecture decisions](https://github.com/strelton/py/tree/HEAD/docs/adr)
+- [Changelog](https://github.com/strelton/py/blob/HEAD/CHANGELOG.md)
+- [Roadmap and progress](https://github.com/strelton/py/blob/HEAD/docs/workbook/PROGRESS.md)
+- [Issue tracker](https://github.com/strelton/py/issues)
 
-```python
-import strelton
-from strelton.integrations.frameworks import fastapi_instrument
-
-strelton.init(dsn="https://bra_pub_example@localhost/1")
-app = fastapi_instrument(app, tracing=True)
-```
-
-```python
-from strelton.integrations.frameworks import flask_instrument
-
-app = flask_instrument(app, tracing=True)
-```
-
-```python
-from strelton.integrations.frameworks import django_instrument
-
-application = django_instrument(application, tracing=True)
-```
-
-The middleware captures request context, status and timing without recording
-headers, query strings or bodies by default.
-
-## Metrics and profiles
-
-```python
-import strelton
-
-strelton.metrics.count("requests", 1, attributes={"route": "/users"})
-strelton.metrics.distribution("latency", 12.5, unit="ms")
-
-strelton.profiler.start_profiler()
-try:
-    do_work()
-finally:
-    strelton.profiler.stop_profiler()
-```
-
-Sessions use `start_session("application")` and `end_session()`. Trace helpers
-include `new_trace()`, `get_traceparent()`, `get_baggage()` and
-`set_transaction_name()`.
-
-## CLI
+The `strelton` CLI exposes operational checks:
 
 ```bash
 strelton doctor
@@ -321,100 +684,34 @@ strelton coldstart --importtime build/importtime.txt
 
 Every command supports `--json`. Run `strelton --help` for the full list.
 
-## Privacy and safety
+## Scope and planned work
 
-- Payloads, headers, query strings and bodies are not captured by default.
-- Redaction covers secrets, tokens, credentials, regional identifiers and
-  high-entropy values.
-- Consent categories gate collection; `set_consent` and `withdraw_consent`
-  control the active set.
-- AI, data and ML events are count-only by default.
-- Attachments and stdout/stderr capture are opt-in and bounded.
-- No install-time code runs. The package has no runtime dependencies.
+This README documents capabilities present in the published wheel. Optional
+integrations require their third-party packages; they are not bundled. The SDK
+does not ship a hosted dashboard, alerting service, or a general-purpose
+auto-instrumentation agent. Planned work is tracked in
+[`docs/workbook/PROGRESS.md`](https://github.com/strelton/py/blob/HEAD/docs/workbook/PROGRESS.md)
+and is not presented here as available until its drill passes.
 
-## Troubleshooting
+## Contributing
 
-**No events arrive**
-
-Check that `STRELTON_DSN` is set and has a valid key prefix, that
-`STRELTON_ENABLED` is not `0`, and that `dry_run` is not enabled. Call
-`strelton.flush(2.0)` before the process exits.
-
-**Importing an optional integration fails**
-
-Install the matching extra, for example `pip install "strelton[fastapi]"` or
-`pip install "strelton[apscheduler]"`. Integrations raise a clear error when
-their optional package is missing.
-
-**Wrong version is installed**
-
-```bash
-python -m pip install --upgrade --force-reinstall strelton
-python -c "import strelton; print(strelton.__version__)"
-```
-
-**Check the local configuration**
-
-```bash
-strelton doctor --json
-```
-
-## Compatibility
-
-`docs/workbook/COMPAT.md` records the interpreters that imported every runtime
-module:
-
-| Interpreter | Status |
-|---|---|
-| CPython 3.9 | proven |
-| CPython 3.10 | proven |
-| CPython 3.11 | proven |
-| CPython 3.12 | proven |
-| CPython 3.13 | proven |
-| CPython 3.13 free-threaded | proven |
-
-The probe imports every runtime module. It does not claim every optional
-third-party integration was exercised on every interpreter.
-
-## Development
+1. Open an issue before a large change so the wire contract and scope can be
+   reviewed.
+2. Create a branch from the current default branch and keep commits focused.
+3. Keep the core package dependency-free and lazy-load optional integrations.
+4. Run the gate and the relevant drills before opening a pull request:
 
 ```bash
 bash tools/verify.sh
-PYTHONPATH=packages:tools python3 -m drillkit all
-python3 tools/scorecard.py
-python3 tools/compat_matrix.py --write
-PYTHONPATH=packages:tools python3 tools/final_report.py --write
-uv build packages/strelton
+PYTHONPATH=packages:tools python3 -m drillkit
 python3 tools/release_gate.py --version 1.3.2 --artifacts-dir dist
 ```
 
-`tools/verify.sh` runs conformance, Ruff and mypy. The drill suite runs each
-capability against real code paths and writes evidence under
-`docs/workbook/EVIDENCE/drills/`.
+5. Add a changelog entry for user-visible changes and include evidence links in
+   the pull request.
 
-## Repository layout
-
-```text
-packages/strelton/        runtime package and domain packages
-packages/strelton/core/   config, redaction, stack, manifest, safe values
-packages/strelton/observability/  logs, metrics, sessions, tracing, profiling
-packages/strelton/runtime/        jobs, queues, deployment, notebooks, ML jobs
-packages/strelton/integrations/   frameworks, databases, HTTP, serverless, GUI
-packages/strelton/ai/             model serving, GPU, vectors, training, budgets
-packages/strelton/ops/            doctor, explain, playbooks, supply chain
-tools/                    conformance, drill-kit, release gate, scorecard
-docs/adr/                 architecture decisions
-docs/workbook/            ledgers, evidence, scorecard, compatibility, final report
-vectors/                  shared conformance vectors
-```
-
-## Release
-
-The release gate checks version alignment across the package, `uv.lock`,
-drill-kit, changelog and tag, audits wheel and sdist contents, and writes
-`docs/release/SIZE.md`, `PROVENANCE.md`, `SBOM.json` and `provenance.json`.
-See `docs/adr/0082-release-gate.md` and `docs/adr/0084-v1-release.md`.
+Repository rules live in [`agent.md`](https://github.com/strelton/py/blob/HEAD/agent.md).
 
 ## License
 
-Proprietary. See `LICENSE`.
+Proprietary. See [LICENSE](https://github.com/strelton/py/blob/HEAD/LICENSE).

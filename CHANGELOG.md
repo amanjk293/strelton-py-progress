@@ -10,13 +10,29 @@ Entries are newest first and describe work landed in this repository.
 
 ### Changed
 
-- Package summary and README now lead with error tracking and application
-  monitoring, replacing stale placeholder metadata still cached by search
-  engines.
+- Repositioned the package summary and README around the current product
+  statement: "Pure-Python observability SDK for applications, jobs and AI/ML
+  workloads."
+- Added PyPI classifiers, keywords, project URLs, issue tracker and changelog
+  links that match the implemented SDK.
+- Rewrote the README with installation, quick start, API, configuration,
+  framework, error handling, AI/ML, background job, documentation,
+  contribution and license sections. Examples use implemented APIs and a
+  dry-run event handler.
+- Added a `test` extra and a public API suite that covers initialisation,
+  messages, exceptions, custom events, logs, traces, metrics, jobs, redaction,
+  AI instrumentation, training runs, CLI entry points and the README quick
+  start.
+- Added `pytest` to the verification gate.
+
+### Fixed
+
+- Replaced stale package text that still surfaced the old placeholder wording
+  in PyPI and search results.
 
 ### Verification
 
-- Conformance, Ruff, mypy, release gate and the full drill suite pass.
+- Conformance, Ruff, mypy, pytest, release gate and the full drill suite pass.
 - PyPI wheel install verified on Python 3.9 and 3.13.
 
 ## [1.3.1] - 2026-12-14
