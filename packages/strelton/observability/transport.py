@@ -272,11 +272,13 @@ class Transport:
             result = self._flush_result(flushed, remaining, queued, timed_out)
             result["spool_events"] = spool_events
             result["active"] = active
+        with self._lock:
+            drop_reasons = dict(self._drop_reasons)
         if self._config.client_reports:
             self._send_client_report()
         stats = self.stats()
         result["dropped"] = stats["dropped"]
-        result["drop_reasons"] = dict(stats["drop_reasons"])
+        result["drop_reasons"] = drop_reasons
         result["elapsed"] = round(time.monotonic() - started, 4)
         with self._lock:
             self._last_flush = dict(result)

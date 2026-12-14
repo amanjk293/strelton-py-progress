@@ -766,6 +766,7 @@ def test_client_report_carries_drop_reasons() -> None:
         finally:
             transport.close()
         assert report["flushed"] is True
+        assert report["drop_reasons"]["queue_overflow"] > 0
         assert stats["client_reports_sent"] >= 1
         reports = [
             item
