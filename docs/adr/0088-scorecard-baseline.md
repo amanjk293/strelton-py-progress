@@ -13,7 +13,7 @@ evidence was not visible in the scorecard.
 ## Decision
 
 `tools/scorecard.py` parses the recorded JSON blocks in
-`docs/workbook/EVIDENCE/comparison/baseline/REFERENCE.md` and writes:
+`docs/workbook/REFERENCE-BASELINE.md` and writes:
 
 - the Reference SDK and Strelton metric blocks;
 - the wheel name, size and SHA-256;

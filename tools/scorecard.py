@@ -83,15 +83,9 @@ def count_done_plan_items() -> int:
 
 
 def reference_baseline() -> dict[str, Any]:
-    path = (
-        ROOT
-        / "docs"
-        / "workbook"
-        / "EVIDENCE"
-        / "comparison"
-        / "baseline"
-        / "REFERENCE.md"
-    )
+    path = ROOT / "docs" / "workbook" / "REFERENCE-BASELINE.md"
+    if not path.exists():
+        return {"source": str(path.relative_to(ROOT)), "available": False}
     text = path.read_text(encoding="utf-8")
     blocks = [
         json.loads(match.group(0))
@@ -190,7 +184,7 @@ def build() -> dict[str, Any]:
         "reference_baseline": reference_baseline(),
         "notes": [
             "Reference SDK baseline recorded in "
-            "EVIDENCE/comparison/baseline/REFERENCE.md (P-008 complete).",
+            "docs/workbook/REFERENCE-BASELINE.md (P-008 complete).",
             "Implemented public symbols is a lower-bound proxy, not a capability count.",
             "The Reference comparison is a single-run harness, not a statistical benchmark.",
             "Init and capture configurations differ; read those rows as directional only.",

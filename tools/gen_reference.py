@@ -152,11 +152,61 @@ def _exports(path: Path) -> list[str]:
     return []
 
 
+PROVIDER_MODULES = {
+    "Agno": "`strelton.ai.agent_frameworks`",
+    "Airflow": "`strelton.integrations.orchestration_auto`",
+    "Anthropic": "`strelton.ai.ai`",
+    "AutoGen": "`strelton.ai.agent_frameworks`",
+    "AWS SQS": "`strelton.integrations.messaging_auto`",
+    "Azure Service Bus": "`strelton.integrations.messaging_auto`",
+    "Chroma": "`strelton.ai.vector_stores`",
+    "Cohere": "`strelton.ai.ai`",
+    "CrewAI": "`strelton.ai.agent_frameworks`",
+    "Dagster": "`strelton.integrations.orchestration_auto`",
+    "Discord": "`strelton.ops.notifications`",
+    "GitHub": "`strelton.ops.notifications`",
+    "GitLab": "`strelton.ops.notifications`",
+    "Google Pub/Sub": "`strelton.integrations.messaging_auto`",
+    "Jira": "`strelton.ops.notifications`",
+    "Kubernetes": "`strelton.ops.kube_health`",
+    "LangChain": "`strelton.ai.langchain`",
+    "LangGraph": "`strelton.ai.langchain`",
+    "Linear": "`strelton.ops.notifications`",
+    "LlamaIndex": "`strelton.ai.llamaindex`",
+    "Milvus": "`strelton.ai.vector_stores`",
+    "NATS": "`strelton.integrations.messaging_auto`",
+    "OpenAI": "`strelton.ai.ai`",
+    "OpenAI Agents": "`strelton.ai.agent_frameworks`",
+    "PagerDuty": "`strelton.ops.notifications`",
+    "Pinecone": "`strelton.ai.vector_stores`",
+    "Prefect": "`strelton.integrations.orchestration_auto`",
+    "PydanticAI": "`strelton.ai.agent_frameworks`",
+    "Qdrant": "`strelton.ai.vector_stores`",
+    "Semantic Kernel": "`strelton.ai.agent_frameworks`",
+    "Slack": "`strelton.ops.notifications`",
+    "Teams": "`strelton.ops.notifications`",
+    "Temporal": "`strelton.integrations.orchestration_auto`",
+    "Weaviate": "`strelton.ai.vector_stores`",
+}
+
+
 def _integrations_document() -> str:
     lines = [
         "# Integration index",
         "",
-        "Generated from `strelton/integrations` by `tools/gen_reference.py`.",
+        "Generated from the package integration modules and the provider map in "
+        "`tools/gen_reference.py`.",
+        "",
+        "## Provider coverage",
+        "",
+        "| Provider | Implementation |",
+        "|---|---|",
+    ]
+    for provider, module in sorted(PROVIDER_MODULES.items()):
+        lines.append(f"| {provider} | {module} |")
+    lines += [
+        "",
+        "## Modules",
         "",
         "| Module | Exported names |",
         "|---|---|",

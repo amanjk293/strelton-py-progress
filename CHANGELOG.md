@@ -8,6 +8,10 @@ Entries are newest first and describe work landed in this repository.
 
 ## [Unreleased]
 
+No unreleased changes.
+
+## [1.4.0] - 2026-12-14
+
 ### Added
 
 - AI provider instrumentation now installs a guarded post-import hook, so
@@ -59,30 +63,6 @@ Entries are newest first and describe work landed in this repository.
   CrewAI, Pydantic AI, AutoGen, Semantic Kernel, Agno and OpenAI Agents. Tests
   skip when a client is absent; an adapter is not treated as supported until
   its real-package test passes with the client installed.
-
-### Changed
-
-- Airflow instrumentation patches both the legacy
-  `airflow.models.baseoperator.BaseOperator` path and the Airflow 3
-  `airflow.sdk.bases.operator.BaseOperator` path. The `airflow` extra now
-  installs on Python 3.13.
-- Adapter wrappers upgrade cleanly when an explicit handler is installed after
-  a late-import hook has already patched a framework, instead of leaving the
-  first handler in place.
-- HTTP and AI late-import instrumentation share one guarded
-  `builtins.__import__` dispatcher instead of installing separate wrappers.
-
-### Fixed
-
-- Background transport mode now flushes queued events during interpreter
-  shutdown instead of losing them when the process exits.
-- `capture_exception` accepts `sys.exc_info()`-style tuples and other tuples
-  containing an exception instance or exception class.
-
-## [1.4.0] - 2026-12-14
-
-### Added
-
 - Generic WSGI and ASGI middleware now propagates correlation identifiers,
   reports route patterns, flags slow requests, monitors WebSocket close codes
   and ASGI lifespan startup/shutdown, and prevents duplicate exception reports
@@ -114,8 +94,24 @@ Entries are newest first and describe work landed in this repository.
 
 ### Changed
 
+- Airflow instrumentation patches both the legacy
+  `airflow.models.baseoperator.BaseOperator` path and the Airflow 3
+  `airflow.sdk.bases.operator.BaseOperator` path. The `airflow` extra now
+  installs on Python 3.13.
+- Adapter wrappers upgrade cleanly when an explicit handler is installed after
+  a late-import hook has already patched a framework, instead of leaving the
+  first handler in place.
+- HTTP and AI late-import instrumentation share one guarded
+  `builtins.__import__` dispatcher instead of installing separate wrappers.
 - `strelton.init` installs HTTP client instrumentation and SQLite instrumentation
   by default, not only when tracing is enabled.
+
+### Fixed
+
+- Background transport mode now flushes queued events during interpreter
+  shutdown instead of losing them when the process exits.
+- `capture_exception` accepts `sys.exc_info()`-style tuples and other tuples
+  containing an exception instance or exception class.
 
 ## [1.3.7] - 2026-12-14
 

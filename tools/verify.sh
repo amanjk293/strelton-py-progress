@@ -4,4 +4,4 @@ cd "$(dirname "$0")/.."
 python3 tools/conformance.py
 uv run --with ruff ruff check .
 uv run --with mypy mypy packages/strelton
-uv run --with pytest pytest -q
+PYTHONPATH=packages uv run --with pytest --with requests --with httpx pytest -q
