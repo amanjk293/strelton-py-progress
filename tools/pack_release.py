@@ -40,7 +40,6 @@ def curated_files() -> list[Path]:
         ROOT / "README.md",
         ROOT / "CHANGELOG.md",
         ROOT / "LICENSE",
-        ROOT / "STRELTON_PY_ULTIMATE_SDK_WORKBOOK.txt",
         WORKBOOK / "COMPAT.md",
         WORKBOOK / "DECISIONS.md",
         WORKBOOK / "EDGE-CASES.md",

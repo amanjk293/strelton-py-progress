@@ -11,6 +11,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKBOOK = ROOT / "STRELTON_PY_ULTIMATE_SDK_WORKBOOK.txt"
+CATALOG = ROOT / "docs" / "workbook" / "CATALOG.json"
 RUNTIME = ROOT / "packages" / "strelton"
 OUT_JSON = ROOT / "docs" / "workbook" / "EVIDENCE" / "scorecard" / "scorecard.json"
 OUT_MD = ROOT / "docs" / "workbook" / "SCORECARD.md"
@@ -146,29 +147,39 @@ def reference_baseline() -> dict[str, Any]:
     }
 
 
-def build() -> dict[str, Any]:
+def catalog() -> dict[str, Any]:
+    if not WORKBOOK.exists():
+        return json.loads(CATALOG.read_text(encoding="utf-8"))
     text = WORKBOOK.read_text(encoding="utf-8")
-    capability_pattern = r"\bPCAP-([A-Z])(\d{2})\b"
     capability_ids = sorted(
-        {f"{letter}{number}" for letter, number in re.findall(capability_pattern, text)}
+        {
+            f"{letter}{number}"
+            for letter, number in re.findall(r"\bPCAP-([A-Z])(\d{2})\b", text)
+        }
     )
-    drill_pattern = r"\bD-([A-Z]+)-(\d{3})\b"
     drill_ids = sorted(
-        {f"{family}-{number}" for family, number in re.findall(drill_pattern, text)}
+        {
+            f"{family}-{number}"
+            for family, number in re.findall(r"\bD-([A-Z]+)-(\d{3})\b", text)
+        }
     )
     plan_ids = sorted({f"P-{number}" for number in re.findall(r"\bP-(\d{3})\b", text)})
     by_category = Counter(capability_id[0] for capability_id in capability_ids)
     return {
-        "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "catalog": {
-            "capabilities_total": len(capability_ids),
-            "capabilities_by_category": {
-                CATEGORY_NAMES.get(letter, letter): count
-                for letter, count in sorted(by_category.items())
-            },
-            "drills_total": len(drill_ids),
-            "plan_items_total": len(plan_ids),
+        "capabilities_total": len(capability_ids),
+        "capabilities_by_category": {
+            CATEGORY_NAMES.get(letter, letter): count
+            for letter, count in sorted(by_category.items())
         },
+        "drills_total": len(drill_ids),
+        "plan_items_total": len(plan_ids),
+    }
+
+
+def build() -> dict[str, Any]:
+    return {
+        "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "catalog": catalog(),
         "implemented": {
             "public_symbols": count_public_symbols(RUNTIME),
         },

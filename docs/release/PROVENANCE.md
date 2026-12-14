@@ -1,6 +1,6 @@
 # Provenance — 1.3.6
 
-- Commit: `a69c8bc788289487a9d312ff8689188375679508`
+- Commit: `26355cce4ba4dcc41aeed9ad33696faa5c09871b`
 - Tag: `v1.3.6`
 - Builder: OpenHands
 - Built at: 2026-12-14T07:58:52+00:00

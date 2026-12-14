@@ -24,3 +24,6 @@ htmlcov/
 
 # Generated ingest events
 docs/workbook/EVIDENCE/ingest/
+
+# local work order; never commit
+/STRELTON_PY_ULTIMATE_SDK_WORKBOOK.txt

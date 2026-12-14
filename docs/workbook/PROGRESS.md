@@ -1,6 +1,5 @@
 # PROGRESS — STRELTON-PY
 
-Workbook: `STRELTON_PY_ULTIMATE_SDK_WORKBOOK.txt`
 Permanent rules: `agent.md` (overrides `AGENTS.md` where they conflict).
 
 Status values: `done`, `in_progress`, `todo`, `partial`, `blocked`.

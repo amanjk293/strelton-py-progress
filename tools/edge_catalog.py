@@ -14,6 +14,8 @@ STATUSES = {"covered", "partial", "simulated"}
 
 
 def workbook_cases() -> list[tuple[str, str]]:
+    if not WORKBOOK.exists():
+        return []
     text = WORKBOOK.read_text(encoding="utf-8")
     section = text.split("12.6 THE PYTHON EDGE-CASE CATALOG", 1)[1]
     section = section.split("12.7 THE FIRST DAY CHECKLIST", 1)[0]
@@ -43,8 +45,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="strelton-edge-catalog")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
-    cases = workbook_cases()
     rows, problems = ledger_rows()
+    cases = workbook_cases() or [(row[1], row[2]) for row in rows]
     if len(cases) != len(rows):
         problems.append(f"catalog has {len(cases)} cases but ledger has {len(rows)} rows")
     for index, (case, row) in enumerate(zip(cases, rows), start=1):

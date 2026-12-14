@@ -19,7 +19,7 @@ Applied to all tracked text files and the workbook filename.
 
 ## Consequences
 
-- Workbook renamed to `STRELTON_PY_ULTIMATE_SDK_WORKBOOK.txt`.
+- The internal work order is not distributed with the repository.
 - PyPI distribution/import name becomes `strelton`; environment prefix becomes `STRELTON_*` (workbook sections 3.3 and 4.2 now read this way).
 - Key kinds (`bra_pub_`, `bra_live_`, `bra_test_`, `bra_pat_`, `bra_sa_`), wire fields and cloud item ids are unchanged: they are cloud-owned (R-6).
 - Cross-SDK conformance now requires the JavaScript SDK and cloud to adopt `STRELTON_*` names or publish a mapping. Tracked as discrepancy D-001 and risk R13.
