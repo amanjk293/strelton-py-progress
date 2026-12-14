@@ -36,6 +36,9 @@ Entries are newest first and describe work landed in this repository.
   so AI calls emit cost and token events automatically.
 - Weaviate query, data and aggregate managers are auto-instrumented alongside
   Qdrant, Chroma, Pinecone and Milvus, with result counts from `.objects`.
+- NATS publish/request, Google Pub/Sub publish, Azure Service Bus send and
+  AWS SQS send/receive calls are auto-instrumented with messaging spans,
+  trace-header propagation where the protocol supports it, and error events.
 
 ### Changed
 
