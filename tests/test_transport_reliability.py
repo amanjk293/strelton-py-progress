@@ -237,6 +237,25 @@ def test_envelope_fallback_sends_raw_batch() -> None:
 
 
 
+def test_at_exit_flushes_spool(tmp_path: Path) -> None:
+    with _EnvelopeServer() as server:
+        transport = Transport(
+            TransportConfig(
+                endpoint=server.endpoint,
+                mode="at_exit",
+                spool_dir=str(tmp_path),
+            )
+        )
+        try:
+            assert transport._spool_event({"event_id": "spooled"})
+            assert transport.flush(5.0) is True
+            stats = transport.stats()
+        finally:
+            transport.close()
+        assert stats["spool_events"] == 0
+        assert [request["items"] for request in server.requests] == [[]]
+
+
 def test_server_errors_are_retried() -> None:
     for status in (500, 502, 503, 504):
         sent, stats, requests = _send(status)
