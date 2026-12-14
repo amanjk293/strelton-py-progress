@@ -1,7 +1,7 @@
 # Phase 5 backlog
 
 Status: proposed. No Phase 5 implementation has started. The release gate for
-1.4.0 remains the current baseline.
+1.4.1 remains the current baseline.
 
 ## Themes
 

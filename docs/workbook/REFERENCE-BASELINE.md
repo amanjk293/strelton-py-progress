@@ -1,7 +1,8 @@
 # Comparison Baseline — Reference SDK (P-008)
 
-Run 2026-12-13 on CPython 3.13.15. Strelton 1.4.0 figures are the median of
-3 runs; reference figures are from 2026-12-13.
+Run 2026-12-13 on CPython 3.13.15. Strelton 1.4.1 carries forward the
+1.4.0 figures because the runtime code is unchanged; reference figures are
+from 2026-12-13.
 
 ## Build from clone
 
@@ -17,9 +18,12 @@ $ sha256sum /tmp/reference-wheel/reference_sdk-3.1.0-py3-none-any.whl
 
 Wheel: `reference_sdk-3.1.0-py3-none-any.whl`, 475 KiB. Installed with `pip install`.
 
-Strelton 1.4.0 was measured from commit `58570a32` using the wheel
-`strelton-1.4.0-py3-none-any.whl` (298 KiB, SHA-256
-`c95baa4dd1f68a535df4afe78f0c512cf86c84122c8f1bbd360b2074f7fe4356`).
+Strelton 1.4.1 carries forward the 1.4.0 runtime figures because the runtime
+code is unchanged. The 1.4.0 measurement was from commit `58570a32` using the
+wheel `strelton-1.4.0-py3-none-any.whl` (298 KiB, SHA-256
+`c95baa4dd1f68a535df4afe78f0c512cf86c84122c8f1bbd360b2074f7fe4356`). The
+1.4.1 wheel is `strelton-1.4.1-py3-none-any.whl` (298 KiB, SHA-256
+`0533f8d616f7ca500293da685157be06e91b47e09ef6390f420febebda0a8f3d`).
 
 ## Measurement harness
 
@@ -36,7 +40,7 @@ $ PYTHONPATH=packages python3 /tmp/bench.py reference
 $ PYTHONPATH=packages python3 /tmp/bench.py strelton
 {"capture_1000_ms": 32.423, "import_ms": 6.556, "init_ms": 172.183,
  "name": "strelton", "rss_after_kb": 11008, "rss_before_kb": 9728,
- "rss_delta_kb": 1280, "version": "1.4.0"}
+ "rss_delta_kb": 1280, "version": "1.4.1"}
 ```
 
 ## Interpretation

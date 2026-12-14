@@ -8,11 +8,26 @@ Entries are newest first and describe work landed in this repository.
 
 ## [Unreleased]
 
+No unreleased changes.
+
+## [1.4.1] - 2026-12-14
+
 ### Changed
 
-- The publish workflow now runs on version tags, verifies the tree, checks
-  distributions with Twine, publishes through OIDC trusted publishing, and
-  attaches the wheel, sdist and checksums to the GitHub release.
+- Publishing is now tag-driven. The workflow checks the tag against the package
+  version, runs the verification gate, checks distributions with Twine,
+  publishes through OIDC trusted publishing, and attaches the wheel, sdist and
+  checksums to the GitHub release.
+- Real-package CI now covers HTTP clients, messaging, orchestration, vector
+  stores, plotting, agent frameworks and LangChain/LlamaIndex in separate jobs.
+  The base verification suite installs `requests` and `httpx`, so the HTTP
+  client tests run instead of skipping.
+
+### Security
+
+- Removed the exposed local token file, restored the ignored local secret
+  manager, and documented the unexplained tracked-file changes that removed
+  secret-handling references.
 
 ## [1.4.0] - 2026-12-14
 

@@ -50,6 +50,9 @@ jobs:
           - group: vector
             packages: "'weaviate-client>=4.6,<5'"
             tests: tests/test_weaviate_integration.py
+          - group: plotting
+            packages: matplotlib
+            tests: tests/test_matplotlib_integration.py
           - group: agents
             packages: >-
               pydantic-ai semantic-kernel autogen-agentchat agno openai-agents crewai

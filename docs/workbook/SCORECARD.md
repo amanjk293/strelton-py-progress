@@ -1,6 +1,6 @@
 # SCORECARD
 
-Generated: 2026-12-14T14:25:34Z
+Generated: 2026-12-14T14:30:25Z
 
 ## Catalog (from the workbook)
 
@@ -42,7 +42,7 @@ Generated: 2026-12-14T14:25:34Z
 
 Source: `docs/workbook/REFERENCE-BASELINE.md`. Run 2026-12-13 on CPython 3.13.15. Commit `5f9ef55`. Wheel `reference_sdk-3.1.0-py3-none-any.whl` (475 KiB).
 
-| Metric | Reference SDK 3.1.0 | Strelton 1.4.0 | Strelton / Reference SDK | Better |
+| Metric | Reference SDK 3.1.0 | Strelton 1.4.1 | Strelton / Reference SDK | Better |
 |---|---|---|---|---|
 | Import | 177.9 ms | 6.6 ms | 0.037x | Strelton |
 | RSS delta | 42,616.0 KiB | 1,280.0 KiB | 0.030x | Strelton |

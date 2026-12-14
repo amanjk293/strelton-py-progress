@@ -815,7 +815,7 @@ and is not presented here as available until its drill passes.
 ```bash
 bash tools/verify.sh
 PYTHONPATH=packages:tools python3 -m drillkit
-python3 tools/release_gate.py --version 1.4.0 --artifacts-dir dist
+python3 tools/release_gate.py --version 1.4.1 --artifacts-dir dist
 ```
 
 5. Add a changelog entry for user-visible changes and include evidence links in
