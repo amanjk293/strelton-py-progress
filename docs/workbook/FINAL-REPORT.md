@@ -11,8 +11,8 @@ compatibility matrix.
 
 | Metric | Value |
 |---|---|
-| Tracked plan items | 157 |
-| Done plan items | 157 |
+| Tracked plan items | 158 |
+| Done plan items | 158 |
 | Capabilities in workbook | 204 |
 | Workbook drills | 108 |
 | Executed drills | 121 |

@@ -1,6 +1,9 @@
 import asyncio
 import json
 import sqlite3
+import subprocess
+import sys
+import textwrap
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -301,6 +304,59 @@ def test_ai_module_auto_instrumentation():
     assert "chat.completions.create" in wrapped
     result = module.chat.completions.create(model="gpt-test", messages=[])
     assert result.model == "gpt-test"
+
+
+def test_http_instrumentation_handles_late_import():
+    pytest.importorskip("requests")
+    script = textwrap.dedent(
+        """
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        import strelton
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(204)
+                self.end_headers()
+
+            def log_message(self, *args):
+                return None
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        events = []
+        key = "bra_test_" + "a" * 32
+        strelton.init(
+            dsn=f"https://{key}@strelton.io/1",
+            handler=events.append,
+            dry_run=True,
+            tracing=False,
+        )
+        import requests
+
+        response = requests.get(
+            f"http://127.0.0.1:{server.server_port}/late?token=secret",
+            timeout=2,
+        )
+        strelton.flush(timeout=2.0)
+        server.shutdown()
+        server.server_close()
+        assert response.status_code == 204
+        assert any(
+            event.get("type") == "http_client" and event.get("status") == 204
+            for event in events
+        )
+        """
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 def test_http_client_error_event():

@@ -22,6 +22,9 @@ Entries are newest first and describe work landed in this repository.
   for `requests`, `httpx`, `urllib3`, `aiohttp`, `httpcore`, `curl_cffi` and
   `niquests` even when tracing is disabled. Nested client layers are collapsed
   into one event and query strings are never captured.
+- HTTP client instrumentation installs a post-import hook, so clients
+  imported after `strelton.init()` are patched without requiring an import
+  before initialization.
 - Database instrumentation adds automatic SQLite patching, generic DB-API
   support, transaction commit/rollback spans, and adapters for DuckDB,
   ClickHouse, Snowflake, Oracle, MySQL, MariaDB, CockroachDB, TiDB,
