@@ -27,6 +27,9 @@ Entries are newest first and describe work landed in this repository.
 - LlamaIndex dispatcher events are captured by
   `StreltonLlamaIndexHandler`; `instrument_llamaindex` registers the handler
   automatically and emits completion spans with token usage and errors.
+- CrewAI, PydanticAI, AutoGen, Semantic Kernel, Agno and OpenAI Agents runner
+  methods are wrapped automatically with `ai.agent` spans and framework events,
+  including async methods and late-imported classes.
 
 ### Changed
 

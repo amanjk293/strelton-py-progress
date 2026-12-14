@@ -298,6 +298,10 @@ def init(
 
         instrument_langchain()
     with contextlib.suppress(Exception):
+        from .ai.agent_frameworks import instrument_agent_frameworks
+
+        instrument_agent_frameworks(handler=sink)
+    with contextlib.suppress(Exception):
         from .ai.llamaindex import instrument_llamaindex
 
         instrument_llamaindex()

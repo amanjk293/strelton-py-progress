@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from .agent_frameworks import instrument_agent_frameworks
 from .ai import (
     ContentPolicy,
     Price,
@@ -87,6 +88,7 @@ __all__ = [
     'detect_vector_store',
     'gpu_health_event',
     'install_vector_store_instrumentation',
+    'instrument_agent_frameworks',
     'instrument_ai_call',
     'instrument_ai_client',
     'instrument_ai_modules',

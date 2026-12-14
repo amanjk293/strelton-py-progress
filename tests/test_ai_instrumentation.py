@@ -1,3 +1,4 @@
+import asyncio
 import sys
 from types import SimpleNamespace
 
@@ -218,3 +219,47 @@ def test_llamaindex_dispatcher_instrumentation_and_idempotence():
     assert events[-1]["output_tokens"] == 2
     assert spans[-1]["op"] == "ai.llamaindex"
     assert instrument_llamaindex(handler, dispatcher=dispatcher) == []
+
+
+def test_agent_framework_auto_instrumentation_and_idempotence():
+    from strelton.ai.agent_frameworks import instrument_agent_frameworks
+    from strelton.observability.tracing import configure_tracing, set_span_sink
+
+    class Crew:
+        def kickoff(self, inputs):
+            return "crew-ok"
+
+    class Agent:
+        async def run(self, prompt):
+            return "agent-ok"
+
+    events = []
+    spans = []
+    configure_tracing(True, 1.0)
+    set_span_sink(spans.append)
+    try:
+        patched = instrument_agent_frameworks(
+            {
+                "crewai": SimpleNamespace(Crew=Crew),
+                "pydantic_ai": SimpleNamespace(Agent=Agent),
+            },
+            handler=events.append,
+        )
+        assert "crewai.Crew.kickoff" in patched
+        assert "pydantic_ai.Agent.run" in patched
+        assert Crew().kickoff({}) == "crew-ok"
+        assert asyncio.run(Agent().run("prompt")) == "agent-ok"
+    finally:
+        set_span_sink(None)
+    assert [event["framework"] for event in events] == ["crewai", "pydantic_ai"]
+    assert [span["op"] for span in spans] == ["ai.agent", "ai.agent"]
+    assert (
+        instrument_agent_frameworks(
+            {
+                "crewai": SimpleNamespace(Crew=Crew),
+                "pydantic_ai": SimpleNamespace(Agent=Agent),
+            },
+            handler=events.append,
+        )
+        == []
+    )
