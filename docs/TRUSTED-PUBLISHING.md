@@ -1,6 +1,13 @@
 # Trusted Publishing and PyPI Name Reservation
 
-Status: tag-driven OIDC publishing. No long-lived PyPI token is used.
+Status: tag-driven OIDC publishing. No long-lived PyPI token is stored in the
+repository. The 1.4.1 upload used a project token because the PyPI trusted
+publisher was not yet registered; the workflow then skipped the existing
+version and completed the GitHub release. Register the trusted publisher
+before the next version.
+
+The 1.4.1 project token and the earlier GitHub token were both exposed in the
+conversation history and must be revoked and replaced.
 
 ## PyPI names to reserve (Q-P1)
 

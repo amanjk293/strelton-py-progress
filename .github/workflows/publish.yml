@@ -126,7 +126,8 @@ jobs:
           name: dist
           path: dist
       - name: Create checksums
-        run: sha256sum dist/*.whl dist/*.tar.gz | tee dist/SHA256SUMS
+        run: |
+          (cd dist && sha256sum *.whl *.tar.gz) > dist/SHA256SUMS
       - name: Attach artifacts to the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}

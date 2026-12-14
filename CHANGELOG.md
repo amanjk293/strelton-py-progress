@@ -12,6 +12,7 @@ Entries are newest first and describe work landed in this repository.
 
 - The publish workflow now skips the PyPI upload when the version already
   exists, so a failed GitHub release step can be retried without republishing.
+- Release checksums use asset basenames instead of `dist/` paths.
 
 ## [1.4.1] - 2026-12-14
 

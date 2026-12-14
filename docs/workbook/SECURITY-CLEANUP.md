@@ -63,4 +63,12 @@ as removable.
 - `.secrets/` exists at mode `0700` and is empty.
 - `tools/secret_manager.py` exists locally at mode `0700` and is ignored.
 - `/workspace/.env` is gone.
-- The exposed token must be treated as valid until the owner revokes it.
+- The exposed GitHub token was used to push the 1.4.1 branch and tag because no
+replacement credential was available. It must be revoked now.
+
+## PyPI token
+
+The 1.4.1 upload used the project-scoped PyPI token supplied earlier in the
+conversation. That token is also exposed in the conversation history. Revoke it
+after the PyPI trusted publisher is registered, then use OIDC for later
+releases.
