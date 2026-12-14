@@ -17,6 +17,10 @@ Entries are newest first and describe work landed in this repository.
 - Provider response extraction now understands Anthropic content blocks and
   Gemini candidate parts, plus Cohere billed-unit token counts and Gemini
   candidate finish reasons. Together, Fireworks and vLLM path maps were added.
+- LangChain and LangGraph callbacks are captured by
+  `StreltonLangChainHandler` and `instrument_langchain`, which patch callback
+  managers so chains, chat models, tools and retrievers emit spans and events
+  with token usage and error status.
 
 ### Changed
 

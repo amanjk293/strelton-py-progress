@@ -293,6 +293,10 @@ def init(
         from .ai.ai import instrument_ai_modules
 
         instrument_ai_modules()
+    with contextlib.suppress(Exception):
+        from .ai.langchain import instrument_langchain
+
+        instrument_langchain()
     instrument_http()
     if config.profiling:
         from .profiler import start_profiler

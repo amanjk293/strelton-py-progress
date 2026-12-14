@@ -82,3 +82,63 @@ def test_gemini_content_usage_and_finish_reason_shapes():
     assert event["input_tokens"] == 11
     assert event["output_tokens"] == 5
     assert event["finish_reason"] == "STOP"
+
+
+def test_langchain_handler_records_chain_llm_tool_and_span():
+    from strelton.ai.langchain import StreltonLangChainHandler
+    from strelton.observability.tracing import configure_tracing, set_span_sink
+
+    events = []
+    spans = []
+    configure_tracing(True, 1.0)
+    set_span_sink(spans.append)
+    handler = StreltonLangChainHandler(events.append)
+    try:
+        handler.on_chain_start({"name": "agent_chain"}, {"q": "x"}, run_id="c1")
+        handler.on_chain_end({"answer": "y"}, run_id="c1")
+        handler.on_chat_model_start({"name": "ChatOpenAI"}, [], run_id="l1")
+        handler.on_llm_end(
+            SimpleNamespace(
+                llm_output={
+                    "token_usage": {"prompt_tokens": 4, "completion_tokens": 2}
+                }
+            ),
+            run_id="l1",
+        )
+        handler.on_tool_start({"name": "search"}, "query", run_id="t1")
+        handler.on_tool_error(RuntimeError("tool down"), run_id="t1")
+    finally:
+        set_span_sink(None)
+    assert [event["kind"] for event in events] == ["chain", "llm", "tool"]
+    assert events[1]["input_tokens"] == 4
+    assert events[1]["output_tokens"] == 2
+    assert events[2]["status"] == "error"
+    assert spans[0]["op"] == "ai.chain"
+    assert spans[1]["attributes"]["gen_ai.usage.input_tokens"] == 4
+    assert spans[2]["status"] == "error"
+
+
+def test_langchain_manager_patch_is_idempotent():
+    from strelton.ai.langchain import (
+        StreltonLangChainHandler,
+        instrument_langchain,
+    )
+
+    class Manager:
+        def __init__(self, handlers=None):
+            self.handlers = list(handlers or [])
+            self.inheritable_handlers = list(self.handlers)
+
+    manager_module = SimpleNamespace(
+        BaseCallbackManager=Manager,
+        CallbackManager=Manager,
+        AsyncCallbackManager=Manager,
+    )
+    handler = StreltonLangChainHandler()
+    assert instrument_langchain(handler, manager=manager_module) == [
+        "BaseCallbackManager"
+    ]
+    instance = Manager()
+    assert handler in instance.handlers
+    assert handler in instance.inheritable_handlers
+    assert instrument_langchain(handler, manager=manager_module) == []
