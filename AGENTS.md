@@ -157,3 +157,5 @@ Phase 3 orchestration instrumentation lives in `strelton.integrations.orchestrat
 Kubernetes health lives in `strelton.ops.kube_health`: `summarize_pods` and `collect_kube_health` report phases, restarts, CrashLoopBackOff, ImagePullBackOff and not-ready containers; `install_kubernetes_instrumentation` wraps `CoreV1Api` pod listings to emit `kube.health` spans and `kube_health` events. Verify with `tests/test_kube_health.py` and `drillkit kube-health`.
 
 Enterprise notifications live in `strelton.ops.notifications`: `AlertRouter` fans out to Slack, Teams, Discord and PagerDuty notifiers with severity filtering and fingerprint dedupe, and issue notifiers create GitHub, GitLab, Jira and Linear issues. Transports are injectable for tests. Verify with `tests/test_notifications.py` and `drillkit notifications`.
+
+Real-package adapter checks are optional and skip when the client is absent: `tests/test_weaviate_integration.py` covers Weaviate managers, and `tests/test_messaging_real_packages.py` covers Google Pub/Sub and Azure Service Bus class patching. Run them with the client packages on `PYTHONPATH` before claiming production support for those adapters.

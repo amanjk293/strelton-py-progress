@@ -48,6 +48,9 @@ Entries are newest first and describe work landed in this repository.
 - Enterprise alert routing supports Slack, Teams, Discord and PagerDuty
   webhooks with severity filtering and fingerprint deduplication, plus issue
   creation for GitHub, GitLab, Jira and Linear.
+- Optional real-package structural tests verify the Weaviate, Google Pub/Sub
+  and Azure Service Bus adapters against the installed clients; they skip when
+  those clients are absent.
 
 ### Changed
 
