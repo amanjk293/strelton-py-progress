@@ -256,6 +256,9 @@ class Transport:
             "X-Strelton-Wire": str(self._wire_version),
             "X-Strelton-Wire-Supported": "1,2",
         }
+        event_id = event.get("event_id")
+        if event_id:
+            headers["X-Strelton-Event-Id"] = str(event_id)
         headers.update(self._config.headers)
         request = urllib.request.Request(
             self._config.endpoint,

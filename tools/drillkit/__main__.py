@@ -71,6 +71,7 @@ from .drills import (
     ml_runtime,
     model_serving,
     n_plus_one,
+    network_reliability,
     notebooks,
     orchestration,
     os_spawn,
@@ -358,6 +359,11 @@ REGISTRY = {
         "transport",
         "Inline, thread and at-exit delivery with retry and a circuit breaker",
         transport,
+    ),
+    "network-reliability": Drill(
+        "network-reliability",
+        "Timeouts, unavailable servers, retry idempotency, buffering and queue overflow accounting",
+        network_reliability,
     ),
     "connection": Drill(
         "connection",

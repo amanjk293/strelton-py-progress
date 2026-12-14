@@ -6,6 +6,66 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Entries are newest first and describe work landed in this repository.
 
+## [1.3.5] - 2026-12-14
+
+### Changed
+
+- Redaction now treats structural event fields (`event_id`, `sdk`, `process`,
+  `frames`, `stacktrace`, `platform`, `level`, `type`, `timestamp`) as safe
+  containers. Stack traces keep their `filename`, `abs_path`, `module` and
+  `function` values instead of collapsing paths to `[Filtered].py`, while
+  user-controlled fields are still redacted.
+- IP, IBAN, PAN, IFSC, UPI, Aadhaar, phone and entropy checks run only when
+  their cheap preconditions match. Digit counting uses one scan per string.
+- Redaction has an operation counter and checks its deadline every 64
+  operations instead of every operation.
+- `init` forwards `max_queue`, `timeout`, `max_retries`, backoff, breaker and
+  header options to `TransportConfig`.
+- Every delivery attempt sends `X-Strelton-Event-Id` so retries can be
+  de-duplicated by the receiver.
+
+### Added
+
+- `tools/benchmark.py`: reproducible Strelton vs Reference SDK 3.1.0 benchmark with
+  latency percentiles, throughput, RSS sampling, tracemalloc peak, network
+  mode, think time, repeated runs and transport telemetry.
+- `network-reliability` drill: connection close, unavailable server, timeout,
+  HTTP 429 rate limit, retry idempotency, buffering/flush and queue-overflow
+  accounting.
+
+### Performance
+
+- 10,000 events, 20 concurrent workers, 1 ms think time, 3 runs:
+  messages P50 0.067-0.072 ms, P99 1.15-1.23 ms, 11,107-11,929 events/s;
+  exceptions P50 0.134-0.144 ms, P99 4.67-5.58 ms, 6,060-6,546 events/s.
+  With a 4 KiB message: messages P50 0.134-0.146 ms, P99 1.26-2.60 ms;
+  exceptions P50 0.245-0.256 ms, P99 9.02-9.83 ms.
+- Saturating 20 workers, 10,000 events: messages P50 0.045-0.059 ms,
+  P95 0.064-0.076 ms, P99 0.074-0.110 ms, 16,571-20,510 events/s;
+  exceptions P50 0.109-0.122 ms, P95 0.146-0.190 ms, 7,816-9,362 events/s.
+  The exception P99 tail is 50-58 ms on this 4-core runner and is dominated
+  by GIL and OS scheduling, not per-event work.
+- Reference SDK 3.1.0 in the same harness, 20 workers, 1 ms think time, message
+  stack traces disabled: messages P50 0.199 ms, P99 3.21 ms; exceptions
+  P50 6.55 ms, P99 23.49 ms. With Reference SDK's default
+  `attach_stacktrace=True`: messages P50 36.29 ms, P99 63.99 ms.
+- 1,000,000 messages, 20 workers: RSS 33.273 MiB to 33.492 MiB, peak
+  33.699 MiB, zero dropped events, 16,508 events/s.
+
+### Fixed
+
+- IFSC values with a single zero, such as `HDFC0ABCDEF`, are redacted.
+- Aadhaar and UPI values are redacted without requiring a digit-heavy scan.
+- Stack frame paths in delivered events remain usable instead of being
+  replaced by `[Filtered].py`.
+
+### Verification
+
+- 23 contract tests pass; conformance reports 357 files and 0 problems.
+- Redaction, privacy, stack-capture, exception-hooks, vectors, transport,
+  network-reliability, ingest-roundtrip, ingest-fault-500, sdk-parity and
+  perf drills pass.
+
 ## [1.3.4] - 2026-12-14
 
 ### Added

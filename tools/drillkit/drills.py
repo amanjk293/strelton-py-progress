@@ -6,7 +6,7 @@ from .evidence import DrillResult
 from .ingest import send_event
 from .sandbox import ROOT, base_env, interpreter_argv, run_command
 
-CORE_VERSION = "1.3.4"
+CORE_VERSION = "1.3.5"
 
 
 def _json_drill(
@@ -155,6 +155,12 @@ def remote_config() -> DrillResult:
 
 def transport() -> DrillResult:
     return _json_drill("transport", "transport_drill.py")
+
+
+def network_reliability() -> DrillResult:
+    return _json_drill(
+        "network-reliability", "network_reliability_drill.py"
+    )
 
 
 def connection() -> DrillResult:

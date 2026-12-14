@@ -6,6 +6,7 @@ import re
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Any, Optional
 
 _MARKER = "[Filtered]"
@@ -15,6 +16,28 @@ _MAX_SCAN = 32768
 _MAX_DEPTH = 8
 _MAX_ITEMS = 200
 _BUDGET_SECONDS = 0.05
+
+_SAFE_STRUCTURAL_KEYS = frozenset(
+    {
+        "dist",
+        "environment",
+        "event_id",
+        "event_type",
+        "frames",
+        "level",
+        "mechanism",
+        "platform",
+        "process",
+        "release",
+        "sdk",
+        "server_name",
+        "stacktrace",
+        "timestamp",
+        "transaction",
+        "transaction_source",
+        "type",
+    }
+)
 
 _DEFAULT_DENY_KEYS = frozenset(
     {
@@ -98,6 +121,7 @@ _PHONE_PLAIN = re.compile(r"(?<![0-9A-Za-z])\+?\d{10,13}(?![0-9A-Za-z])")
 _IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 _IPV6 = re.compile(r"\b(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{1,4}\b")
 _ENTROPY_TOKEN = re.compile(r"[A-Za-z0-9+/_=-]{20,}")
+_DIGITS = re.compile(r"[0-9]")
 _HEX_BUILD = re.compile(r"[0-9a-fA-F]{7,40}")
 _UUID_BUILD = re.compile(
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
@@ -159,10 +183,11 @@ class RedactionPolicy:
 
 
 class _Context:
-    __slots__ = ("deadline", "seen", "stats")
+    __slots__ = ("deadline", "ops", "seen", "stats")
 
     def __init__(self, budget: float) -> None:
-        self.deadline = time.perf_counter() + max(0.0, budget)
+        self.deadline = time.thread_time() + max(0.0, budget)
+        self.ops = 0
         self.seen: set[int] = set()
         self.stats = {
             "deadline": 0,
@@ -219,12 +244,21 @@ class Redactor:
             result = _MARKER
         return result, dict(context.stats)
 
-    def _walk(self, value: Any, context: _Context, depth: int) -> Any:
-        if _expired(context):
+    def _walk(
+        self,
+        value: Any,
+        context: _Context,
+        depth: int,
+        safe: bool = False,
+    ) -> Any:
+        context.ops += 1
+        if (context.ops == 1 or context.ops & 63 == 0) and _expired(context):
             return _MARKER
         if value is None or isinstance(value, (bool, int, float)):
             return value
         if isinstance(value, str):
+            if safe:
+                return _truncate_string(value, self._policy.max_string, context)
             return self._string(value, context)
         if isinstance(value, (bytes, bytearray)):
             return {"__type__": type(value).__name__, "length": len(value)}
@@ -249,7 +283,10 @@ class Redactor:
                         result[text_key] = _MARKER
                         context.stats["keys"] += 1
                     else:
-                        result[text_key] = self._walk(item, context, depth + 1)
+                        child_safe = safe or normalized in _SAFE_STRUCTURAL_KEYS
+                        result[text_key] = self._walk(
+                            item, context, depth + 1, child_safe
+                        )
             finally:
                 context.seen.discard(marker)
             return result
@@ -265,7 +302,7 @@ class Redactor:
                         items.append({"__truncated__": "items"})
                         context.stats["truncated"] += 1
                         break
-                    items.append(self._walk(item, context, depth + 1))
+                    items.append(self._walk(item, context, depth + 1, safe))
             finally:
                 context.seen.discard(marker)
             return items
@@ -274,63 +311,139 @@ class Redactor:
     def _string(self, text: str, context: _Context) -> str:
         if not text or text in {_MARKER, _TRUNCATED}:
             return text
-        if _expired(context):
-            return _MARKER
         scan = text
         if len(scan) > self._policy.max_scan:
             scan = scan[: self._policy.max_scan]
             context.stats["truncated"] += 1
-        for pattern, replacement in _BASE_PATTERNS:
-            if _expired(context):
-                return _MARKER
-            scan = _replace(scan, pattern, replacement, context)
+        if len(scan) < 7:
+            return _truncate_string(scan, self._policy.max_string, context)
+        if not self._patterns and 7 <= len(scan) <= 40 and (
+            _UUID_BUILD.fullmatch(scan)
+            or (
+                _HEX_BUILD.fullmatch(scan)
+                and any(character in "abcdefABCDEF" for character in scan)
+            )
+        ):
+            return _truncate_string(scan, self._policy.max_string, context)
+        digit_count = 0
+        if _DIGITS.search(scan) is not None:
+            digit_count = len(_DIGITS.findall(scan))
+        lower = None
+        if "PRIVATE KEY" in scan:
+            scan = _replace(scan, _PRIVATE_KEY, _MARKER, context)
+        if "eyJ" in scan:
+            scan = _replace(scan, _JWT, _MARKER, context)
+        if (
+            "bearer" in scan
+            or "basic" in scan
+            or "Bearer" in scan
+            or "Basic" in scan
+        ):
+            lower = scan.lower()
+            scan = _replace(scan, _AUTH, r"\1 [Filtered]", context)
+        if (
+            "ghp_" in scan
+            or "gho_" in scan
+            or "ghu_" in scan
+            or "ghs_" in scan
+            or "ghr_" in scan
+            or "github_pat_" in scan
+        ):
+            scan = _replace(scan, _GITHUB, _MARKER, context)
+        if "AKIA" in scan or "ASIA" in scan:
+            scan = _replace(scan, _AWS, _MARKER, context)
+        if "xox" in scan:
+            scan = _replace(scan, _SLACK, _MARKER, context)
+        if ("sk_" in scan or "rk_" in scan or "pk_" in scan) and (
+            "_live_" in scan or "_test_" in scan
+        ):
+            scan = _replace(scan, _STRIPE, _MARKER, context)
+        if "AIza" in scan:
+            scan = _replace(scan, _GOOGLE, _MARKER, context)
+        if "=" in scan or ":" in scan:
+            if lower is None:
+                lower = scan.lower()
+            if any(
+                marker in lower
+                for marker in (
+                    "password",
+                    "passwd",
+                    "pwd",
+                    "secret",
+                    "token",
+                    "api",
+                    "authorization",
+                    "cookie",
+                    "private",
+                    "access",
+                    "refresh",
+                    "client",
+                )
+            ):
+                scan = _replace(scan, _KEY_VALUE, r"\1=[Filtered]", context)
         for pattern, replacement in self._patterns:
-            if _expired(context):
-                return _MARKER
             scan = _replace(scan, pattern, replacement, context)
-        scan = _redact_userinfo(scan, context)
-        scan = _replace_validated(
-            scan, _CARD, _MARKER, _valid_card, context, "patterns"
-        )
-        scan = _replace_validated(
-            scan, _SSN, _MARKER, _valid_ssn, context, "patterns"
-        )
-        scan = _replace_validated(
-            scan, _PAN, _MARKER, _valid_pan, context, "patterns"
-        )
-        scan = _replace_validated(
-            scan, _AADHAAR, _MARKER, _valid_aadhaar, context, "patterns"
-        )
-        scan = _replace_validated(
-            scan, _IBAN, _MARKER, _valid_iban, context, "patterns"
-        )
-        scan = _replace_validated(
-            scan, _IFSC, _MARKER, _valid_ifsc, context, "patterns"
-        )
-        scan = _replace_validated(
-            scan, _UPI, _MARKER, _valid_upi, context, "patterns"
-        )
-        scan = _replace_validated(
-            scan, _PHONE, _MARKER, _valid_phone, context, "patterns"
-        )
-        scan = _replace_validated(
-            scan, _PHONE_PLAIN, _MARKER, _valid_phone, context, "patterns"
-        )
-        scan = self._redact_ips(scan, context)
-        if self._policy.entropy:
+        if "://" in scan and "@" in scan:
+            scan = _redact_userinfo(scan, context)
+        if digit_count >= 13:
+            scan = _replace_validated(
+                scan, _CARD, _MARKER, _valid_card, context, "patterns"
+            )
+        if digit_count >= 9 and "-" in scan:
+            scan = _replace_validated(
+                scan, _SSN, _MARKER, _valid_ssn, context, "patterns"
+            )
+        if digit_count >= 12:
+            scan = _replace_validated(
+                scan, _AADHAAR, _MARKER, _valid_aadhaar, context, "patterns"
+            )
+        if digit_count >= 10:
+            scan = _replace_validated(
+                scan, _PHONE, _MARKER, _valid_phone, context, "patterns"
+            )
+            scan = _replace_validated(
+                scan, _PHONE_PLAIN, _MARKER, _valid_phone, context, "patterns"
+            )
+        if digit_count >= 1:
+            has_upper = scan.lower() != scan
+            if digit_count >= 4 and has_upper:
+                scan = _replace_validated(
+                    scan, _PAN, _MARKER, _valid_pan, context, "patterns"
+                )
+            if digit_count >= 2 and has_upper:
+                scan = _replace_validated(
+                    scan, _IBAN, _MARKER, _valid_iban, context, "patterns"
+                )
+            if has_upper:
+                scan = _replace_validated(
+                    scan, _IFSC, _MARKER, _valid_ifsc, context, "patterns"
+                )
+        if "@" in scan:
+            scan = _replace_validated(
+                scan, _UPI, _MARKER, _valid_upi, context, "patterns"
+            )
+        if "." in scan or ":" in scan:
+            scan = self._redact_ips(scan, context)
+        if self._policy.entropy and len(scan) >= 20:
             scan = self._redact_entropy(scan, context)
-        if len(scan) > self._policy.max_string:
-            scan = scan[: self._policy.max_string] + _TRUNCATED
-            context.stats["truncated"] += 1
-        return scan
+        return _truncate_string(scan, self._policy.max_string, context)
 
     def _redact_ips(self, text: str, context: _Context) -> str:
-        if self._ip == "keep":
+        if self._ip == "keep" or not _DIGITS.search(text):
             return text
-        for pattern in (_IPV4, _IPV6):
+        if text.count(".") >= 3:
             text = _replace_validated(
                 text,
-                pattern,
+                _IPV4,
+                _ip_replacement(self._ip),
+                _valid_ip,
+                context,
+                "ip",
+            )
+        if text.count(":") >= 2:
+            text = _replace_validated(
+                text,
+                _IPV6,
                 _ip_replacement(self._ip),
                 _valid_ip,
                 context,
@@ -343,6 +456,8 @@ class Redactor:
         last = 0
         for match in _ENTROPY_TOKEN.finditer(text):
             token = match.group(0)
+            if len(set(token)) < 12:
+                continue
             if _is_build_id(token) or _entropy(token) < 3.5:
                 continue
             if not any(character.isdigit() for character in token) and not any(
@@ -371,7 +486,7 @@ def redact_with_stats(
 
 
 def _expired(context: _Context) -> bool:
-    if time.perf_counter() >= context.deadline:
+    if time.thread_time() >= context.deadline:
         context.stats["deadline"] += 1
         return True
     return False
@@ -598,8 +713,16 @@ def _pattern_is_safe(pattern: str) -> bool:
     return _UNSAFE_PATTERN.search(pattern) is None
 
 
+@lru_cache(maxsize=1024)
 def _normalize_key(key: str) -> str:
-    return re.sub(r"[^a-z0-9]", "", key.lower())
+    return "".join(character for character in key.lower() if character.isalnum())
+
+
+def _truncate_string(text: str, limit: int, context: _Context) -> str:
+    if len(text) > limit:
+        context.stats["truncated"] += 1
+        return text[:limit] + _TRUNCATED
+    return text
 
 
 def _key_text(key: Any) -> str:

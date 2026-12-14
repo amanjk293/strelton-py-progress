@@ -4,6 +4,7 @@ import re
 import sysconfig
 import traceback
 from collections.abc import Iterable
+from functools import lru_cache
 from typing import Any, Optional
 
 from .safe_value import DEFAULT_POLICY, SafeValuePolicy, sanitize
@@ -36,10 +37,16 @@ _EXTERNAL_ROOTS = _external_roots()
 
 
 def normalize_message(text: str, max_length: int = 1024) -> str:
-    normalized = _UUID.sub("<uuid>", text)
-    normalized = _ADDRESS.sub("0x?", normalized)
-    normalized = _LONG_HEX.sub("<hex>", normalized)
-    normalized = _WHITESPACE.sub(" ", normalized).strip()
+    normalized = text[: max_length + 128] if len(text) > max_length + 128 else text
+    if "-" in normalized:
+        normalized = _UUID.sub("<uuid>", normalized)
+    if "0x" in normalized:
+        normalized = _ADDRESS.sub("0x?", normalized)
+    if len(normalized) >= 16:
+        normalized = _LONG_HEX.sub("<hex>", normalized)
+    if any(marker in normalized for marker in ("\n", "\r", "\t", "\v", "\f", "  ")):
+        normalized = _WHITESPACE.sub(" ", normalized)
+    normalized = normalized.strip()
     if len(normalized) > max_length:
         normalized = normalized[:max_length] + "...[truncated]"
     return normalized
@@ -305,6 +312,7 @@ def _module_from_path(filename: str) -> str:
     return base
 
 
+@lru_cache(maxsize=2048)
 def _is_in_app(abs_path: str, roots: tuple[str, ...]) -> bool:
     if not any(_is_under(abs_path, root) for root in roots):
         return False
@@ -313,6 +321,7 @@ def _is_in_app(abs_path: str, roots: tuple[str, ...]) -> bool:
     return all(not _is_under(abs_path, base) for base in _EXTERNAL_ROOTS)
 
 
+@lru_cache(maxsize=2048)
 def _normalize_filename(abs_path: str, roots: tuple[str, ...], in_app: bool) -> str:
     if in_app:
         for root in roots:

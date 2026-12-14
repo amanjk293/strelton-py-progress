@@ -7,7 +7,6 @@ import sys
 import threading
 import time
 import traceback
-import uuid
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from typing import Any, Optional
 
@@ -171,8 +170,27 @@ def init(
         selected = "dry_run"
     elif selected not in {"inline", "thread", "at_exit", "dry_run"}:
         selected = "thread"
+    transport_options = {
+        key: options[key]
+        for key in (
+            "base_backoff",
+            "breaker_reset",
+            "breaker_threshold",
+            "headers",
+            "max_backoff",
+            "max_queue",
+            "max_retries",
+            "timeout",
+            "wire_version",
+        )
+        if key in options
+    }
     transport = Transport(
-        TransportConfig(endpoint=connection.envelope_url, mode=selected)
+        TransportConfig(
+            endpoint=connection.envelope_url,
+            mode=selected,
+            **transport_options,
+        )
     )
     logger = debug_logger(config)
     effective_sample_rate, effective_traces = _effective_rates(config, remote_config)
@@ -841,7 +859,14 @@ def _deliver(
         return enriched
     attachments = enriched.pop("attachments", None)
     redacted = state.redactor.redact(enriched)
-    enriched = redacted if isinstance(redacted, dict) else {"type": "redaction_error"}
+    if not isinstance(redacted, dict):
+        telemetry.TELEMETRY.drop("redaction")
+        return {
+            "event_id": str(enriched.get("event_id", "")),
+            "type": "redaction_error",
+            "_dropped": True,
+        }
+    enriched = redacted
     if attachments is not None:
         enriched["attachments"] = attachments
     scrubber = state.event_scrubber
@@ -894,28 +919,31 @@ def _enrich(event: dict[str, Any]) -> dict[str, Any]:
         enriched.setdefault("event_type", "message")
     elif event.get("type") == "span":
         enriched.setdefault("event_type", "span")
-    enriched.setdefault("event_id", uuid.uuid4().hex)
+    enriched.setdefault("event_id", os.urandom(16).hex())
     enriched.setdefault("timestamp", time.time())
     enriched.setdefault("platform", "python")
     scope_values = merged()
-    scope_event = dict(scope_values)
-    for key in (
-        "attachments",
-        "attributes",
-        "contexts",
-        "dist",
-        "extra",
-        "fingerprint",
-        "level",
-        "server_name",
-        "tags",
-        "transaction",
-        "transaction_source",
-        "user",
-    ):
-        scope_values.pop(key, None)
-    enriched["scope"] = sanitize(scope_values)
-    Scope(scope_event).apply_to_event(enriched)
+    if scope_values:
+        scope_event = dict(scope_values)
+        for key in (
+            "attachments",
+            "attributes",
+            "contexts",
+            "dist",
+            "extra",
+            "fingerprint",
+            "level",
+            "server_name",
+            "tags",
+            "transaction",
+            "transaction_source",
+            "user",
+        ):
+            scope_values.pop(key, None)
+        enriched["scope"] = sanitize(scope_values)
+        Scope(scope_event).apply_to_event(enriched)
+    else:
+        enriched["scope"] = {}
     if "level" not in enriched:
         event_type = enriched.get("event_type")
         if event_type == "exception":
