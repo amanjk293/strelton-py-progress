@@ -319,6 +319,10 @@ def init(
         )
 
         install_orchestration_instrumentation(handler=sink)
+    with contextlib.suppress(Exception):
+        from .ops.kube_health import install_kubernetes_instrumentation
+
+        install_kubernetes_instrumentation(handler=sink)
     instrument_http()
     if config.profiling:
         from .profiler import start_profiler

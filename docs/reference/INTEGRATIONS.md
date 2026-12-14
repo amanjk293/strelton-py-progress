@@ -14,7 +14,9 @@ Generated from `strelton/integrations` by `tools/gen_reference.py`.
 | `strelton.integrations.grpc` | `GrpcClientInterceptor`, `GrpcServerInterceptor` |
 | `strelton.integrations.gui` | `GuiExceptionHooks`, `GuiFramework`, `detect_gui_framework`, `install_gui_hooks` |
 | `strelton.integrations.mcp` | `MCPServerInstrumentation`, `instrument_mcp_call`, `instrument_mcp_client` |
+| `strelton.integrations.messaging_auto` | `install_messaging_instrumentation` |
 | `strelton.integrations.orchestration` | `Freshness`, `airflow_task`, `dagster_op`, `dataset_counts`, `dbt_model`, `freshness`, `instrument_orchestrator`, `kedro_node`, `luigi_task`, `prefect_task`, `snakemake_rule` |
+| `strelton.integrations.orchestration_auto` | `install_orchestration_instrumentation` |
 | `strelton.integrations.otel_bridge` | `OTLPHTTPExporter`, `OTelBridge`, `OTelError`, `export_to_otel`, `otlp_logs_payload`, `otlp_metrics_payload`, `otlp_traces_payload`, `to_otel_log`, `to_otel_metric`, `to_otel_span` |
 | `strelton.integrations.plotting` | `MatplotlibInstrumentation`, `MatplotlibNotInstalledError`, `instrument_matplotlib` |
 | `strelton.integrations.queues` | `ConsumeContext`, `QueueEnvelope`, `consume_span`, `extract_headers`, `inject_headers`, `instrument_aio_pika`, `instrument_arq`, `instrument_dramatiq`, `instrument_huey`, `instrument_kafka_producer`, `instrument_pika`, `instrument_rq`, `publish_span` |

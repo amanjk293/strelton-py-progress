@@ -118,7 +118,7 @@ INTEGRATIONS = (
     Integration("newrelic", "infra", "newrelic", "infra", False),
     Integration("statsd", "infra", "statsd", "infra", False),
     Integration("influxdb_client", "infra", "influxdb_client", "infra", False),
-    Integration("kubernetes", "infra", "kubernetes", "infra", False),
+    Integration("kubernetes", "infra", "kubernetes", "infra", True),
     Integration("docker", "infra", "docker", "infra", False),
     Integration("psutil", "infra", "psutil", "infra", False),
     Integration("slack_sdk", "notifications", "slack_sdk", "notifications", False),

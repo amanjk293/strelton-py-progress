@@ -439,6 +439,10 @@ def model_serving() -> DrillResult:
     return _json_drill("model-serving", "model_serving_drill.py")
 
 
+def kube_health() -> DrillResult:
+    return _json_drill("kube-health", "kube_health_drill.py")
+
+
 def batch() -> DrillResult:
     return _json_drill("batch", "batch_drill.py")
 

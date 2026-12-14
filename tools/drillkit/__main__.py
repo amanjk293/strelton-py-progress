@@ -60,6 +60,7 @@ from .drills import (
     ingest_fault_500,
     ingest_roundtrip,
     jobs,
+    kube_health,
     launchers,
     local_server,
     logs,
@@ -625,6 +626,11 @@ REGISTRY = {
         "model-serving",
         "vLLM, Triton, TorchServe, BentoML, Ray Serve and TGI health",
         model_serving,
+    ),
+    "kube-health": Drill(
+        "kube-health",
+        "Kubernetes pod phase, restart and waiting-reason health",
+        kube_health,
     ),
     "vector-stores": Drill(
         "vector-stores",

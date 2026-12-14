@@ -42,6 +42,9 @@ Entries are newest first and describe work landed in this repository.
 - Airflow `BaseOperator.execute`, Temporal `Client.start_workflow` and
   `Client.execute_workflow`, and Prefect `Task.run` are auto-instrumented with
   orchestration spans and success/error events.
+- Kubernetes pod listings are instrumented with `kube.health` spans and
+  `kube_health` events covering phases, restarts, CrashLoopBackOff,
+  ImagePullBackOff and not-ready containers.
 
 ### Changed
 
