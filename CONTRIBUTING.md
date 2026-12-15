@@ -26,7 +26,7 @@ cd py
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install --upgrade pip
-python -m pip install -e packages/strelton
+python -m pip install -e packages
 ```
 
 The core package has no runtime dependencies. Install optional integrations

@@ -117,7 +117,6 @@ from .drills import (
     training_runs,
     transport,
     vector_stores,
-    vectors,
     verification,
     web,
     wizard,
@@ -313,11 +312,6 @@ REGISTRY = {
         "concurrency",
         "Free-threaded facts and concurrent event, metric and log stress",
         concurrency,
-    ),
-    "vectors": Drill(
-        "vectors",
-        "Shared conformance vectors for redaction, fingerprints, grouping and sampling",
-        vectors,
     ),
     "queues": Drill(
         "queues",

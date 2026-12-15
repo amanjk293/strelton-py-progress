@@ -370,25 +370,7 @@ all = [
 
 [tool.hatch.build.targets.wheel]
 core-metadata-version = "2.4"
-
-[tool.hatch.build.targets.wheel.force-include]
-"__init__.py" = "strelton/__init__.py"
-"__main__.py" = "strelton/__main__.py"
-"_facade.py" = "strelton/_facade.py"
-"cli.py" = "strelton/cli.py"
-"crons.py" = "strelton/crons.py"
-"logger.py" = "strelton/logger.py"
-"metrics.py" = "strelton/metrics.py"
-"profiler.py" = "strelton/profiler.py"
-"py.typed" = "strelton/py.typed"
-"_compat" = "strelton/_compat"
-"_remote" = "strelton/_remote"
-"ai" = "strelton/ai"
-"core" = "strelton/core"
-"integrations" = "strelton/integrations"
-"observability" = "strelton/observability"
-"ops" = "strelton/ops"
-"runtime" = "strelton/runtime"
+packages = ["strelton"]
 
 [tool.hatch.build.targets.sdist]
 core-metadata-version = "2.4"

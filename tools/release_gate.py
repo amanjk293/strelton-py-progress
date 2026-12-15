@@ -13,7 +13,8 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
-PACKAGE = ROOT / "packages" / "strelton"
+PROJECT = ROOT / "packages"
+PACKAGE = PROJECT / "strelton"
 DOCS = ROOT / "dist" / "release"
 
 
@@ -27,7 +28,7 @@ def version_from_init() -> str:
 
 
 def version_from_pyproject() -> str:
-    match = re.search(r'^version = "([^"]+)"', read_text(PACKAGE / "pyproject.toml"), re.M)
+    match = re.search(r'^version = "([^"]+)"', read_text(PROJECT / "pyproject.toml"), re.M)
     return match.group(1) if match else ""
 
 

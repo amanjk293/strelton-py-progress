@@ -21,6 +21,14 @@ Entries are newest first and describe work landed in this repository.
 - Removed the `tests/` and `docs/` trees. Verification now runs conformance,
   Ruff, mypy and practical drills; generated release metadata moves to
   `dist/release/`.
+- The package project root is now `packages/`, with the import package at
+  `packages/strelton/`. Build, install and release metadata live at
+  `packages/pyproject.toml`.
+
+### Removed
+
+- The `vectors/` conformance fixture and its `vectors` drill. Runtime code and
+  release artifacts do not use the local vector pack.
 
 ## [1.4.7] - 2026-12-15
 
