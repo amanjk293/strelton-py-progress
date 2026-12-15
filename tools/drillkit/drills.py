@@ -291,10 +291,6 @@ def concurrency_free_threaded() -> DrillResult:
         "concurrency_drill.py",
         python="3.13t",
     )
-def vectors() -> DrillResult:
-    return _json_drill("vectors", "vectors_drill.py")
-
-
 def queues() -> DrillResult:
     return _json_drill("queues", "queues_drill.py")
 def schedulers() -> DrillResult:

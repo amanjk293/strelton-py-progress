@@ -38090,7 +38090,7 @@ wheels = [
 [[package]]
 name = "strelton"
 version = "1.4.7"
-source = { editable = "packages/strelton" }
+source = { editable = "packages" }
 
 [package.optional-dependencies]
 agno = [

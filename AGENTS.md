@@ -106,6 +106,8 @@ Luigi, Kedro, Snakemake and dbt adapters plus dataset counts live in `strelton.o
 
 Runtime modules are grouped by domain under `packages/strelton/`: `core`, `observability`, `runtime`, `integrations`, `ai` and `ops`. Put new code in the matching domain package. Compatibility shims for old top-level paths live in `packages/strelton/_compat/`; the package `__path__` includes it. Do not add logic there.
 
+The distribution project root is `packages/`. `packages/pyproject.toml` holds build, dependency and release metadata; `packages/strelton/` is the import package.
+
 Internal imports are absolute (`from strelton.observability.tracing import start_span`) except within one domain. Run `bash tools/verify.sh` and the full drill suite after any move.
 
 Training run summaries live in `strelton.ai.training_runs`: step time, throughput, checkpoint time, failure categories, restarts and status; no data or weights. Verify with the `training-runs` drill.
