@@ -39,6 +39,7 @@ def curated_files() -> list[Path]:
     paths = [
         ROOT / "README.md",
         ROOT / "CHANGELOG.md",
+        ROOT / "CONTRIBUTING.md",
         ROOT / "LICENSE",
         WORKBOOK / "COMPAT.md",
         WORKBOOK / "DECISIONS.md",

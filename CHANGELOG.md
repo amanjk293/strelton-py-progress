@@ -6,6 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Entries are newest first and describe work landed in this repository.
 
+## [1.4.7] - 2026-12-15
+
+### Changed
+
+- The repository and the `strelton` package are now MIT licensed. Package
+  metadata and classifiers declare MIT, and both license files carry the
+  standard MIT text.
+- Added `CONTRIBUTING.md` with setup, verification, security reporting and
+  pull request expectations, and linked it from the README.
+- GitHub releases now render their notes from the matching `CHANGELOG.md`
+  section instead of publishing only a compare link.
+
 ## [1.4.6] - 2026-12-15
 
 ### Fixed

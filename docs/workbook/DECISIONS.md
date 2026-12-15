@@ -110,3 +110,5 @@ implementation record; no duplicate ADR files were created.
 | [0092](../adr/0092-cross-os-and-gpu-validation.md) | Cross-OS and GPU-shaped validation | accepted | 2026-12-14 |
 | [0093](../adr/0093-sigstore-keyless-signing.md) | Sigstore keyless release signature | accepted | 2026-12-14 |
 | [0094](../adr/0094-owner-decision-record.md) | Owner decision record | accepted | 2026-12-14 |
+| [0095](../adr/0095-reference-sdk-parity.md) | Reference SDK 3.1.0 parity | accepted | 2026-12-14 |
+| [0096](../adr/0096-mit-license-and-contributing.md) | MIT license and contribution guide | accepted | 2026-12-15 |

@@ -892,23 +892,11 @@ and is not presented here as available until its drill passes.
 
 ## Contributing
 
-1. Open an issue before a large change so the wire contract and scope can be
-   reviewed.
-2. Create a branch from the current default branch and keep commits focused.
-3. Keep the core package dependency-free and lazy-load optional integrations.
-4. Run the gate and the relevant drills before opening a pull request:
-
-```bash
-bash tools/verify.sh
-PYTHONPATH=packages:tools python3 -m drillkit
-python3 tools/release_gate.py --version 1.4.6 --artifacts-dir dist
-```
-
-5. Add a changelog entry for user-visible changes and include evidence links in
-   the pull request.
-
-Repository rules live in [`agent.md`](https://github.com/strelton/py/blob/HEAD/agent.md).
+See [CONTRIBUTING.md](https://github.com/strelton/py/blob/HEAD/CONTRIBUTING.md)
+for development setup, the verification gate and pull request expectations.
+Repository rules live in
+[`agent.md`](https://github.com/strelton/py/blob/HEAD/agent.md).
 
 ## License
 
-Proprietary. See [LICENSE](https://github.com/strelton/py/blob/HEAD/LICENSE).
+MIT. See [LICENSE](https://github.com/strelton/py/blob/HEAD/LICENSE).

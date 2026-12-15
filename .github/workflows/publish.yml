@@ -121,6 +121,9 @@ jobs:
       GH_REPO: ${{ github.repository }}
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - uses: actions/download-artifact@v4
         with:
           name: dist
@@ -128,15 +131,20 @@ jobs:
       - name: Create checksums
         run: |
           (cd dist && sha256sum *.whl *.tar.gz) > dist/SHA256SUMS
+      - name: Generate release notes
+        run: |
+          python3 tools/release_notes.py "$RELEASE_TAG" > release-notes.md
       - name: Attach artifacts to the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          title="Strelton ${RELEASE_TAG#v}"
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release edit "$RELEASE_TAG" --title "$title" --notes-file release-notes.md
             gh release upload "$RELEASE_TAG" dist/* --clobber
           else
             gh release create "$RELEASE_TAG" dist/* \
               --verify-tag \
-              --title "$RELEASE_TAG" \
-              --generate-notes
+              --title "$title" \
+              --notes-file release-notes.md
           fi
