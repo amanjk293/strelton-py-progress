@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import gzip
 import json
 import threading
@@ -102,6 +103,11 @@ class _EnvelopeRecorder(BaseHTTPRequestHandler):
                     if content_type.startswith("application/x-sentry")
                     else []
                 ),
+                "item_parts": (
+                    _parse_envelope_parts(raw)
+                    if content_type.startswith("application/x-sentry")
+                    else []
+                ),
             }
         )
         reject_envelope = type(self).mode == "reject_envelope" and content_type.startswith(
@@ -120,36 +126,50 @@ class _EnvelopeRecorder(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-def _parse_envelope(raw: bytes) -> list[dict[str, Any]]:
-    lines = raw.splitlines()
-    if not lines:
+def _parse_envelope_parts(
+    raw: bytes,
+) -> list[tuple[dict[str, Any], bytes]]:
+    if b"\n" not in raw:
         return []
-    items: list[dict[str, Any]] = []
-    index = 1
-    while index + 1 < len(lines):
-        header = json.loads(lines[index])
-        index += 1
-        length = int(header.get("length", 0))
-        body = lines[index]
-        index += 1
-        if length:
-            items.append(json.loads(body[:length]))
+    position = raw.find(b"\n") + 1
+    parts: list[tuple[dict[str, Any], bytes]] = []
+    while position < len(raw):
+        newline = raw.find(b"\n", position)
+        if newline < 0:
+            break
+        try:
+            header = json.loads(raw[position:newline])
+        except json.JSONDecodeError:
+            break
+        position = newline + 1
+        length = header.get("length")
+        if length is None:
+            end = raw.find(b"\n", position)
+            if end < 0:
+                end = len(raw)
+            body = raw[position:end]
+            position = min(end + 1, len(raw))
         else:
-            items.append(json.loads(body))
+            size = int(length)
+            body = raw[position : position + size]
+            position += size
+            if raw[position : position + 1] == b"\n":
+                position += 1
+        parts.append((header, body))
+    return parts
+
+
+def _parse_envelope(raw: bytes) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    for header, body in _parse_envelope_parts(raw):
+        if header.get("type") == "attachment":
+            continue
+        items.append(json.loads(body))
     return items
 
 
 def _parse_envelope_headers(raw: bytes) -> list[dict[str, Any]]:
-    lines = raw.splitlines()
-    if not lines:
-        return []
-    headers: list[dict[str, Any]] = []
-    index = 1
-    while index + 1 < len(lines):
-        header = json.loads(lines[index])
-        headers.append(header)
-        index += 2
-    return headers
+    return [header for header, _ in _parse_envelope_parts(raw)]
 
 
 class _EnvelopeServer:
@@ -569,6 +589,76 @@ def test_envelope_items_use_standard_telemetry_types() -> None:
             "replay_event",
         ]
         assert all(header["length"] > 0 for header in headers)
+
+
+def test_envelope_attachment_items_preserve_binary_payload() -> None:
+    with _EnvelopeServer() as server:
+        transport = Transport(
+            TransportConfig(
+                endpoint=server.endpoint,
+                mode="thread",
+                workers=1,
+                batch_size=10,
+                compress=False,
+                wire_format="envelope",
+                max_retries=0,
+                base_backoff=0.001,
+                max_backoff=0.002,
+            )
+        )
+        payload = b"attachment\x00payload\nsecond line"
+        events = [
+            {
+                "event_id": "with-attachment",
+                "event_type": "exception",
+                "attachments": [
+                    {
+                        "name": "../private.txt",
+                        "content_type": "text/plain",
+                        "size": len(payload),
+                        "sha256": "abc",
+                        "data": base64.b64encode(payload).decode("ascii"),
+                    }
+                ],
+            },
+            {
+                "event_id": "metadata-only",
+                "event_type": "message",
+                "attachments": [
+                    {
+                        "name": "metadata.txt",
+                        "content_type": "text/plain",
+                        "size": 4,
+                        "sha256": "def",
+                    }
+                ],
+            },
+        ]
+        try:
+            for event in events:
+                assert transport.send(event)
+            assert transport.flush(10.0) is True
+        finally:
+            transport.close()
+        envelopes = [
+            request
+            for request in server.requests
+            if request["content_type"].startswith("application/x-sentry")
+        ]
+        assert len(envelopes) == 1
+        headers = envelopes[0]["item_headers"]
+        assert [header["type"] for header in headers] == [
+            "event",
+            "attachment",
+            "event",
+        ]
+        attachment_header, attachment_body = envelopes[0]["item_parts"][1]
+        assert attachment_header["filename"] == "private.txt"
+        assert attachment_header["content_type"] == "text/plain"
+        assert attachment_header["length"] == len(payload)
+        assert attachment_body == payload
+        assert "attachments" not in envelopes[0]["items"][0]
+        assert envelopes[0]["items"][1]["attachments"][0]["name"] == "metadata.txt"
 
 
 def test_envelope_fallback_keeps_raw_event_receivers_working() -> None:

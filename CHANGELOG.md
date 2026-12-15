@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Entries are newest first and describe work landed in this repository.
 
+## [1.4.5] - 2026-12-13
+
+### Added
+
+- Envelopes now send attachment content as native binary `attachment` items
+  with filename, content type and length, and remove the base64 payload from
+  the event body. Metadata-only attachments stay in the event body.
+- Explicit `wire_format="envelope"` now uses an envelope even for a single
+  queued event, so attachment items work for one-event batches too.
+
 ## [1.4.4] - 2026-12-13
 
 ### Added

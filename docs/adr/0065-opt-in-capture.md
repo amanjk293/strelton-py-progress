@@ -13,7 +13,10 @@ Attachments use `AttachmentPolicy`. The default allows a small set of inert
 content types, caps each payload at 1 MiB and each event at ten attachments.
 `capture_attachment()` returns metadata only; base64 content is included only
 when the caller passes `include_content=True`. Names must be plain file names,
-so a caller cannot smuggle a path into an event.
+so a caller cannot smuggle a path into an event. Envelope delivery converts
+included content to native binary `attachment` items and strips the base64
+payload from the event body; raw JSON delivery keeps the base64 field because
+that format has no attachment item type.
 
 Print capture is never installed by the global init path. `PrintCapture` is an
 explicit context manager, tees by default so application output is not lost,

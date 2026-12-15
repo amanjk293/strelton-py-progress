@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import atexit
+import base64
 import contextlib
 import gzip
 import itertools
@@ -611,7 +612,9 @@ class Transport:
     ) -> tuple[bool, bool, list[bool]]:
         if not events:
             return True, False, []
-        if len(events) == 1 or self._config.wire_format == "event":
+        if self._config.wire_format == "event" or (
+            len(events) == 1 and self._config.wire_format != "envelope"
+        ):
             return self._send_individual(events)
         if self._envelope_supported is False:
             return self._send_individual(events)
@@ -900,6 +903,46 @@ def _envelope_item_type(event: dict[str, Any]) -> str:
     return "event"
 
 
+def _attachment_parts(
+    event: dict[str, Any],
+) -> tuple[dict[str, Any], list[tuple[str, str, bytes]]]:
+    attachments = event.get("attachments")
+    if not isinstance(attachments, list):
+        return event, []
+    kept: list[Any] = []
+    emitted: list[tuple[str, str, bytes]] = []
+    for attachment in attachments:
+        if not isinstance(attachment, dict):
+            kept.append(attachment)
+            continue
+        data = attachment.get("data")
+        if not isinstance(data, str) or not data:
+            kept.append(attachment)
+            continue
+        try:
+            raw = base64.b64decode(data, validate=True)
+        except Exception:
+            kept.append(attachment)
+            continue
+        if not raw:
+            kept.append(attachment)
+            continue
+        name = str(attachment.get("name") or "attachment")
+        name = name.replace("\\", "/").rsplit("/", 1)[-1] or "attachment"
+        content_type = str(
+            attachment.get("content_type") or "application/octet-stream"
+        )
+        emitted.append((name, content_type, raw))
+    if not emitted:
+        return event, []
+    payload = dict(event)
+    if kept:
+        payload["attachments"] = kept
+    else:
+        payload.pop("attachments", None)
+    return payload, emitted
+
+
 def _encode_envelope(events: list[dict[str, Any]]) -> bytes:
     header = {
         "event_id": str(events[0].get("event_id") or uuid.uuid4().hex),
@@ -908,10 +951,23 @@ def _encode_envelope(events: list[dict[str, Any]]) -> bytes:
     }
     chunks = [json.dumps(header, separators=(",", ":")).encode("utf-8")]
     for event in events:
-        body = json.dumps(event, separators=(",", ":")).encode("utf-8")
-        item = {"type": _envelope_item_type(event), "length": len(body)}
+        payload, attachments = _attachment_parts(event)
+        body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+        item = {"type": _envelope_item_type(payload), "length": len(body)}
         chunks.append(json.dumps(item, separators=(",", ":")).encode("utf-8"))
         chunks.append(body)
+        for name, content_type, data in attachments:
+            attachment_item = {
+                "type": "attachment",
+                "length": len(data),
+                "filename": name,
+                "content_type": content_type,
+                "attachment_type": "event.attachment",
+            }
+            chunks.append(
+                json.dumps(attachment_item, separators=(",", ":")).encode("utf-8")
+            )
+            chunks.append(data)
     return b"\n".join(chunks) + b"\n"
 
 
