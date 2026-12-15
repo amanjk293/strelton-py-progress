@@ -19,6 +19,15 @@ Entries are newest first and describe work landed in this repository.
 ### Changed
 
 - Rewrote the README as a short install, integration and community guide.
+- `init` now imports `asyncio`, AI instrumentation and inventory tooling only
+  when they are needed, and transport workers start lazily with a default of
+  one worker.
+- HTTP delivery reuses keepalive connections per worker, sends single events as
+  gzip envelopes, and tracks rate limits per event category with a global
+  fallback.
+- Crash file delivery is bounded and runs in the background, and `DiskQueue`
+  keeps its counters and filename index incrementally instead of rescanning the
+  spool directory.
 - Removed the `tests/` and `docs/` trees. Verification now runs conformance,
   Ruff, mypy and practical drills; generated release metadata moves to
   `dist/release/`.
@@ -30,6 +39,13 @@ Entries are newest first and describe work landed in this repository.
 
 ### Fixed
 
+- `flush` and `close` now share one deadline, clear the idle marker before
+  publishing work, and unregister transport atexit callbacks on shutdown.
+- Serialization failures are counted as rejected or dropped events, and invalid
+  queue entries no longer terminate a transport worker.
+- Breadcrumbs are attached only to error and message events, not logs, metrics,
+  spans or check-ins.
+- Explicit fingerprint lists and implicit grouping use the same NUL separator.
 - Breadcrumbs are returned in timestamp order even when they were captured out
   of order.
 - WSGI request paths include `SCRIPT_NAME`, and HTTP spans expose
