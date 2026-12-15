@@ -14,10 +14,20 @@ Entries are newest first and describe work landed in this repository.
   vulnerability reporting. The contribution guide and README now link both.
 - GitHub issue forms and a pull request template.
 - Runnable examples for quickstart, configuration, tracing and job check-ins.
+- `metrics.increment` and `metrics.inc` aliases for counter increments.
 
 ### Changed
 
 - Rewrote the README as a short install, integration and community guide.
+- `init` now imports `asyncio`, AI instrumentation and inventory tooling only
+  when they are needed, and transport workers start lazily with a default of
+  one worker.
+- HTTP delivery reuses keepalive connections per worker, sends single events as
+  gzip envelopes, and tracks rate limits per event category with a global
+  fallback.
+- Crash file delivery is bounded and runs in the background, and `DiskQueue`
+  keeps its counters and filename index incrementally instead of rescanning the
+  spool directory.
 - Removed the `tests/` and `docs/` trees. Verification now runs conformance,
   Ruff, mypy and practical drills; generated release metadata moves to
   `dist/release/`.
@@ -26,6 +36,29 @@ Entries are newest first and describe work landed in this repository.
   `packages/pyproject.toml`.
 - The README is now a high-level project guide without inline usage examples.
   Community links point at `master`.
+
+### Fixed
+
+- `flush` and `close` now share one deadline, clear the idle marker before
+  publishing work, and unregister transport atexit callbacks on shutdown.
+- Serialization failures are counted as rejected or dropped events, and invalid
+  queue entries no longer terminate a transport worker.
+- Breadcrumbs are attached only to error and message events, not logs, metrics,
+  spans or check-ins.
+- Explicit fingerprint lists and implicit grouping use the same NUL separator.
+- Breadcrumbs are returned in timestamp order even when they were captured out
+  of order.
+- WSGI request paths include `SCRIPT_NAME`, and HTTP spans expose
+  `http.response.status_code` alongside the legacy `http.status_code` key.
+- Log handlers fall back to the numeric level when an application overrides a
+  level name, instead of silently treating the record as informational.
+- A `before_send` hook that returns a non-mapping now drops the event instead of
+  sending the original event.
+- Span and scope teardown tolerate `LookupError` while resetting context tokens.
+- Native aiohttp and Tornado middleware no longer report `asyncio.CancelledError`,
+  `KeyboardInterrupt`, `GeneratorExit` or clean `SystemExit` as request errors.
+- Metric names, units and tag keys are normalized to the Sentry wire format
+  before delivery instead of being truncated as-is.
 
 ### Removed
 

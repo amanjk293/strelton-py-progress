@@ -1,6 +1,7 @@
 import functools
 import inspect
 import math
+import re
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -11,6 +12,9 @@ from strelton.core.safe_value import sanitize
 
 _OVERFLOW = "__overflow__"
 _MAX_EXEMPLARS = 10
+_METRIC_NAME = re.compile(r"[^a-zA-Z0-9_\-.]+")
+_METRIC_UNIT = re.compile(r"[^a-zA-Z0-9_]+")
+_METRIC_TAG_KEY = re.compile(r"[^a-zA-Z0-9_\-./]+")
 
 
 @dataclass
@@ -260,11 +264,12 @@ def capture_metric(
         "type": "metric",
         "event_type": "metric",
         "metric_type": metric_type,
-        "name": str(name)[:200],
+        "name": _metric_name(name),
         "value": sanitize(value),
     }
-    if unit:
-        event["unit"] = str(unit)[:40]
+    normalized_unit = _metric_unit(unit)
+    if normalized_unit:
+        event["unit"] = normalized_unit
     cleaned = _tags(name, tags, guard)
     if cleaned:
         event["tags"] = cleaned
@@ -285,11 +290,12 @@ def capture_histogram(
         "type": "metric",
         "event_type": "metric",
         "metric_type": "distribution",
-        "name": str(name)[:200],
+        "name": _metric_name(name),
         "value": histogram.snapshot(),
     }
-    if unit:
-        event["unit"] = str(unit)[:40]
+    normalized_unit = _metric_unit(unit)
+    if normalized_unit:
+        event["unit"] = normalized_unit
     cleaned = _tags(name, tags, guard)
     if cleaned:
         event["tags"] = cleaned
@@ -369,6 +375,18 @@ def timer(
     return Timer(name, unit=unit, tags=tags, guard=guard)
 
 
+def _metric_name(name: Any) -> str:
+    return _METRIC_NAME.sub("_", str(name))[:200] or "metric"
+
+
+def _metric_unit(unit: Optional[str]) -> str:
+    return _METRIC_UNIT.sub("", str(unit))[:40] if unit else ""
+
+
+def _metric_tag_key(key: Any) -> str:
+    return _METRIC_TAG_KEY.sub("", str(key))[:100] or "tag"
+
+
 def _tags(
     name: str,
     tags: Optional[Mapping[str, Any]],
@@ -379,7 +397,7 @@ def _tags(
     active = guard or _DEFAULT_GUARD
     cleaned = active.apply(name, tags)
     return {
-        str(key)[:100]: sanitize(value)
+        _metric_tag_key(key): sanitize(value)
         for key, value in cleaned.items()
     }
 

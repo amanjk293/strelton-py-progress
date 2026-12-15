@@ -10,6 +10,7 @@ from .stack import normalize_message
 
 DEFAULT_WINDOW_SECONDS = 0.0
 DEFAULT_MAX_ENTRIES = 1000
+_FINGERPRINT_SEPARATOR = "\x00"
 
 
 @dataclass(frozen=True)
@@ -79,6 +80,10 @@ class Deduplicator:
         with self._lock:
             self._records.clear()
 
+    def reset(self, fingerprint: str) -> None:
+        with self._lock:
+            self._records.pop(fingerprint, None)
+
     def after_fork(self) -> None:
         self._lock = threading.Lock()
         self._records.clear()
@@ -128,7 +133,9 @@ def event_fingerprint(event: dict[str, Any]) -> str:
     if isinstance(explicit, (list, tuple)):
         values = [str(item) for item in explicit if str(item)]
         if values:
-            return hashlib.sha256("\\0".join(values).encode("utf-8", "replace")).hexdigest()
+            return hashlib.sha256(
+                _FINGERPRINT_SEPARATOR.join(values).encode("utf-8", "replace")
+            ).hexdigest()
     inputs = grouping_inputs(event)
     parts = [
         str(inputs["type"]),
@@ -137,7 +144,9 @@ def event_fingerprint(event: dict[str, Any]) -> str:
     ]
     for frame in inputs["frames"]:
         parts.append(f"{frame['module']}.{frame['function']}")
-    return hashlib.sha256("\0".join(parts).encode("utf-8", "replace")).hexdigest()
+    return hashlib.sha256(
+        _FINGERPRINT_SEPARATOR.join(parts).encode("utf-8", "replace")
+    ).hexdigest()
 
 
 __all__ = [

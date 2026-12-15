@@ -135,6 +135,7 @@ def main() -> int:
         )
 
         os.environ["STRELTON_IGNORE_ERRORS"] = "type:IgnoredError"
+        os.environ["STRELTON_DEDUPE_WINDOW"] = "5.0"
         seen: list[dict[str, object]] = []
         initialized = strelton.init(
             dsn=dsn,

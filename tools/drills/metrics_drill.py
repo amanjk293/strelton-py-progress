@@ -12,6 +12,7 @@ from strelton.metrics import (
     counter,
     distribution,
     gauge,
+    increment,
     set_metric,
     timer,
 )
@@ -39,6 +40,19 @@ def main() -> int:
         checks["counter"] = _find(events, "requests", "counter", 3.0, "/x")
         checks["gauge"] = _find(events, "queue_depth", "gauge", 4.0, None)
         checks["set"] = _find(events, "tenant", "set", "acme", None)
+
+        increment(
+            "checkout.total value",
+            2,
+            unit="request/s",
+            tags={"http.route": "/x", "bad key!": "v"},
+        )
+        strelton.flush(2.0)
+        normalized = _last_named(server, "checkout.total_value")
+        checks["normalized"] = (
+            normalized.get("unit") == "requests"
+            and normalized.get("tags") == {"http.route": "/x", "badkey": "v"}
+        )
 
         with strelton.start_span("metric-span"):
             distribution(

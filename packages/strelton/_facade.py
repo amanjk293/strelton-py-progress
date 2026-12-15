@@ -1,11 +1,9 @@
 from __future__ import annotations
 
 import contextlib
-import itertools
 import logging
 import os
 import random
-import select
 import signal
 import sys
 import threading
@@ -45,15 +43,13 @@ from .core.scopes import scope as _scope
 from .core.stack import capture_exception as exception_snapshot
 from .observability.logging_bridge import StreltonLoggingHandler, install_logging, uninstall_logging
 from .observability.transport import Priority, Transport, TransportConfig
-from .ops.inventory import install_exit_hook
 from .ops.remote_config import RemoteConfig
 from .runtime.process import install_fork_handler, process_identity
 from .runtime.reloader import detect_reloader
 
 _LOCK = threading.Lock()
 _EVENT_ID_RNG = threading.local()
-_YIELD_COUNTER = itertools.count()
-_YIELD_EVERY = 2
+_DELIVERING = threading.local()
 _state: Optional[_State] = None
 _INIT_ATTEMPTS = 0
 _DUPLICATE_INITS = 0
@@ -167,6 +163,58 @@ def _after_fork(identity: Any) -> None:
     state.deduplicator.after_fork()
 
 
+def _install_ai_instrumentation(
+    sink: Callable[[dict[str, Any]], None],
+) -> None:
+    with contextlib.suppress(Exception):
+        from .ai.ai import PriceTable, instrument_ai_modules
+
+        instrument_ai_modules(price_table=PriceTable.with_defaults(), handler=sink)
+    with contextlib.suppress(Exception):
+        from .ai.langchain import instrument_langchain
+
+        instrument_langchain()
+    with contextlib.suppress(Exception):
+        from .ai.agent_frameworks import instrument_agent_frameworks
+
+        instrument_agent_frameworks(handler=sink)
+    with contextlib.suppress(Exception):
+        from .ai.llamaindex import instrument_llamaindex
+
+        instrument_llamaindex()
+    with contextlib.suppress(Exception):
+        from .ai.vector_stores import install_vector_store_instrumentation
+
+        install_vector_store_instrumentation(handler=sink)
+
+
+def _install_ai_when_loaded(
+    sink: Callable[[dict[str, Any]], None],
+    *,
+    explicit: bool,
+) -> None:
+    from ._ai_roots import AI_ROOTS
+
+    loaded = any(root in sys.modules for root in AI_ROOTS)
+    if explicit or loaded:
+        _install_ai_instrumentation(sink)
+        return
+    from .core.import_hook import register_import_callback
+
+    installed = False
+
+    def _on_ai_import(name: str) -> None:
+        nonlocal installed
+        if installed or _state is None:
+            return
+        if not any(name == root or name.startswith(root + ".") for root in AI_ROOTS):
+            return
+        installed = True
+        _install_ai_instrumentation(sink)
+
+    register_import_callback(_on_ai_import)
+
+
 def init(
     dsn: Optional[str] = None,
     *,
@@ -254,9 +302,11 @@ def init(
             "breaker_reset",
             "breaker_threshold",
             "compress",
+            "compression_level",
             "client_reports",
             "enqueue_timeout",
             "headers",
+            "keepalive",
             "max_backoff",
             "max_queue",
             "max_retries",
@@ -282,9 +332,11 @@ def init(
     logger = debug_logger(config)
     effective_sample_rate, effective_traces = _effective_rates(config, remote_config)
     breadcrumb_limit = _effective_breadcrumbs(config, remote_config)
-    import_snapshot = (
-        install_exit_hook(config.importtime_path) if config.importtime_path else None
-    )
+    import_snapshot = None
+    if config.importtime_path:
+        from .ops.inventory import install_exit_hook
+
+        import_snapshot = install_exit_hook(config.importtime_path)
 
     def sink(event: dict[str, Any]) -> None:
         state = _state
@@ -370,26 +422,14 @@ def init(
         from .integrations.db import instrument_sqlite3_module
 
         instrument_sqlite3_module()
-    with contextlib.suppress(Exception):
-        from .ai.ai import PriceTable, instrument_ai_modules
-
-        instrument_ai_modules(price_table=PriceTable.with_defaults(), handler=sink)
-    with contextlib.suppress(Exception):
-        from .ai.langchain import instrument_langchain
-
-        instrument_langchain()
-    with contextlib.suppress(Exception):
-        from .ai.agent_frameworks import instrument_agent_frameworks
-
-        instrument_agent_frameworks(handler=sink)
-    with contextlib.suppress(Exception):
-        from .ai.llamaindex import instrument_llamaindex
-
-        instrument_llamaindex()
-    with contextlib.suppress(Exception):
-        from .ai.vector_stores import install_vector_store_instrumentation
-
-        install_vector_store_instrumentation(handler=sink)
+    ai_option = options.get("instrument_ai")
+    ai_enabled = (
+        bool(options.get("default_integrations", True))
+        if ai_option is None
+        else bool(ai_option)
+    )
+    if ai_enabled:
+        _install_ai_when_loaded(sink, explicit=ai_option is True)
     with contextlib.suppress(Exception):
         from .integrations.messaging_auto import install_messaging_instrumentation
 
@@ -412,7 +452,7 @@ def init(
     with contextlib.suppress(Exception):
         from .runtime.crashfiles import deliver_crash_files
 
-        deliver_crash_files()
+        deliver_crash_files(background=True)
     _install_lifecycle_handlers()
     return True
 
@@ -492,7 +532,7 @@ def capture_event(
     if state is None:
         return None
     priority = scope_kwargs.pop("priority", Priority.DEFAULT)
-    prepared = dict(event)
+    prepared = event.copy()
     if hint:
         prepared.setdefault("hint", dict(hint))
     prepared.update(scope_kwargs)
@@ -814,13 +854,24 @@ def withdraw_consent(categories: Optional[Iterable[str]] = None) -> None:
 
 
 def flush(timeout: Optional[float] = None) -> bool:
+    from .runtime.crashfiles import wait_for_background
+
+    started = time.monotonic()
+    wait_for_background(timeout)
     state = _state
     if state is None:
         return True
-    return state.transport.flush(timeout)
+    remaining = (
+        None if timeout is None else max(0.0, timeout - (time.monotonic() - started))
+    )
+    return state.transport.flush(remaining)
 
 
 def flush_report(timeout: Optional[float] = None) -> dict[str, Any]:
+    from .runtime.crashfiles import wait_for_background
+
+    started = time.monotonic()
+    wait_for_background(timeout)
     state = _state
     if state is None:
         return {
@@ -832,13 +883,22 @@ def flush_report(timeout: Optional[float] = None) -> dict[str, Any]:
             "drop_reasons": {},
             "elapsed": 0.0,
         }
-    return state.transport.flush_report(timeout)
+    remaining = (
+        None if timeout is None else max(0.0, timeout - (time.monotonic() - started))
+    )
+    return state.transport.flush_report(remaining)
 
 
 def close(timeout: Optional[float] = 5.0) -> dict[str, Any]:
     global _state
     from .observability.tracing import configure_tracing, set_span_sink
+    from .runtime.crashfiles import wait_for_background
 
+    started = time.monotonic()
+    wait_for_background(timeout)
+    remaining_timeout = (
+        None if timeout is None else max(0.0, timeout - (time.monotonic() - started))
+    )
     set_span_sink(None)
     configure_tracing(False)
     result: Optional[dict[str, Any]] = None
@@ -848,7 +908,7 @@ def close(timeout: Optional[float] = 5.0) -> dict[str, Any]:
         if state is not None:
             state.hooks.uninstall()
             uninstall_logging(state.breadcrumb_handler)
-            result = state.transport.close(timeout)
+            result = state.transport.close(remaining_timeout)
     breadcrumb_clear()
     _restore_lifecycle_handlers()
     if result is not None:
@@ -968,6 +1028,17 @@ def _remote_rate(remote: RemoteConfig, kind: str) -> Optional[float]:
     return float(value) if isinstance(value, (int, float)) else None
 
 
+def _crumb_timestamp(crumb: dict[str, Any]) -> float:
+    value = crumb.get("timestamp", 0.0)
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        try:
+            return float(value.timestamp())
+        except (AttributeError, TypeError, ValueError):
+            return 0.0
+
+
 def _effective_breadcrumbs(config: Config, remote: Optional[RemoteConfig]) -> int:
     if remote is None:
         return config.max_breadcrumbs
@@ -999,13 +1070,6 @@ def _record_init_attempt() -> int:
         return _DUPLICATE_INITS
 
 
-def _yield_gil() -> None:
-    if next(_YIELD_COUNTER) % _YIELD_EVERY:
-        return
-    with contextlib.suppress(Exception):
-        select.select((), (), (), 0)
-
-
 def _redact_attachment_metadata(
     redactor: Any,
     attachments: Any,
@@ -1030,7 +1094,20 @@ def _deliver(
     event: dict[str, Any],
     priority: Priority,
 ) -> dict[str, Any]:
-    _yield_gil()
+    if getattr(_DELIVERING, "active", False):
+        return _enrich(event)
+    _DELIVERING.active = True
+    try:
+        return _deliver_inner(state, event, priority)
+    finally:
+        _DELIVERING.active = False
+
+
+def _deliver_inner(
+    state: _State,
+    event: dict[str, Any],
+    priority: Priority,
+) -> dict[str, Any]:
     enriched = _enrich(event)
     decision = state.error_filter.classify(enriched)
     if decision.drop:
@@ -1041,17 +1118,6 @@ def _deliver(
         telemetry.TELEMETRY.drop("filter")
         return enriched
     enriched = pruned
-    if enriched.get("event_type") == "exception":
-        fingerprint = event_fingerprint(enriched)
-        result = state.deduplicator.check(fingerprint)
-        if result.suppressed:
-            telemetry.TELEMETRY.drop("dedupe")
-            return enriched
-        if result.suppressed_count:
-            enriched["dedupe"] = {
-                "fingerprint": fingerprint,
-                "suppressed": result.suppressed_count,
-            }
     if not allows(_category(enriched)):
         telemetry.TELEMETRY.drop("consent")
         return enriched
@@ -1062,10 +1128,24 @@ def _deliver(
     ):
         telemetry.TELEMETRY.drop("sample")
         return enriched
+    dedupe_fingerprint = ""
+    if enriched.get("event_type") == "exception":
+        dedupe_fingerprint = event_fingerprint(enriched)
+        result = state.deduplicator.check(dedupe_fingerprint)
+        if result.suppressed:
+            telemetry.TELEMETRY.drop("dedupe")
+            return enriched
+        if result.suppressed_count:
+            enriched["dedupe"] = {
+                "fingerprint": dedupe_fingerprint,
+                "suppressed": result.suppressed_count,
+            }
     attachments = enriched.pop("attachments", None)
     redacted = state.redactor.redact(enriched)
     if not isinstance(redacted, dict):
         telemetry.TELEMETRY.drop("redaction")
+        if dedupe_fingerprint:
+            state.deduplicator.reset(dedupe_fingerprint)
         return {
             "event_id": str(enriched.get("event_id", "")),
             "type": "redaction_error",
@@ -1100,10 +1180,15 @@ def _deliver(
             return enriched
         if processed is None:
             telemetry.TELEMETRY.drop("before_send")
+            if dedupe_fingerprint:
+                state.deduplicator.reset(dedupe_fingerprint)
             enriched["_dropped"] = True
             return enriched
         if not isinstance(processed, dict):
             telemetry.TELEMETRY.drop("before_send")
+            if dedupe_fingerprint:
+                state.deduplicator.reset(dedupe_fingerprint)
+            enriched["_dropped"] = True
             return enriched
         enriched = processed
     state.last_event_id = str(enriched.get("event_id", "")) or None
@@ -1114,12 +1199,14 @@ def _deliver(
             telemetry.TELEMETRY.drop("handler")
     if not state.transport.send(enriched, priority):
         telemetry.TELEMETRY.drop("queue_full")
+        if dedupe_fingerprint:
+            state.deduplicator.reset(dedupe_fingerprint)
     telemetry.TELEMETRY.increment("events_enqueued")
     return enriched
 
 
 def _enrich(event: dict[str, Any]) -> dict[str, Any]:
-    enriched = dict(event)
+    enriched = event.copy()
     if "frames" in event and "suppressed_context" in event:
         enriched.setdefault("event_type", "exception")
     elif event.get("type") == "message":
@@ -1177,11 +1264,20 @@ def _enrich(event: dict[str, Any]) -> dict[str, Any]:
             ]
         }
     enriched["sdk"] = {"name": "strelton-python", "version": __version__}
-    enriched.setdefault("breadcrumbs", list(breadcrumb_snapshot()))
+    if enriched.get("event_type") in {"exception", "message"}:
+        crumbs = list(breadcrumb_snapshot())
+        if len(crumbs) > 1 and any(
+            _crumb_timestamp(crumbs[index])
+            > _crumb_timestamp(crumbs[index + 1])
+            for index in range(len(crumbs) - 1)
+        ):
+            crumbs.sort(key=_crumb_timestamp)
+        enriched.setdefault("breadcrumbs", crumbs)
     state = _state
     if state is not None:
         enriched["environment"] = state.config.environment
-        enriched["release"] = state.config.release
+        if state.config.release:
+            enriched["release"] = state.config.release
         if state.server_name:
             enriched.setdefault("server_name", state.server_name)
         if state.dist:

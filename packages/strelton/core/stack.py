@@ -311,11 +311,24 @@ def _frames(
     except Exception:
         tb = None
     for frame, lineno in traceback.walk_tb(tb):
+        if _traceback_hidden(frame):
+            continue
         if len(frames) >= max_frames:
             truncated = True
             break
         frames.append(_frame_info(frame, lineno, roots))
     return frames, truncated
+
+
+def _traceback_hidden(frame: Any) -> bool:
+    code = frame.f_code
+    names = code.co_varnames
+    if "__tracebackhide__" not in names and "__tracebackhide__" not in code.co_freevars:
+        return False
+    try:
+        return bool(frame.f_locals.get("__tracebackhide__", False))
+    except Exception:
+        return False
 
 
 def _frame_info(frame: Any, lineno: int, roots: tuple[str, ...]) -> dict[str, Any]:

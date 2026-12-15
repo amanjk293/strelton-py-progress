@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import functools
 import sys
 import time
@@ -144,9 +145,10 @@ def aiohttp_middleware(
             event["status"] = int(getattr(response, "status", 0) or 0)
             return response
         except BaseException as exc:
-            event["exception"] = capture_exception(exc)
-            if span is not None:
-                span.set_status("error", type(exc).__name__)
+            if not _clean_exit(exc):
+                event["exception"] = capture_exception(exc)
+                if span is not None:
+                    span.set_status("error", type(exc).__name__)
             raise
         finally:
             _finish(event, span, started, on_event)
@@ -215,14 +217,21 @@ def tornado_middleware(
             with isolation(request_id=request_id, http_method=method, http_path=path):
                 return await function(request_handler, *args, **kwargs)
         except BaseException as exc:
-            event["exception"] = capture_exception(exc)
-            if span is not None:
-                span.set_status("error", type(exc).__name__)
+            if not _clean_exit(exc):
+                event["exception"] = capture_exception(exc)
+                if span is not None:
+                    span.set_status("error", type(exc).__name__)
             raise
         finally:
             _finish(event, span, started, handler)
 
     return wrapper
+
+
+def _clean_exit(exc: BaseException) -> bool:
+    if isinstance(exc, (KeyboardInterrupt, GeneratorExit, asyncio.CancelledError)):
+        return True
+    return isinstance(exc, SystemExit) and exc.code in (None, 0)
 
 
 def _event(framework: str, request_id: str, method: str, path: str) -> dict[str, Any]:
@@ -267,6 +276,7 @@ def _finish(
     event["duration_ms"] = round((time.perf_counter() - started) * 1000.0, 3)
     if span is not None:
         span.set_attribute("http.status_code", event["status"])
+        span.set_attribute("http.response.status_code", event["status"])
         if event["status"] >= 500:
             span.set_status("error", f"HTTP {event['status']}")
         elif event["status"]:

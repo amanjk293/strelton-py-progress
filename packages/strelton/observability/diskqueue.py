@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 import threading
@@ -33,6 +34,9 @@ class DiskQueue:
         init=False,
         repr=False,
     )
+    _count: int = field(default=0, init=False, repr=False)
+    _bytes: int = field(default=0, init=False, repr=False)
+    _names: list[str] = field(default_factory=list, init=False, repr=False)
 
     def __post_init__(self) -> None:
         if self.max_events < 1:
@@ -60,10 +64,9 @@ class DiskQueue:
         if self.cipher is not None:
             raw = self.cipher[0](raw)
         with self._lock:
-            files = self._files()
-            if len(files) >= self.max_events:
+            if self._count >= self.max_events:
                 raise DiskQueueError("disk queue is full")
-            if sum(path.stat().st_size for path in files) + len(raw) > self.max_bytes:
+            if self._bytes + len(raw) > self.max_bytes:
                 raise DiskQueueError("disk queue byte limit reached")
             identifier = f"{time.time_ns():020d}-{uuid.uuid4().hex[:12]}"
             target = self.path / f"{identifier}{_SUFFIX}"
@@ -72,6 +75,9 @@ class DiskQueue:
             if self.fsync:
                 _sync_file(temporary)
             os.replace(temporary, target)
+            self._count += 1
+            self._bytes += len(raw)
+            self._names.append(identifier)
             if self.fsync:
                 _sync_dir(self.path)
         return identifier
@@ -79,9 +85,10 @@ class DiskQueue:
     def peek(self, limit: int = 10) -> list[QueueItem]:
         bound = max(1, int(limit))
         with self._lock:
-            paths = self._files()[:bound]
+            names = self._names[:bound]
         items: list[QueueItem] = []
-        for path in paths:
+        for identifier in names:
+            path = self.path / f"{identifier}{_SUFFIX}"
             try:
                 raw = path.read_bytes()
                 if self.cipher is not None:
@@ -91,7 +98,7 @@ class DiskQueue:
                 raise DiskQueueError(f"queue item {path.name} is invalid") from exc
             if not isinstance(payload, dict):
                 raise DiskQueueError(f"queue item {path.name} is not an object")
-            items.append(QueueItem(path.stem, payload))
+            items.append(QueueItem(identifier, payload))
         return items
 
     def ack(self, item: Any) -> bool:
@@ -99,9 +106,14 @@ class DiskQueue:
         path = self.path / f"{identifier}{_SUFFIX}"
         with self._lock:
             try:
+                size = path.stat().st_size
                 path.unlink()
             except FileNotFoundError:
                 return False
+            self._count = max(0, self._count - 1)
+            self._bytes = max(0, self._bytes - size)
+            with contextlib.suppress(ValueError):
+                self._names.remove(identifier)
             if self.fsync:
                 _sync_dir(self.path)
         return True
@@ -114,31 +126,46 @@ class DiskQueue:
             except OSError:
                 continue
             removed += 1
+        with self._lock:
+            self._rebuild_stats()
         return removed
 
     def purge(self) -> int:
         removed = 0
         with self._lock:
-            for path in self._files():
+            for identifier in list(self._names):
+                path = self.path / f"{identifier}{_SUFFIX}"
                 try:
+                    size = path.stat().st_size
                     path.unlink()
                 except OSError:
                     continue
                 removed += 1
+                self._count = max(0, self._count - 1)
+                self._bytes = max(0, self._bytes - size)
+                with contextlib.suppress(ValueError):
+                    self._names.remove(identifier)
             if self.fsync:
                 _sync_dir(self.path)
         return removed
 
     def stats(self) -> dict[str, int]:
         with self._lock:
-            files = self._files()
-            return {
-                "events": len(files),
-                "bytes": sum(path.stat().st_size for path in files),
-            }
+            return {"events": self._count, "bytes": self._bytes}
 
     def close(self) -> None:
         return None
+
+    def _rebuild_stats(self) -> None:
+        files = self._files()
+        self._names = [path.stem for path in files]
+        self._count = len(files)
+        self._bytes = 0
+        for path in files:
+            try:
+                self._bytes += path.stat().st_size
+            except OSError:
+                continue
 
     def _files(self) -> list[Path]:
         return sorted(

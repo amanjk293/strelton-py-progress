@@ -1,4 +1,3 @@
-import asyncio
 import contextlib
 import sys
 import threading
@@ -18,10 +17,8 @@ class Hooks:
         self._original_excepthook: Optional[Callable[..., Any]] = None
         self._original_threading_hook: Optional[Callable[[Any], Any]] = None
         self._original_unraisable_hook: Optional[Callable[[Any], Any]] = None
-        self._loop: Optional[asyncio.AbstractEventLoop] = None
-        self._original_loop_handler: Optional[
-            Callable[[asyncio.AbstractEventLoop, dict[str, Any]], Any]
-        ] = None
+        self._loop: Optional[Any] = None
+        self._original_loop_handler: Optional[Callable[[Any, dict[str, Any]], Any]] = None
         self._excepthook_bound = self._excepthook
         self._threading_hook_bound = self._threading_hook
         self._unraisable_hook_bound = self._unraisable_hook
@@ -29,7 +26,7 @@ class Hooks:
 
     def install(
         self,
-        asyncio_loop: Optional[asyncio.AbstractEventLoop] = None,
+        asyncio_loop: Optional[Any] = None,
     ) -> None:
         with self._lock:
             if self._installed:
@@ -42,10 +39,13 @@ class Hooks:
             sys.unraisablehook = self._unraisable_hook_bound
             loop = asyncio_loop
             if loop is None:
-                try:
-                    loop = asyncio.get_running_loop()
-                except RuntimeError:
-                    loop = None
+                module = sys.modules.get("asyncio")
+                getter = getattr(module, "get_running_loop", None) if module else None
+                if getter is not None:
+                    try:
+                        loop = getter()
+                    except RuntimeError:
+                        loop = None
             if loop is not None:
                 self._loop = loop
                 self._original_loop_handler = loop.get_exception_handler()
@@ -146,7 +146,7 @@ class Hooks:
 
     def _asyncio_handler(
         self,
-        loop: asyncio.AbstractEventLoop,
+        loop: Any,
         context: dict[str, Any],
     ) -> None:
         exc = context.get("exception")
@@ -175,7 +175,7 @@ class Hooks:
 
 def install_hooks(
     handler: _Handler,
-    asyncio_loop: Optional[asyncio.AbstractEventLoop] = None,
+    asyncio_loop: Optional[Any] = None,
 ) -> Hooks:
     hooks = Hooks(handler)
     hooks.install(asyncio_loop)

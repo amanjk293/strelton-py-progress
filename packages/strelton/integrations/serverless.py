@@ -1,9 +1,12 @@
+import asyncio
 import functools
 import inspect
 import os
 import time
 from collections.abc import Mapping
 from typing import Any, Callable, Optional
+
+from strelton.core.scopes import isolation
 
 _MODULE_START = time.monotonic()
 _COLD = True
@@ -43,27 +46,29 @@ def azure_function_handler(
 
             @functools.wraps(target)
             async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
-                _before_azure_invocation(args, kwargs)
-                try:
-                    return await target(*args, **kwargs)
-                except BaseException as exc:
-                    _capture(exc)
-                    raise
-                finally:
-                    flush_azure(flush_timeout)
+                with isolation():
+                    _before_azure_invocation(args, kwargs)
+                    try:
+                        return await target(*args, **kwargs)
+                    except BaseException as exc:
+                        _capture(exc)
+                        raise
+                    finally:
+                        flush_azure(flush_timeout)
 
             return async_wrapper
 
         @functools.wraps(target)
         def wrapper(*args: Any, **kwargs: Any) -> Any:
-            _before_azure_invocation(args, kwargs)
-            try:
-                return target(*args, **kwargs)
-            except BaseException as exc:
-                _capture(exc)
-                raise
-            finally:
-                flush_azure(flush_timeout)
+            with isolation():
+                _before_azure_invocation(args, kwargs)
+                try:
+                    return target(*args, **kwargs)
+                except BaseException as exc:
+                    _capture(exc)
+                    raise
+                finally:
+                    flush_azure(flush_timeout)
 
         return wrapper
 
@@ -91,27 +96,29 @@ def lambda_handler(
 
             @functools.wraps(target)
             async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
-                _before_invocation(args, kwargs)
-                try:
-                    return await target(*args, **kwargs)
-                except BaseException as exc:
-                    _capture(exc)
-                    raise
-                finally:
-                    flush_lambda(flush_timeout)
+                with isolation():
+                    _before_invocation(args, kwargs)
+                    try:
+                        return await target(*args, **kwargs)
+                    except BaseException as exc:
+                        _capture(exc)
+                        raise
+                    finally:
+                        flush_lambda(flush_timeout)
 
             return async_wrapper
 
         @functools.wraps(target)
         def wrapper(*args: Any, **kwargs: Any) -> Any:
-            _before_invocation(args, kwargs)
-            try:
-                return target(*args, **kwargs)
-            except BaseException as exc:
-                _capture(exc)
-                raise
-            finally:
-                flush_lambda(flush_timeout)
+            with isolation():
+                _before_invocation(args, kwargs)
+                try:
+                    return target(*args, **kwargs)
+                except BaseException as exc:
+                    _capture(exc)
+                    raise
+                finally:
+                    flush_lambda(flush_timeout)
 
         return wrapper
 
@@ -161,6 +168,10 @@ def _capture_cold_start(context: Any, runtime: str = "aws_lambda") -> None:
 
 
 def _capture(exc: BaseException) -> None:
+    if isinstance(exc, (KeyboardInterrupt, GeneratorExit, asyncio.CancelledError)):
+        return
+    if isinstance(exc, SystemExit) and exc.code in (None, 0):
+        return
     import strelton
 
     try:
