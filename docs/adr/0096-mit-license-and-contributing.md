@@ -15,7 +15,10 @@ standard permissive license.
 - Update package metadata and classifiers to MIT.
 - Add `CONTRIBUTING.md` covering setup, verification, code expectations,
   security reporting and contribution licensing.
-- Link the contribution guide and license from the README.
+- Add a Contributor Covenant code of conduct and a security policy with
+  private vulnerability reporting.
+- Link the contribution guide, code of conduct, security policy and license
+  from the README.
 
 ## Consequences
 

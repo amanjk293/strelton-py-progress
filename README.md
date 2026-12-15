@@ -894,6 +894,9 @@ and is not presented here as available until its drill passes.
 
 See [CONTRIBUTING.md](https://github.com/strelton/py/blob/HEAD/CONTRIBUTING.md)
 for development setup, the verification gate and pull request expectations.
+Participation is governed by the
+[Code of Conduct](https://github.com/strelton/py/blob/HEAD/CODE_OF_CONDUCT.md).
+Report vulnerabilities through [SECURITY.md](https://github.com/strelton/py/blob/HEAD/SECURITY.md).
 Repository rules live in
 [`agent.md`](https://github.com/strelton/py/blob/HEAD/agent.md).
 

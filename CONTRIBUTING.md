@@ -11,8 +11,9 @@ are accepted under the same terms.
   lazy-loaded and must not be imported by the core runtime.
 - Never include credentials, customer data or production DSNs in issues,
   commits, tests or fixtures.
+- Follow the [Code of Conduct](CODE_OF_CONDUCT.md) in all project spaces.
 - Report security vulnerabilities through the repository's private security
-  advisory flow instead of a public issue.
+  advisory flow instead of a public issue. See [SECURITY.md](SECURITY.md).
 
 ## Development setup
 
