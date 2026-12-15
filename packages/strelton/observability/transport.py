@@ -23,7 +23,7 @@ from strelton import __version__
 from .diskqueue import DiskQueue, QueueItem
 from .tracing import _suppress_http_requests
 
-_ENVELOPE_FALLBACK = frozenset({400, 404, 405, 413, 415, 422})
+_ENVELOPE_FALLBACK = frozenset({400, 404, 405, 415, 422})
 _ENVELOPE_TYPE = "application/x-sentry-envelope"
 
 
@@ -169,7 +169,12 @@ class Transport:
                     name=f"strelton-transport-{index}",
                     daemon=True,
                 )
-                thread.start()
+                try:
+                    thread.start()
+                except RuntimeError:
+                    with self._lock:
+                        self._failures += 1
+                    break
                 alive.append(thread)
             self._threads = alive
 
@@ -342,7 +347,13 @@ class Transport:
                 if not self._at_exit:
                     break
                 batch = self._at_exit[: self._config.batch_size]
-            self._deliver_batch(batch)
+            try:
+                self._deliver_batch(batch)
+            except Exception:
+                with self._lock:
+                    self._failures += 1
+                self._record_drop("flush_error", len(batch))
+                break
             with self._lock:
                 del self._at_exit[: len(batch)]
         while self._spool_pending() and (
@@ -681,6 +692,10 @@ class Transport:
                 self._failed += failed
                 if permanent:
                     self._rejected += failed
+                    self._dropped += failed
+                    self._drop_reasons["send_error"] = (
+                        self._drop_reasons.get("send_error", 0) + failed
+                    )
                 else:
                     self._failures += 1
                     if self._failures >= self._config.breaker_threshold:
@@ -700,7 +715,12 @@ class Transport:
         with self._lock:
             if self._rate_limits.get("*", 0.0) > now:
                 return True
-            return bool(category and self._rate_limits.get(category, 0.0) > now)
+            if category is None:
+                return False
+            for key in _rate_limit_categories(category):
+                if self._rate_limits.get(key, 0.0) > now:
+                    return True
+            return False
 
     def _apply_rate_limit(
         self,
@@ -726,8 +746,11 @@ class Transport:
             return self._send_individual(events)
         if self._envelope_supported is False:
             return self._send_individual(events)
-        sizes = [_encoded_size(event) for event in events]
-        if len(events) > 1 and sum(sizes) > self._config.batch_bytes:
+        try:
+            payload = _encode_envelope(events)
+        except Exception:
+            return self._send_individual(events)
+        if len(events) > 1 and len(payload) > self._config.batch_bytes:
             midpoint = max(1, len(events) // 2)
             first = self._send_batch(events[:midpoint])
             second = self._send_batch(events[midpoint:])
@@ -736,14 +759,22 @@ class Transport:
                 first[1] and second[1],
                 first[2] + second[2],
             )
-        ok, permanent, status = self._send_envelope_with_retry(events)
+        ok, permanent, status = self._send_envelope_with_retry(events, payload)
         if ok:
             return True, False, [True] * len(events)
-        if status == -1 or (
-            self._config.wire_format == "auto" and status in _ENVELOPE_FALLBACK
-        ):
-            if status in _ENVELOPE_FALLBACK:
-                self._envelope_supported = False
+        if status == 413 and len(events) > 1:
+            middle = len(events) // 2
+            left = self._send_batch(events[:middle])
+            right = self._send_batch(events[middle:])
+            return (
+                left[0] and right[0],
+                left[1] and right[1],
+                left[2] + right[2],
+            )
+        if status == 413 and self._config.wire_format == "auto":
+            return self._send_individual(events)
+        if self._config.wire_format == "auto" and status in _ENVELOPE_FALLBACK:
+            self._envelope_supported = False
             return self._send_individual(events)
         return False, permanent, [False] * len(events)
 
@@ -784,13 +815,13 @@ class Transport:
         return False, False
 
     def _send_envelope_with_retry(
-        self, events: list[dict[str, Any]]
+        self, events: list[dict[str, Any]], payload: bytes
     ) -> tuple[bool, bool, int]:
         attempts = max(0, self._config.max_retries) + 1
         for attempt in range(attempts):
             if self._rate_limit_active():
                 return False, False, 0
-            ok, retry_after, retryable, status = self._post_envelope(events)
+            ok, retry_after, retryable, status = self._post_envelope(events, payload)
             if ok:
                 return True, False, status
             if not retryable:
@@ -828,12 +859,8 @@ class Transport:
         )[:3]
 
     def _post_envelope(
-        self, events: list[dict[str, Any]]
+        self, events: list[dict[str, Any]], payload: bytes
     ) -> tuple[bool, Optional[float], bool, int]:
-        try:
-            payload = _encode_envelope(events)
-        except Exception:
-            return False, None, False, -1
         compressed = (
             bool(self._config.compress)
             and self._config.compression_level > 0
@@ -1121,6 +1148,22 @@ class Transport:
         self._wire_version = version
 
 
+_RATE_LIMIT_ALIASES = {
+    "transaction": ("transaction", "span"),
+    "span": ("span", "transaction"),
+    "session": ("session", "sessions"),
+    "sessions": ("sessions", "session"),
+    "trace_metric": ("trace_metric", "metric_bucket"),
+    "metric_bucket": ("metric_bucket", "trace_metric"),
+    "log_item": ("log_item", "log"),
+    "log": ("log", "log_item"),
+}
+
+
+def _rate_limit_categories(category: str) -> tuple[str, ...]:
+    return _RATE_LIMIT_ALIASES.get(category, (category,))
+
+
 def _event_category(event: dict[str, Any]) -> str:
     event_type = str(event.get("event_type") or event.get("type") or "").lower()
     if event_type in {"exception", "message", "crash", "asyncio", "redaction_error"}:
@@ -1216,14 +1259,6 @@ def _rate_limit_windows(value: Optional[str]) -> list[tuple[str, float]]:
         for category in categories:
             windows.append((category.strip() or "*", seconds))
     return windows
-
-
-def _encoded_size(event: dict[str, Any]) -> int:
-    try:
-        payload = _normalize_envelope_payload(event)
-        return len(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
-    except Exception:
-        return 0
 
 
 _ENVELOPE_ITEM_TYPES = {

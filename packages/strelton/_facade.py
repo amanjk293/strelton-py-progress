@@ -531,7 +531,7 @@ def capture_event(
     if state is None:
         return None
     priority = scope_kwargs.pop("priority", Priority.DEFAULT)
-    prepared = dict(event)
+    prepared = event.copy()
     if hint:
         prepared.setdefault("hint", dict(hint))
     prepared.update(scope_kwargs)
@@ -1092,17 +1092,6 @@ def _deliver(
         telemetry.TELEMETRY.drop("filter")
         return enriched
     enriched = pruned
-    if enriched.get("event_type") == "exception":
-        fingerprint = event_fingerprint(enriched)
-        result = state.deduplicator.check(fingerprint)
-        if result.suppressed:
-            telemetry.TELEMETRY.drop("dedupe")
-            return enriched
-        if result.suppressed_count:
-            enriched["dedupe"] = {
-                "fingerprint": fingerprint,
-                "suppressed": result.suppressed_count,
-            }
     if not allows(_category(enriched)):
         telemetry.TELEMETRY.drop("consent")
         return enriched
@@ -1113,10 +1102,24 @@ def _deliver(
     ):
         telemetry.TELEMETRY.drop("sample")
         return enriched
+    dedupe_fingerprint = ""
+    if enriched.get("event_type") == "exception":
+        dedupe_fingerprint = event_fingerprint(enriched)
+        result = state.deduplicator.check(dedupe_fingerprint)
+        if result.suppressed:
+            telemetry.TELEMETRY.drop("dedupe")
+            return enriched
+        if result.suppressed_count:
+            enriched["dedupe"] = {
+                "fingerprint": dedupe_fingerprint,
+                "suppressed": result.suppressed_count,
+            }
     attachments = enriched.pop("attachments", None)
     redacted = state.redactor.redact(enriched)
     if not isinstance(redacted, dict):
         telemetry.TELEMETRY.drop("redaction")
+        if dedupe_fingerprint:
+            state.deduplicator.reset(dedupe_fingerprint)
         return {
             "event_id": str(enriched.get("event_id", "")),
             "type": "redaction_error",
@@ -1151,6 +1154,8 @@ def _deliver(
             return enriched
         if processed is None:
             telemetry.TELEMETRY.drop("before_send")
+            if dedupe_fingerprint:
+                state.deduplicator.reset(dedupe_fingerprint)
             enriched["_dropped"] = True
             return enriched
         if not isinstance(processed, dict):
@@ -1165,12 +1170,14 @@ def _deliver(
             telemetry.TELEMETRY.drop("handler")
     if not state.transport.send(enriched, priority):
         telemetry.TELEMETRY.drop("queue_full")
+        if dedupe_fingerprint:
+            state.deduplicator.reset(dedupe_fingerprint)
     telemetry.TELEMETRY.increment("events_enqueued")
     return enriched
 
 
 def _enrich(event: dict[str, Any]) -> dict[str, Any]:
-    enriched = dict(event)
+    enriched = event.copy()
     if "frames" in event and "suppressed_context" in event:
         enriched.setdefault("event_type", "exception")
     elif event.get("type") == "message":
@@ -1229,7 +1236,10 @@ def _enrich(event: dict[str, Any]) -> dict[str, Any]:
         }
     enriched["sdk"] = {"name": "strelton-python", "version": __version__}
     if enriched.get("event_type") in {"exception", "message"}:
-        enriched.setdefault("breadcrumbs", list(breadcrumb_snapshot()))
+        crumbs = list(breadcrumb_snapshot())
+        if len(crumbs) > 1:
+            crumbs.sort(key=lambda crumb: crumb.get("timestamp", 0.0))
+        enriched.setdefault("breadcrumbs", crumbs)
     state = _state
     if state is not None:
         enriched["environment"] = state.config.environment

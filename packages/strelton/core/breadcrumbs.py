@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime
 import threading
 import time
 from collections import deque
@@ -55,7 +56,7 @@ def add_breadcrumb(
 ) -> bool:
     try:
         record: dict[str, Any] = {
-            "timestamp": time.time() if timestamp is None else float(timestamp),
+            "timestamp": time.time() if timestamp is None else _timestamp(timestamp),
             "category": str(category)[:64],
             "message": _message(message),
             "level": str(level)[:16],
@@ -121,6 +122,12 @@ def record_db(operation: str, target: str, duration_ms: float) -> None:
 
 def logging_enabled() -> bool:
     return _LOGGING_ENABLED
+
+
+def _timestamp(value: Any) -> float:
+    if isinstance(value, datetime.datetime):
+        return value.timestamp()
+    return float(value)
 
 
 def _message(value: Any) -> str:

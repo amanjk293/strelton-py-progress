@@ -79,6 +79,10 @@ class Deduplicator:
         with self._lock:
             self._records.clear()
 
+    def reset(self, fingerprint: str) -> None:
+        with self._lock:
+            self._records.pop(fingerprint, None)
+
     def after_fork(self) -> None:
         self._lock = threading.Lock()
         self._records.clear()
