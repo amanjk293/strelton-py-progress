@@ -52,9 +52,8 @@ runtime behavior, integrations and release tooling.
 
 ## Code expectations
 
-- Follow the repository rules in [`agent.md`](agent.md). In particular, the
-  runtime stays dependency-free, redaction cannot be disabled, and failures
-  must never escape into the host application.
+- Keep the runtime dependency-free, leave redaction enabled and never let
+  failures escape into the host application.
 - Keep commits focused and use the form `area: imperative summary`.
 - Add a `CHANGELOG.md` entry for user-visible changes.
 - Update the README or CHANGELOG when a public contract, wire field or

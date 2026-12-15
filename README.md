@@ -4,7 +4,7 @@
 
 [![PyPI](https://img.shields.io/pypi/v/strelton.svg)](https://pypi.org/project/strelton/)
 [![Python](https://img.shields.io/pypi/pyversions/strelton.svg)](https://pypi.org/project/strelton/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/strelton/py/blob/1.4-phase1/LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/strelton/py/blob/master/LICENSE)
 [![Typed](https://img.shields.io/badge/typing-py.typed-blue.svg)](https://peps.python.org/pep-0561/)
 
 Strelton captures errors, logs, traces, metrics, sessions and job check-ins
@@ -25,68 +25,6 @@ python -m pip install "strelton[jobs]"
 python -m pip install "strelton[databases]"
 python -m pip install "strelton[ai]"
 python -m pip install "strelton[all]"
-```
-
-## Quick start
-
-```python
-import strelton
-
-events = []
-
-strelton.init(
-    dsn="https://bra_pub_example@localhost/1",
-    environment="development",
-    release="local",
-    dry_run=True,
-    handler=events.append,
-)
-
-try:
-    1 / 0
-except ZeroDivisionError as exc:
-    event_id = strelton.capture_exception(exc)
-    print("captured", event_id)
-
-strelton.capture_message("checkout completed", severity="info")
-strelton.flush(1.0)
-
-print(events[0]["event_type"], events[0]["message"])
-strelton.close()
-```
-
-`handler` receives every event after privacy filtering and before transport.
-Use it for local pipelines and debugging. In production, omit `dry_run` and
-`handler` and configure a real DSN.
-
-## Configure
-
-```bash
-export STRELTON_DSN="https://bra_live_your_key@strelton.io/42"
-export STRELTON_ENVIRONMENT="production"
-export STRELTON_RELEASE="$(git rev-parse --short HEAD)"
-```
-
-```python
-import os
-import strelton
-
-strelton.init(
-    dsn=os.environ["STRELTON_DSN"],
-    environment=os.environ["STRELTON_ENVIRONMENT"],
-    release=os.environ.get("STRELTON_RELEASE"),
-    traces_sample_rate=0.1,
-)
-```
-
-The DSN format is `https://PUBLIC_KEY@HOST/PROJECT_ID`. Runtime ingest keys
-start with `bra_pub_`, `bra_live_`, or `bra_test_`. Management keys with
-`bra_pat_` or `bra_sa_` are rejected by `init`.
-
-For a self-hosted endpoint, add the host to the allowlist:
-
-```bash
-export STRELTON_ALLOWED_HOSTS="ingest.example.com,telemetry.example.com"
 ```
 
 ## What it captures
@@ -119,34 +57,19 @@ integration is enabled. The core package never imports them eagerly.
 
 ## CLI
 
-```bash
-strelton doctor
-strelton manifest
-strelton explain <event-id>
-strelton deps inventory
-strelton deps audit
-```
-
-Every command supports `--json`.
-
-## Development
-
-```bash
-bash tools/verify.sh
-PYTHONPATH=packages:tools python3 -m drillkit
-```
-
-`verify.sh` runs conformance, Ruff and mypy. Drills exercise real runtime
-behavior against local and fault-injected ingest endpoints.
+Strelton installs the `strelton` and `strelton-run` entry points. Use
+`strelton doctor`, `strelton manifest`, `strelton explain`, `strelton deps
+inventory` and `strelton deps audit` for diagnostics. Every command supports
+`--json`.
 
 ## Community
 
-- [Contributing](https://github.com/strelton/py/blob/1.4-phase1/CONTRIBUTING.md)
-- [Code of Conduct](https://github.com/strelton/py/blob/1.4-phase1/CODE_OF_CONDUCT.md)
-- [Security policy](https://github.com/strelton/py/blob/1.4-phase1/SECURITY.md)
-- [Changelog](https://github.com/strelton/py/blob/1.4-phase1/CHANGELOG.md)
+- [Contributing](https://github.com/strelton/py/blob/master/CONTRIBUTING.md)
+- [Code of Conduct](https://github.com/strelton/py/blob/master/CODE_OF_CONDUCT.md)
+- [Security policy](https://github.com/strelton/py/blob/master/SECURITY.md)
+- [Changelog](https://github.com/strelton/py/blob/master/CHANGELOG.md)
 - [Releases](https://github.com/strelton/py/releases)
 
 ## License
 
-MIT. See [LICENSE](https://github.com/strelton/py/blob/1.4-phase1/LICENSE).
+MIT. See [LICENSE](https://github.com/strelton/py/blob/master/LICENSE).
