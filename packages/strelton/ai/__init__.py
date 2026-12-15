@@ -50,42 +50,6 @@ _EXPORTS = {
     "vector_store_span": ".vector_stores",
 }
 
-_AI_ROOTS = frozenset(
-    {
-        "openai",
-        "google.generativeai",
-        "cohere",
-        "groq",
-        "litellm",
-        "ollama",
-        "anthropic",
-        "mistral",
-        "together",
-        "fireworks",
-        "vllm",
-        "langchain",
-        "langchain_core",
-        "langgraph",
-        "llama_index",
-        "crewai",
-        "pydantic_ai",
-        "autogen",
-        "autogen_agentchat",
-        "semantic_kernel",
-        "agno",
-        "agents",
-        "qdrant_client",
-        "chromadb",
-        "pinecone",
-        "pymilvus",
-        "weaviate",
-        "pgvector",
-        "qdrant",
-        "chroma",
-        "faiss",
-    }
-)
-
 __all__ = list(_EXPORTS)
 
 

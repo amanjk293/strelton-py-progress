@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import functools
 import inspect
@@ -115,7 +116,15 @@ def _is_captured(exc: BaseException) -> bool:
     return bool(getattr(exc, _CAPTURED_ATTRIBUTE, False))
 
 
+def _control_flow(exc: BaseException) -> bool:
+    if isinstance(exc, (KeyboardInterrupt, GeneratorExit, asyncio.CancelledError)):
+        return True
+    return isinstance(exc, SystemExit) and exc.code in (None, 0)
+
+
 def _capture(exc: BaseException, event: dict[str, Any], span: Any) -> None:
+    if _control_flow(exc):
+        return
     event["exception"] = capture_exception(exc)
     _mark_captured(exc)
     if span is not None:
@@ -165,10 +174,22 @@ def _emit_background(
         return
 
 
+def _wsgi_path(environ: dict[str, Any]) -> str:
+    script = str(environ.get("SCRIPT_NAME", "") or "").rstrip("/")
+    path_info = str(environ.get("PATH_INFO", "") or "/")
+    if not path_info.startswith("/"):
+        path_info = f"/{path_info}"
+    return f"{script}{path_info}" or "/"
+
+
 def _wsgi_span_attributes(environ: dict[str, Any]) -> dict[str, Any]:
     method = str(environ.get("REQUEST_METHOD", "")).upper()
-    path = str(environ.get("PATH_INFO", "") or "/")
-    scheme = str(environ.get("wsgi.url_scheme", "") or "http")
+    path = _wsgi_path(environ)
+    scheme = str(
+        environ.get("HTTP_X_FORWARDED_PROTO")
+        or environ.get("wsgi.url_scheme")
+        or "http"
+    ).split(",", 1)[0].strip().lower()
     host = str(environ.get("HTTP_HOST") or environ.get("SERVER_NAME") or "")
     attributes: dict[str, Any] = {
         "http.method": method,
@@ -287,7 +308,7 @@ class WSGIMiddleware:
                 return start_response(status, updated)
             return start_response(status, updated, exc_info)
 
-        path = str(environ.get("PATH_INFO", ""))
+        path = _wsgi_path(environ)
         event: dict[str, Any] = {
             "type": "request",
             "framework": self._framework,
@@ -327,6 +348,7 @@ class WSGIMiddleware:
             event["route"] = _route_from_environ(environ, event["route"])
             if span is not None:
                 span.set_attribute("http.status_code", event["status"])
+                span.set_attribute("http.response.status_code", event["status"])
                 if event["status"] >= 500:
                     span.set_status("error", f"HTTP {event['status']}")
                 elif event["status"]:
@@ -427,6 +449,7 @@ class ASGIMiddleware:
             event["route"] = _route_from_scope(scope, event["route"])
             if span is not None:
                 span.set_attribute("http.status_code", event["status"])
+                span.set_attribute("http.response.status_code", event["status"])
                 if event["status"] >= 500:
                     span.set_status("error", f"HTTP {event['status']}")
                 elif event["status"]:
@@ -582,7 +605,7 @@ def capture_background(
                 try:
                     return await target(*args, **kwargs)
                 except BaseException as exc:
-                    if not _is_captured(exc):
+                    if not _is_captured(exc) and not _control_flow(exc):
                         event = _background_event(exc)
                         _mark_captured(exc)
                         _emit_background(event, handler)
@@ -595,7 +618,7 @@ def capture_background(
             try:
                 return target(*args, **kwargs)
             except BaseException as exc:
-                if not _is_captured(exc):
+                if not _is_captured(exc) and not _control_flow(exc):
                     event = _background_event(exc)
                     _mark_captured(exc)
                     _emit_background(event, handler)

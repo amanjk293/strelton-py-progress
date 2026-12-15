@@ -49,6 +49,7 @@ from .runtime.reloader import detect_reloader
 
 _LOCK = threading.Lock()
 _EVENT_ID_RNG = threading.local()
+_DELIVERING = threading.local()
 _state: Optional[_State] = None
 _INIT_ATTEMPTS = 0
 _DUPLICATE_INITS = 0
@@ -192,9 +193,9 @@ def _install_ai_when_loaded(
     *,
     explicit: bool,
 ) -> None:
-    from .ai import _AI_ROOTS
+    from ._ai_roots import AI_ROOTS
 
-    loaded = any(root in sys.modules for root in _AI_ROOTS)
+    loaded = any(root in sys.modules for root in AI_ROOTS)
     if explicit or loaded:
         _install_ai_instrumentation(sink)
         return
@@ -206,7 +207,7 @@ def _install_ai_when_loaded(
         nonlocal installed
         if installed or _state is None:
             return
-        if not any(name == root or name.startswith(root + ".") for root in _AI_ROOTS):
+        if not any(name == root or name.startswith(root + ".") for root in AI_ROOTS):
             return
         installed = True
         _install_ai_instrumentation(sink)
@@ -1027,6 +1028,17 @@ def _remote_rate(remote: RemoteConfig, kind: str) -> Optional[float]:
     return float(value) if isinstance(value, (int, float)) else None
 
 
+def _crumb_timestamp(crumb: dict[str, Any]) -> float:
+    value = crumb.get("timestamp", 0.0)
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        try:
+            return float(value.timestamp())
+        except (AttributeError, TypeError, ValueError):
+            return 0.0
+
+
 def _effective_breadcrumbs(config: Config, remote: Optional[RemoteConfig]) -> int:
     if remote is None:
         return config.max_breadcrumbs
@@ -1078,6 +1090,20 @@ def _redact_attachment_metadata(
 
 
 def _deliver(
+    state: _State,
+    event: dict[str, Any],
+    priority: Priority,
+) -> dict[str, Any]:
+    if getattr(_DELIVERING, "active", False):
+        return _enrich(event)
+    _DELIVERING.active = True
+    try:
+        return _deliver_inner(state, event, priority)
+    finally:
+        _DELIVERING.active = False
+
+
+def _deliver_inner(
     state: _State,
     event: dict[str, Any],
     priority: Priority,
@@ -1160,6 +1186,9 @@ def _deliver(
             return enriched
         if not isinstance(processed, dict):
             telemetry.TELEMETRY.drop("before_send")
+            if dedupe_fingerprint:
+                state.deduplicator.reset(dedupe_fingerprint)
+            enriched["_dropped"] = True
             return enriched
         enriched = processed
     state.last_event_id = str(enriched.get("event_id", "")) or None
@@ -1238,16 +1267,17 @@ def _enrich(event: dict[str, Any]) -> dict[str, Any]:
     if enriched.get("event_type") in {"exception", "message"}:
         crumbs = list(breadcrumb_snapshot())
         if len(crumbs) > 1 and any(
-            crumbs[index].get("timestamp", 0.0)
-            > crumbs[index + 1].get("timestamp", 0.0)
+            _crumb_timestamp(crumbs[index])
+            > _crumb_timestamp(crumbs[index + 1])
             for index in range(len(crumbs) - 1)
         ):
-            crumbs.sort(key=lambda crumb: crumb.get("timestamp", 0.0))
+            crumbs.sort(key=_crumb_timestamp)
         enriched.setdefault("breadcrumbs", crumbs)
     state = _state
     if state is not None:
         enriched["environment"] = state.config.environment
-        enriched["release"] = state.config.release
+        if state.config.release:
+            enriched["release"] = state.config.release
         if state.server_name:
             enriched.setdefault("server_name", state.server_name)
         if state.dist:

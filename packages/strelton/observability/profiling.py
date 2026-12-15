@@ -51,6 +51,16 @@ class SamplingProfiler:
         init=False,
         repr=False,
     )
+    _lock: threading.Lock = field(
+        default_factory=threading.Lock,
+        init=False,
+        repr=False,
+    )
+    _lifecycle_lock: threading.Lock = field(
+        default_factory=threading.Lock,
+        init=False,
+        repr=False,
+    )
     _target: Optional[int] = field(default=None, init=False, repr=False)
     linker: Optional[ProfileLinker] = field(default=None, repr=False)
     observer: Optional[Callable[[StackSample], None]] = field(default=None, repr=False)
@@ -68,35 +78,43 @@ class SamplingProfiler:
         return self.running
 
     def start(self, target: Optional[int] = None) -> SamplingProfiler:
-        if self._thread is not None and self._thread.is_alive():
-            return self
-        self._target = threading.get_ident() if target is None else int(target)
-        self._stop.clear()
-        self._thread = threading.Thread(
-            target=self._run,
-            name="strelton-sampling-profiler",
-            daemon=True,
-        )
-        self._thread.start()
+        with self._lifecycle_lock:
+            if self._thread is not None and self._thread.is_alive():
+                return self
+            self._target = threading.get_ident() if target is None else int(target)
+            self._stop.clear()
+            self._thread = threading.Thread(
+                target=self._run,
+                name="strelton-sampling-profiler",
+                daemon=True,
+            )
+            self._thread.start()
         return self
 
     def stop(self) -> None:
-        self._stop.set()
-        if self._thread is not None:
-            self._thread.join(max(1.0, self.interval * 4))
-            self._thread = None
+        with self._lifecycle_lock:
+            self._stop.set()
+            thread = self._thread
+            if thread is not None:
+                thread.join(max(1.0, self.interval * 4))
+                if self._thread is thread:
+                    self._thread = None
 
     def samples(self) -> list[StackSample]:
-        return [sample for sample, _ in self._samples.most_common()]
+        with self._lock:
+            return [sample for sample, _ in self._samples.most_common()]
 
     def summary(self) -> dict[str, Any]:
-        total = sum(self._samples.values())
+        with self._lock:
+            total = sum(self._samples.values())
+            unique = len(self._samples)
+            top = self._samples.most_common(10)
         return {
             "samples": total,
-            "unique": len(self._samples),
+            "unique": unique,
             "top": [
                 {**sample.as_dict(), "count": count}
-                for sample, count in self._samples.most_common(10)
+                for sample, count in top
             ],
         }
 
@@ -105,9 +123,10 @@ class SamplingProfiler:
             frame = sys._current_frames().get(self._target or 0)
             sample = _sample_frame(frame, self.depth)
             if sample is not None:
-                if len(self._samples) >= self.limit and sample not in self._samples:
-                    continue
-                self._samples[sample] += 1
+                with self._lock:
+                    if len(self._samples) >= self.limit and sample not in self._samples:
+                        continue
+                    self._samples[sample] += 1
                 if self.linker is not None:
                     self.linker.observe(sample)
                 if self.observer is not None:

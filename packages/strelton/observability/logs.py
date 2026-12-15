@@ -3,6 +3,7 @@ import random
 import re
 import threading
 from collections.abc import Mapping
+from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Any, Optional, cast
 
@@ -230,8 +231,8 @@ class StreltonLogHandler(logging.Handler):
                 if key != "logger" and hasattr(record, key)
             }
             capture_log(
-                record.getMessage(),
-                record.levelname.lower(),
+                safe_log_message(record),
+                _record_level(record),
                 attributes={
                     "logger": record.name,
                     **attributes,
@@ -323,11 +324,44 @@ def _exception(value: Any) -> Optional[BaseException]:
     return None
 
 
+def safe_log_message(record: Any) -> str:
+    try:
+        return str(record.getMessage())
+    except Exception:
+        try:
+            message = str(getattr(record, "msg", ""))
+        except Exception:
+            message = "<unformattable log record>"
+        args = getattr(record, "args", ())
+        if args:
+            with suppress(Exception):
+                message = f"{message} {args!r}"
+        return message
+
+
 def _level(level: str) -> str:
     normalized = str(level).strip().lower()
     if normalized == "warn":
         return "warning"
     return normalized if normalized in _LEVELS else "info"
+
+
+def _record_level(record: logging.LogRecord) -> str:
+    name = str(getattr(record, "levelname", "")).strip().lower()
+    if name in _LEVELS:
+        return _level(name)
+    levelno = getattr(record, "levelno", None)
+    if isinstance(levelno, int):
+        if levelno >= logging.CRITICAL:
+            return "critical"
+        if levelno >= logging.ERROR:
+            return "error"
+        if levelno >= logging.WARNING:
+            return "warning"
+        if levelno >= logging.INFO:
+            return "info"
+        return "debug"
+    return "info"
 
 
 __all__ = [
@@ -339,6 +373,7 @@ __all__ = [
     "install_log_handler",
     "json_logger_adapter",
     "loguru_sink",
+    "safe_log_message",
     "structlog_processor",
     "uninstall_log_handler",
 ]

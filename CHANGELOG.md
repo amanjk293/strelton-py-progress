@@ -14,6 +14,7 @@ Entries are newest first and describe work landed in this repository.
   vulnerability reporting. The contribution guide and README now link both.
 - GitHub issue forms and a pull request template.
 - Runnable examples for quickstart, configuration, tracing and job check-ins.
+- `metrics.increment` and `metrics.inc` aliases for counter increments.
 
 ### Changed
 
@@ -26,6 +27,22 @@ Entries are newest first and describe work landed in this repository.
   `packages/pyproject.toml`.
 - The README is now a high-level project guide without inline usage examples.
   Community links point at `master`.
+
+### Fixed
+
+- Breadcrumbs are returned in timestamp order even when they were captured out
+  of order.
+- WSGI request paths include `SCRIPT_NAME`, and HTTP spans expose
+  `http.response.status_code` alongside the legacy `http.status_code` key.
+- Log handlers fall back to the numeric level when an application overrides a
+  level name, instead of silently treating the record as informational.
+- A `before_send` hook that returns a non-mapping now drops the event instead of
+  sending the original event.
+- Span and scope teardown tolerate `LookupError` while resetting context tokens.
+- Native aiohttp and Tornado middleware no longer report `asyncio.CancelledError`,
+  `KeyboardInterrupt`, `GeneratorExit` or clean `SystemExit` as request errors.
+- Metric names, units and tag keys are normalized to the Sentry wire format
+  before delivery instead of being truncated as-is.
 
 ### Removed
 

@@ -23,7 +23,7 @@ _TRACEPARENT_RE = re.compile(
     r"^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$"
 )
 _B3_RE = re.compile(r"^([0-9a-f]{16}|[0-9a-f]{32})-([0-9a-f]{16})(?:-([0-9a-d]{1}))?$")
-_STATUSES = {"ok", "error", "cancelled", "unset"}
+_STATUSES = frozenset({"ok", "error", "cancelled", "unset"})
 _MAX_ATTRIBUTES = 64
 _MAX_LINKS = 32
 _MAX_LINK_ATTRIBUTES = 8
@@ -204,7 +204,7 @@ class Span:
         token = self._token
         self._token = None
         if token is not None:
-            with contextlib.suppress(ValueError, RuntimeError):
+            with contextlib.suppress(ValueError, RuntimeError, LookupError):
                 _current_span.reset(token)
         if not self.sampled:
             return
@@ -405,6 +405,25 @@ def _trace_decorate(
     op: str,
     attributes: Optional[Mapping[str, Any]],
 ) -> Callable[..., Any]:
+    if inspect.isasyncgenfunction(func):
+
+        @functools.wraps(func)
+        async def async_generator_wrapper(*args: Any, **kwargs: Any) -> Any:
+            with start_span(span_name, op=op, attributes=attributes):
+                async for item in func(*args, **kwargs):
+                    yield item
+
+        return async_generator_wrapper
+
+    if inspect.isgeneratorfunction(func):
+
+        @functools.wraps(func)
+        def generator_wrapper(*args: Any, **kwargs: Any) -> Any:
+            with start_span(span_name, op=op, attributes=attributes):
+                yield from func(*args, **kwargs)
+
+        return generator_wrapper
+
     if inspect.iscoroutinefunction(func):
 
         @functools.wraps(func)
@@ -435,6 +454,10 @@ def trace(
         func = None
 
     def decorate(target: Callable[..., Any]) -> Callable[..., Any]:
+        descriptor = None
+        if isinstance(target, (staticmethod, classmethod)):
+            descriptor = type(target)
+            target = target.__func__
         span_name = name or str(
             getattr(
                 target,
@@ -442,7 +465,8 @@ def trace(
                 getattr(target, "__name__", "function"),
             )
         )
-        return _trace_decorate(target, span_name, op, attributes)
+        wrapped = _trace_decorate(target, span_name, op, attributes)
+        return descriptor(wrapped) if descriptor is not None else wrapped
 
     if func is not None:
         return decorate(func)
@@ -473,13 +497,14 @@ def continue_trace(headers: Mapping[str, Any]) -> Optional[TraceContext]:
         match = _B3_RE.match(b3)
         if match is not None:
             trace_id, parent_span_id, flag = match.groups()
-            return TraceContext(
-                _normalize_trace(trace_id),
-                parent_span_id,
-                flag in {None, "1", "d"},
-                values.get("tracestate", ""),
-                _parse_baggage(values.get("baggage", "")),
-            )
+            if _valid_trace(trace_id) and _valid_span(parent_span_id):
+                return TraceContext(
+                    _normalize_trace(trace_id),
+                    parent_span_id,
+                    flag in {None, "1", "d"},
+                    values.get("tracestate", ""),
+                    _parse_baggage(values.get("baggage", "")),
+                )
     trace_id = values.get("x-b3-traceid", "").strip()
     parent_span_id = values.get("x-b3-spanid", "").strip()
     if _valid_trace(trace_id) and _valid_span(parent_span_id):
@@ -508,12 +533,40 @@ def propagation_headers(span: Span) -> dict[str, str]:
     if span.tracestate:
         headers["tracestate"] = span.tracestate
     if span.baggage:
-        headers["baggage"] = ",".join(
-            f"{urllib.parse.quote(str(key), safe='')}="
-            f"{urllib.parse.quote(str(value), safe='')}"
-            for key, value in span.baggage.items()
-        )
+        headers["baggage"] = _serialize_baggage(span.baggage)
     return headers
+
+
+def _serialize_baggage(baggage: Mapping[str, Any]) -> str:
+    return ",".join(
+        f"{urllib.parse.quote(str(key), safe='')}="
+        f"{urllib.parse.quote(str(value), safe='')}"
+        for key, value in baggage.items()
+    )
+
+
+def _inject_propagation(headers: Any, span: Span) -> dict[str, Any]:
+    merged = dict(headers or {})
+    propagation = propagation_headers(span)
+    existing = ""
+    for key, value in merged.items():
+        if str(key).lower() == "baggage":
+            existing = str(value)
+            break
+    if existing and span.baggage:
+        incoming_keys = {str(key).lower() for key in span.baggage}
+        kept = []
+        for item in existing.split(","):
+            item = item.strip()
+            if not item:
+                continue
+            key = urllib.parse.unquote(item.partition("=")[0].strip()).lower()
+            if key not in incoming_keys:
+                kept.append(item)
+        kept.append(propagation["baggage"])
+        propagation["baggage"] = ",".join(kept)
+    merged.update(propagation)
+    return merged
 
 
 def _on_http_import(name: str) -> None:
@@ -601,7 +654,7 @@ def _sample(trace_id: str, name: str = "", op: str = "") -> bool:
                 }
             )
         except Exception:
-            value = None
+            return False
         if isinstance(value, bool):
             return value
         if isinstance(value, (int, float)):
@@ -747,6 +800,7 @@ def _finish_http_span(
 def _mark_status(span: Span, response: Any) -> None:
     status = _status(response)
     span.set_attribute("http.status_code", status)
+    span.set_attribute("http.response.status_code", status)
     if status >= 500:
         span.set_status("error", f"HTTP {status}")
     elif status:
@@ -787,10 +841,11 @@ def _patch_http_client() -> None:
             if self.port
             else str(self.host or "")
         )
+        url_text = _text(url) if url is not None else ""
         target = (
-            url
-            if url.startswith(("http://", "https://"))
-            else f"{scheme}://{authority}{url}"
+            url_text
+            if url_text.startswith(("http://", "https://"))
+            else f"{scheme}://{authority}{url_text}"
         )
         safe = _safe_url(target)
         span = start_span(
@@ -800,8 +855,7 @@ def _patch_http_client() -> None:
         )
         span.__enter__()
         try:
-            merged = dict(headers or {})
-            merged.update(propagation_headers(span))
+            merged = _inject_propagation(headers, span)
             result = original_request(
                 self,
                 method,
@@ -861,8 +915,7 @@ def _patch_requests() -> bool:
         token = _in_http_call.set(True)
         try:
             if span is not None:
-                headers = dict(kwargs.get("headers") or {})
-                headers.update(propagation_headers(span))
+                headers = _inject_propagation(kwargs.get("headers"), span)
                 kwargs["headers"] = headers
             response = original(self, method, url, **kwargs)
         except BaseException as exc:
@@ -907,7 +960,7 @@ def _patch_urllib3() -> bool:
         try:
             merged = dict(headers or {})
             if span is not None:
-                merged.update(propagation_headers(span))
+                merged = _inject_propagation(merged, span)
             response = original(self, method, url, body, merged, *args, **kwargs)
         except BaseException as exc:
             _in_http_call.reset(token)
@@ -946,8 +999,7 @@ def _patch_httpx() -> bool:
             token = _in_http_call.set(True)
             try:
                 if span is not None:
-                    headers = dict(kwargs.get("headers") or {})
-                    headers.update(propagation_headers(span))
+                    headers = _inject_propagation(kwargs.get("headers"), span)
                     kwargs["headers"] = headers
                 response = original(self, method, url, **kwargs)
             except BaseException as exc:
@@ -981,8 +1033,7 @@ def _patch_httpx() -> bool:
             token = _in_http_call.set(True)
             try:
                 if span is not None:
-                    headers = dict(kwargs.get("headers") or {})
-                    headers.update(propagation_headers(span))
+                    headers = _inject_propagation(kwargs.get("headers"), span)
                     kwargs["headers"] = headers
                 response = await original_async(self, method, url, **kwargs)
             except BaseException as exc:
@@ -1025,8 +1076,7 @@ def _patch_aiohttp() -> bool:
         token = _in_http_call.set(True)
         try:
             if span is not None:
-                headers = dict(kwargs.get("headers") or {})
-                headers.update(propagation_headers(span))
+                headers = _inject_propagation(kwargs.get("headers"), span)
                 kwargs["headers"] = headers
             response = await original(self, method, str_or_url, **kwargs)
         except BaseException as exc:
@@ -1060,8 +1110,7 @@ def _patch_sync_session_request(session_class: Any) -> bool:
         token = _in_http_call.set(True)
         try:
             if span is not None:
-                headers = dict(kwargs.get("headers") or {})
-                headers.update(propagation_headers(span))
+                headers = _inject_propagation(kwargs.get("headers"), span)
                 kwargs["headers"] = headers
             response = original(self, method, url, **kwargs)
         except BaseException as exc:

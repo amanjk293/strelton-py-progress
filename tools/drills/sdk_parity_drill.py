@@ -196,6 +196,8 @@ def main() -> int:
             == "example.test:8443"
             and http_span.get("attributes", {}).get("client.address")
             == "203.0.113.9"
+            and http_span.get("attributes", {}).get("http.response.status_code")
+            == 200
             and http_span.get("attributes", {}).get("user_agent.original")
             == "parity-drill",
             "apscheduler_interval": _get_interval_schedule(300)

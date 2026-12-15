@@ -118,6 +118,26 @@ def main() -> int:
         and all(event["duration_ms"] >= 0 for event in events)
     )
 
+    cancel_events: list[dict[str, Any]] = []
+    cancelled_middleware = aiohttp_middleware(
+        handler=cancel_events.append,
+        tracing=False,
+    )
+
+    async def cancelled_handler(request):
+        raise asyncio.CancelledError()
+
+    try:
+        asyncio.run(cancelled_middleware(Request(), cancelled_handler))
+        cancelled = False
+    except asyncio.CancelledError:
+        cancelled = True
+    checks["aiohttp_cancel"] = (
+        cancelled
+        and bool(cancel_events)
+        and "exception" not in cancel_events[-1]
+    )
+
     real_events: list[dict[str, Any]] = []
     checks["real_falcon"] = _real_falcon(real_events)
     checks["real_bottle"] = _real_bottle(real_events)

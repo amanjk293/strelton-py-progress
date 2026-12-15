@@ -88,7 +88,16 @@ def get_breadcrumbs() -> tuple[dict[str, Any], ...]:
     if not _BUFFER:
         return ()
     with _LOCK:
-        return tuple(dict(item) for item in _BUFFER)
+        items = [dict(item) for item in _BUFFER]
+    items.sort(key=_breadcrumb_timestamp)
+    return tuple(items)
+
+
+def _breadcrumb_timestamp(item: dict[str, Any]) -> float:
+    try:
+        return float(item.get("timestamp", 0.0))
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def clear_breadcrumbs() -> None:
@@ -99,9 +108,11 @@ def clear_breadcrumbs() -> None:
 def record_http(method: str, url: str, status: int) -> None:
     if not _HTTP_ENABLED:
         return
+    level = "error" if status >= 500 else "warning" if status >= 400 else "info"
     add_breadcrumb(
         "http",
         f"{method.upper()} {url}",
+        level=level,
         data={"method": method.upper(), "url": url, "status": status},
     )
 

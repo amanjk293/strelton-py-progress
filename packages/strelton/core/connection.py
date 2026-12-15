@@ -61,6 +61,7 @@ class Connection:
         "endpoint",
         "environment",
         "origin",
+        "path_prefix",
         "project",
         "region",
         "release",
@@ -78,6 +79,7 @@ class Connection:
         release: str = "",
         endpoint: str = "",
         warnings: tuple[str, ...] = (),
+        path_prefix: str = "",
     ) -> None:
         self._key = key
         self._kind = kind
@@ -88,6 +90,7 @@ class Connection:
         self.release = release
         self.endpoint = endpoint
         self.warnings = warnings
+        self.path_prefix = path_prefix.rstrip("/")
 
     @property
     def key(self) -> str:
@@ -105,7 +108,7 @@ class Connection:
     def envelope_url(self) -> str:
         if self.endpoint:
             return self.endpoint
-        return f"{self.origin}/api/{self.project}/envelope/"
+        return f"{self.origin}{self.path_prefix}/api/{self.project}/envelope/"
 
     def redacted(self) -> dict[str, Any]:
         return {
@@ -163,7 +166,9 @@ def _replace_netloc(dsn: str, key: Optional[str], project: Optional[str]) -> str
             netloc += f":{port}"
     path = parsed.path
     if project:
-        path = f"/{project}"
+        segments = [part for part in path.strip("/").split("/") if part]
+        prefix = f"/{'/'.join(segments[:-1])}" if len(segments) > 1 else ""
+        path = f"{prefix}/{project}"
     return urllib.parse.urlunsplit(
         (parsed.scheme, netloc, path, parsed.query, parsed.fragment)
     )
@@ -210,9 +215,11 @@ def parse_connection(
         port = parsed.port
     except ValueError as exc:
         raise ConnectionConfigError("connection string has an invalid port") from exc
-    project = parsed.path.strip("/").split("/")[0] if parsed.path.strip("/") else ""
-    if not project:
+    segments = [part for part in parsed.path.strip("/").split("/") if part]
+    if not segments:
         raise MissingConfigurationError("connection string must include a project")
+    project = segments[-1]
+    path_prefix = f"/{'/'.join(segments[:-1])}" if len(segments) > 1 else ""
     query = urllib.parse.parse_qs(parsed.query)
     environment = environment or _first(query, "environment") or "production"
     region = region or _first(query, "region")
@@ -230,6 +237,7 @@ def parse_connection(
         region=region,
         release=release,
         warnings=tuple(warnings),
+        path_prefix=path_prefix,
     )
 
 

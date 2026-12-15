@@ -166,6 +166,7 @@ def main() -> int:
         and wsgi_span["parent_span_id"] == incoming_parent
         and wsgi_span["status"] == "ok"
         and wsgi_span["attributes"]["http.status_code"] == 201
+        and wsgi_span["attributes"]["http.response.status_code"] == 201
         and wsgi_events[-1]["status"] == 201
     )
 
@@ -208,6 +209,7 @@ def main() -> int:
         and asgi_span["parent_span_id"] == incoming_parent
         and asgi_span["status"] == "ok"
         and asgi_span["attributes"]["http.status_code"] == 204
+        and asgi_span["attributes"]["http.response.status_code"] == 204
         and asgi_span["attributes"]["http.route"] == "/items/{id}"
         and asgi_events[-1]["status"] == 204
     )
@@ -272,11 +274,14 @@ def main() -> int:
             and urllib_span["parent_span_id"] == http_root.span_id
             and urllib_span["status"] == "ok"
             and urllib_span["attributes"]["http.status_code"] == 200
+            and urllib_span["attributes"]["http.response.status_code"] == 200
             and "secret" not in json.dumps(urllib_span)
             and client_span["status"] == "ok"
             and client_span["attributes"]["http.status_code"] == 200
+            and client_span["attributes"]["http.response.status_code"] == 200
             and failed_span["status"] == "error"
             and failed_span["attributes"]["http.status_code"] == 503
+            and failed_span["attributes"]["http.response.status_code"] == 503
             and server.seen[-3]["traceparent"].startswith("00-")
             and bool(server.seen[-2]["b3"])
         )

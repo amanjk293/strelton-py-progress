@@ -1,7 +1,7 @@
 import contextvars
 import threading
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from typing import Any, Optional
 
 _global: dict[str, Any] = {}
@@ -66,7 +66,9 @@ class Scope:
         if value is None:
             self._frame.pop("user", None)
         else:
-            self._frame["user"] = dict(value)
+            self._frame["user"] = {
+                key: item for key, item in value.items() if item is not None
+            }
 
     def set_level(self, value: str) -> None:
         self._frame["level"] = str(value)[:32]
@@ -266,7 +268,8 @@ def scope(**values: Any) -> Iterator[None]:
     try:
         yield
     finally:
-        _current.reset(token)
+        with suppress(ValueError, RuntimeError, LookupError):
+            _current.reset(token)
 
 
 @contextmanager
@@ -276,7 +279,8 @@ def isolation(**values: Any) -> Iterator[None]:
     try:
         yield
     finally:
-        _isolation.reset(token)
+        with suppress(ValueError, RuntimeError, LookupError):
+            _isolation.reset(token)
 
 
 def merged() -> dict[str, Any]:

@@ -79,6 +79,8 @@ _DEFAULT_DENY_KEYS = frozenset(
         "token",
         "upi",
         "iban",
+        "xapikey",
+        "xauthtoken",
     }
 )
 

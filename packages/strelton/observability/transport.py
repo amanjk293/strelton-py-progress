@@ -16,7 +16,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import IntEnum
-from typing import Any, Optional
+from typing import Any, Callable, Optional, cast
 
 from strelton import __version__
 
@@ -136,12 +136,15 @@ class Transport:
         self._spool_retry_after = 0.0
         self._spool: Optional[DiskQueue] = None
         self._atexit_registered = False
+        self._atexit_callback: Optional[Callable[[], Any]] = None
         self._open_spool()
         if config.mode == "thread":
-            atexit.register(self._flush_at_exit)
+            self._atexit_callback = self._flush_at_exit
+            atexit.register(self._atexit_callback)
             self._atexit_registered = True
         elif config.mode == "at_exit":
-            atexit.register(self.flush)
+            self._atexit_callback = self.flush
+            atexit.register(self._atexit_callback)
             self._atexit_registered = True
 
     def _open_spool(self) -> None:
@@ -415,10 +418,12 @@ class Transport:
             self._threads.clear()
         self._close_connections()
         if self._atexit_registered:
-            callback = self._flush_at_exit if self._config.mode == "thread" else self.flush
-            with contextlib.suppress(Exception):
-                atexit.unregister(callback)
+            callback = self._atexit_callback
+            if callback is not None:
+                with contextlib.suppress(Exception):
+                    atexit.unregister(callback)
             self._atexit_registered = False
+            self._atexit_callback = None
         remaining = self._queue.qsize() + self._spool_stats()["events"]
         with self._lock:
             remaining += len(self._at_exit)
@@ -568,6 +573,12 @@ class Transport:
                 with self._lock:
                     self._failures += 1
                 continue
+            event = cast(Any, event)
+            if not isinstance(event, dict):
+                self._queue.task_done()
+                self._record_drop("invalid_event")
+                self._maybe_idle()
+                continue
             if event.get("__stop__"):
                 self._queue.task_done()
                 return
@@ -577,6 +588,11 @@ class Transport:
                     _, _, following = self._queue.get_nowait()
                 except queue.Empty:
                     break
+                following = cast(Any, following)
+                if not isinstance(following, dict):
+                    self._queue.task_done()
+                    self._record_drop("invalid_event")
+                    continue
                 if following.get("__stop__"):
                     self._queue.task_done()
                     break
@@ -1105,8 +1121,9 @@ class Transport:
         windows = _rate_limit_windows(_rate_limit_header(headers))
         for category, seconds in windows:
             self._apply_rate_limit(seconds, f"http_{status}", category)
-        if status == 429 and not windows and retry_after is not None:
-            self._apply_rate_limit(retry_after, "http_429")
+        if status == 429 and not windows:
+            seconds = retry_after if retry_after and retry_after > 0 else 60.0
+            self._apply_rate_limit(seconds, "http_429")
 
     def _discard_connection(self) -> None:
         connection = getattr(self._local, "connection", None)
@@ -1225,14 +1242,22 @@ def _proxy_for(endpoint: str) -> Optional[str]:
     no_proxy = os.environ.get("NO_PROXY") or os.environ.get("no_proxy") or ""
     if _matches_no_proxy(host, no_proxy):
         return None
+    names: tuple[str, ...]
     if scheme == "https":
-        names = ("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy")
+        names = (
+            "HTTPS_PROXY",
+            "https_proxy",
+            "HTTP_PROXY",
+            "http_proxy",
+            "ALL_PROXY",
+            "all_proxy",
+        )
     else:
         names = ("HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy")
     for name in names:
-        value = os.environ.get(name)
-        if value:
-            return value
+        if name not in os.environ:
+            continue
+        return os.environ[name] or None
     return None
 
 
