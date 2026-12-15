@@ -128,7 +128,7 @@ def event_fingerprint(event: dict[str, Any]) -> str:
     if isinstance(explicit, (list, tuple)):
         values = [str(item) for item in explicit if str(item)]
         if values:
-            return hashlib.sha256("\\0".join(values).encode("utf-8", "replace")).hexdigest()
+            return hashlib.sha256("\0".join(values).encode("utf-8", "replace")).hexdigest()
     inputs = grouping_inputs(event)
     parts = [
         str(inputs["type"]),

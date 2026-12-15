@@ -7,6 +7,7 @@ import re
 import signal
 import stat
 import tempfile
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,6 +19,8 @@ _FATAL = re.compile(r"^Fatal Python error: (?P<reason>.+)$")
 _FILE: Optional[Any] = None
 _PATH: Optional[Path] = None
 _WATCHDOG_FILE: Optional[Any] = None
+_BACKGROUND_LOCK = threading.Lock()
+_BACKGROUND: list[threading.Thread] = []
 
 
 @dataclass(frozen=True)
@@ -88,26 +91,98 @@ def cancel_watchdog() -> None:
     _close_watchdog()
 
 
-def read_crash_files(crash_dir: Optional[Path] = None) -> list[tuple[Path, str]]:
+def read_crash_files(
+    crash_dir: Optional[Path] = None,
+    *,
+    max_files: int = 20,
+    max_bytes: int = 4 * 1024 * 1024,
+) -> list[tuple[Path, str]]:
     directory = _ensure_dir(crash_dir)
     results: list[tuple[Path, str]] = []
+    total = 0
+    examined = 0
+    limit = max(0, max_files)
     for path in sorted(directory.glob("*.txt")):
+        if len(results) >= limit or examined >= max(1, limit * 5):
+            break
+        examined += 1
         try:
-            if not path.is_file() or path.stat().st_size > 1024 * 1024:
+            if not path.is_file():
+                continue
+            size = path.stat().st_size
+            if size <= 0 or size > 1024 * 1024 or total + size > max_bytes:
                 continue
             text = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
         if text.strip():
             results.append((path, text))
+            total += size
     return results
 
 
-def deliver_crash_files(crash_dir: Optional[Path] = None) -> int:
+def deliver_crash_files(
+    crash_dir: Optional[Path] = None,
+    *,
+    max_files: int = 20,
+    max_bytes: int = 4 * 1024 * 1024,
+    background: bool = False,
+) -> int:
+    if background:
+        thread = threading.Thread(
+            target=_background_delivery,
+            args=(crash_dir, max_files, max_bytes),
+            name="strelton-crashfiles",
+            daemon=True,
+        )
+        with _BACKGROUND_LOCK:
+            _BACKGROUND.append(thread)
+            try:
+                thread.start()
+            except BaseException:
+                _BACKGROUND.remove(thread)
+                raise
+        return 0
+    return _deliver_crash_files(crash_dir, max_files, max_bytes)
+
+
+def _background_delivery(
+    crash_dir: Optional[Path],
+    max_files: int,
+    max_bytes: int,
+) -> None:
+    try:
+        _deliver_crash_files(crash_dir, max_files, max_bytes)
+    finally:
+        with _BACKGROUND_LOCK:
+            current = threading.current_thread()
+            _BACKGROUND[:] = [
+                thread for thread in _BACKGROUND if thread is not current
+            ]
+
+
+def wait_for_background(timeout: Optional[float] = None) -> None:
+    deadline = None if timeout is None else time.monotonic() + max(0.0, timeout)
+    with _BACKGROUND_LOCK:
+        threads = list(_BACKGROUND)
+    for thread in threads:
+        wait = None if deadline is None else max(0.0, deadline - time.monotonic())
+        thread.join(wait)
+
+
+def _deliver_crash_files(
+    crash_dir: Optional[Path],
+    max_files: int,
+    max_bytes: int,
+) -> int:
     from strelton._facade import capture_event
 
     delivered = 0
-    for path, text in read_crash_files(crash_dir):
+    for path, text in read_crash_files(
+        crash_dir,
+        max_files=max_files,
+        max_bytes=max_bytes,
+    ):
         parsed = parse_faulthandler(text)
         event = {
             "type": "crash",
@@ -243,4 +318,5 @@ __all__ = [
     "read_crash_files",
     "signal_name",
     "uninstall_faulthandler",
+    "wait_for_background",
 ]

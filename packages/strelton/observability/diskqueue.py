@@ -33,6 +33,8 @@ class DiskQueue:
         init=False,
         repr=False,
     )
+    _count: int = field(default=0, init=False, repr=False)
+    _bytes: int = field(default=0, init=False, repr=False)
 
     def __post_init__(self) -> None:
         if self.max_events < 1:
@@ -60,10 +62,9 @@ class DiskQueue:
         if self.cipher is not None:
             raw = self.cipher[0](raw)
         with self._lock:
-            files = self._files()
-            if len(files) >= self.max_events:
+            if self._count >= self.max_events:
                 raise DiskQueueError("disk queue is full")
-            if sum(path.stat().st_size for path in files) + len(raw) > self.max_bytes:
+            if self._bytes + len(raw) > self.max_bytes:
                 raise DiskQueueError("disk queue byte limit reached")
             identifier = f"{time.time_ns():020d}-{uuid.uuid4().hex[:12]}"
             target = self.path / f"{identifier}{_SUFFIX}"
@@ -72,6 +73,8 @@ class DiskQueue:
             if self.fsync:
                 _sync_file(temporary)
             os.replace(temporary, target)
+            self._count += 1
+            self._bytes += len(raw)
             if self.fsync:
                 _sync_dir(self.path)
         return identifier
@@ -99,9 +102,12 @@ class DiskQueue:
         path = self.path / f"{identifier}{_SUFFIX}"
         with self._lock:
             try:
+                size = path.stat().st_size
                 path.unlink()
             except FileNotFoundError:
                 return False
+            self._count = max(0, self._count - 1)
+            self._bytes = max(0, self._bytes - size)
             if self.fsync:
                 _sync_dir(self.path)
         return True
@@ -114,6 +120,8 @@ class DiskQueue:
             except OSError:
                 continue
             removed += 1
+        with self._lock:
+            self._rebuild_stats()
         return removed
 
     def purge(self) -> int:
@@ -121,24 +129,33 @@ class DiskQueue:
         with self._lock:
             for path in self._files():
                 try:
+                    size = path.stat().st_size
                     path.unlink()
                 except OSError:
                     continue
                 removed += 1
+                self._count = max(0, self._count - 1)
+                self._bytes = max(0, self._bytes - size)
             if self.fsync:
                 _sync_dir(self.path)
         return removed
 
     def stats(self) -> dict[str, int]:
         with self._lock:
-            files = self._files()
-            return {
-                "events": len(files),
-                "bytes": sum(path.stat().st_size for path in files),
-            }
+            return {"events": self._count, "bytes": self._bytes}
 
     def close(self) -> None:
         return None
+
+    def _rebuild_stats(self) -> None:
+        files = self._files()
+        self._count = len(files)
+        self._bytes = 0
+        for path in files:
+            try:
+                self._bytes += path.stat().st_size
+            except OSError:
+                continue
 
     def _files(self) -> list[Path]:
         return sorted(
