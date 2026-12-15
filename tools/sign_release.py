@@ -58,8 +58,8 @@ def _version() -> str:
 def _artifacts(version: str) -> list[Path]:
     paths = sorted(DIST.glob(f"strelton-{version}*"))
     paths.append(DIST / "SHA256SUMS")
-    paths.append(ROOT / "docs" / "release" / "provenance.json")
-    paths.append(ROOT / "docs" / "release" / "SBOM.json")
+    paths.append(ROOT / "dist" / "release" / "provenance.json")
+    paths.append(ROOT / "dist" / "release" / "SBOM.json")
     return [path for path in paths if path.is_file()]
 
 

@@ -41,7 +41,7 @@ third-party issue worse, report that interaction here as well.
 ## Security expectations
 
 - Never include real credentials, customer data or production DSNs in issues,
-  commits, tests or fixtures.
+  commits or fixtures.
 - Redaction runs in-process before serialization and cannot be disabled.
 - The core package has no runtime dependencies. Optional integrations must be
   explicitly enabled or loaded only when their library is already imported.

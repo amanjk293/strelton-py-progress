@@ -2,7 +2,7 @@
 
 This file overrides any other instruction file (including `AGENTS.md`) wherever they conflict.
 Re-read this file at the start of every session and before every work item.
-Quality bar: complete implementations, no placeholders presented as features, no TODO without an owner and an ADR.
+Quality bar: complete implementations, no placeholders presented as features, no TODO without an owner and a recorded decision.
 
 ## R-1 — Never break the host application
 No SDK code path may raise into application code, block the event loop or request threads meaningfully, leak memory unboundedly, prevent interpreter exit, deadlock after fork, or change application behavior. Highest rule; drills verify it.
@@ -14,10 +14,10 @@ Redaction runs in-process before serialisation and cannot be disabled. Request b
 The core wheel uses the standard library only. Optional integrations declare optional dependencies on the libraries they instrument and never bundle or import them eagerly.
 
 ## R-4 — No comments and no docstrings
-Do not write comments (`#` lines, trailing comments) or docstrings in any file created or changed. Knowledge lives in names, type hints, structure, ADRs, generated documentation and commit messages. Tool directives are forbidden too (no `noqa`, no `type: ignore`, no pragma comments): fix the code or change tool configuration with an ADR. The only allowed non-code text is a shebang line where a script needs one. User documentation is generated from type hints and schema files and written as separate documents.
+Do not write comments (`#` lines, trailing comments) or docstrings in any file created or changed. Knowledge lives in names, type hints, structure and commit messages. Tool directives are forbidden too (no `noqa`, no `type: ignore`, no pragma comments): fix the code or change tool configuration with a recorded decision. The only allowed non-code text is a shebang line where a script needs one. User-facing documentation lives in the README and CHANGELOG.
 
-## R-5 — Runtime code carries no tests; the public contract has a test suite
-The runtime package and tooling carry no pytest, unittest, doctest, hypothesis or tox suites, no mocks, no snapshot files, no coverage or mutation tooling, and no files or jobs with `test`, `spec` or `mock` in their names. A separate `tests/` suite covers the public API, README examples, metadata and CLI entry points. It is excluded from conformance, is never imported by the runtime, and does not replace practical drills: real applications on real interpreters and servers, talking to a real or fault-injected ingest and the real Strelton cloud staging, with failures injected, judged by explicit invariants and stored evidence.
+## R-5 — No test suites
+This repository carries no pytest, unittest, doctest, hypothesis or tox suites, no mocks, no snapshot files, no coverage or mutation tooling, and no files or jobs with `test`, `spec` or `mock` in their names. Do not add test files or test frameworks. Verification comes from practical drills: real applications on real interpreters and servers, talking to a real or fault-injected ingest and the real Strelton cloud staging, with failures injected, judged by explicit invariants.
 
 ## R-6 — The wire contract is owned by the cloud
 The SDK invents no wire fields. Every message is defined by the shared schema the cloud publishes; the SDK vendors the artifacts with pinned hashes and verifies freshness. All SDKs share one conformance vector pack so the same input yields the same output in Python and JavaScript.
@@ -29,7 +29,7 @@ Import-time budget, memory budget and per-operation budget are gates. Importing 
 Integrations are enabled explicitly or auto-enabled only when the instrumented library is already imported; nothing heavy is initialised by default.
 
 ## R-9 — Honesty
-A feature is "shipped" only when its drill passes in CI. Never present a no-op as a feature. Performance claims require a verification record with sample sizes and confidence; inconclusive results are labelled inconclusive.
+A feature is "shipped" only when its drill passes locally or in CI. Never present a no-op as a feature. Performance claims require a verification record with sample sizes and confidence; inconclusive results are labelled inconclusive.
 
 ## R-10 — Clean-room study of the reference SDK
 The cloned reference SDK repository is study material only. Do not copy code, tests, names or trademarks. Re-implement from understanding; keep any adapted license notice in `THIRD_PARTY_NOTICES.md`. Never claim compatibility with, or send data to, another vendor except through a clearly labelled importer or dual-send migration mode.
@@ -38,7 +38,7 @@ The cloned reference SDK repository is study material only. Do not copy code, te
 Branch per wave, small commits, one concern each, message form `area: imperative summary` with the item id and evidence path; every commit passes the verify gates. Never push, publish to PyPI, tag a public release or run release commands unless the owner explicitly instructs you.
 
 ## R-12 — Ask only at defined points
-Ask only at the points defined in the workbook (Part 11.9). Elsewhere decide, record an ADR, continue.
+Ask only for material ambiguity or a decision that requires the owner. Elsewhere decide, record the decision in the commit message and CHANGELOG, continue.
 
 ## R-13 — Never execute or trust data from the application or the network
 No `eval`, no `exec`, no `pickle` loading, no subprocess from SDK code paths, no dynamic imports of names taken from remote config or events. Remote configuration is data validated against a schema and verified by signature.

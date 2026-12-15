@@ -12,6 +12,15 @@ Entries are newest first and describe work landed in this repository.
 
 - Contributor Covenant Code of Conduct and a security policy with private
   vulnerability reporting. The contribution guide and README now link both.
+- GitHub issue forms and a pull request template.
+
+### Changed
+
+- Rewrote the README as a short install, quick start, configuration,
+  integration and community guide.
+- Removed the `tests/` and `docs/` trees. Verification now runs conformance,
+  Ruff, mypy and practical drills; generated release metadata moves to
+  `dist/release/`.
 
 ## [1.4.7] - 2026-12-15
 

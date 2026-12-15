@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 FAULTS = ("ok", "status500", "status429", "slow", "close")
-EVIDENCE_DIR = Path(__file__).resolve().parents[2] / "docs" / "workbook" / "EVIDENCE" / "ingest"
+EVIDENCE_DIR = Path(__file__).resolve().parents[2] / "dist" / "evidence" / "ingest"
 
 
 class Recorder:

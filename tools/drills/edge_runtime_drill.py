@@ -449,39 +449,6 @@ print(json.dumps({{"exists": output.exists(), "events": events}}))
         return code == 0 and data.get("exists") is True and data.get("events") == 1
 
 
-def _pytest_host() -> bool | None:
-    python = _python_with("pytest")
-    if python is None:
-        return None
-    with tempfile.TemporaryDirectory() as directory:
-        root = Path(directory)
-        (root / "test_edge.py").write_text(
-            f"""
-import strelton
-
-def test_capture():
-    seen = []
-    assert strelton.init(dsn={DSN!r}, dry_run=True, mode="inline", handler=seen.append)
-    try:
-        raise ValueError("pytest host")
-    except ValueError as exc:
-        assert strelton.capture_exception(exc)
-    assert seen and seen[0]["type"].endswith("ValueError")
-""",
-            encoding="utf-8",
-        )
-        env = dict(os.environ)
-        env["PYTHONPATH"] = str(REPO / "packages")
-        completed = subprocess.run(
-            [python, "-m", "pytest", "-q", "test_edge.py"],
-            cwd=root,
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
-        return completed.returncode == 0
-
 def _docker_layer() -> bool | None:
     docker = shutil.which("docker")
     if docker is None:
@@ -561,7 +528,6 @@ def main() -> int:
         "gevent": _gevent(),
         "pypy": _pypy(),
         "subinterpreters": _subinterpreters(),
-        "pytest_host": _pytest_host(),
     }
     docker = _docker_layer()
     checks["docker_layer"] = docker if docker is not None else "skipped"

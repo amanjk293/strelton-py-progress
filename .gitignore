@@ -12,19 +12,14 @@ build/
 dist/
 *.egg-info/
 .uv/
-.pytest_cache/
 .mypy_cache/
 .ruff_cache/
-.coverage
-htmlcov/
 .DS_Store
 
 # local credential runner; never commit
 /tools/secret_manager.py
 
 # Generated drill evidence and release metadata
-docs/workbook/EVIDENCE/
-docs/release/
 
 # local work order; never commit
 /STRELTON_PY_ULTIMATE_SDK_WORKBOOK.txt
