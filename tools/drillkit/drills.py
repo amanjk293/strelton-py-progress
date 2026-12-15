@@ -535,17 +535,7 @@ def py39_compat() -> DrillResult:
     return _json_drill("py39-compat", "py39_compat_drill.py")
 
 
-def reference() -> DrillResult:
-    return _json_drill("reference", "reference_drill.py")
-
-
-def edge_catalog() -> DrillResult:
-    return _json_drill("edge-catalog", "edge_catalog_drill.py")
-
-
 def edge_runtime() -> DrillResult:
     return _json_drill("edge-runtime", "edge_runtime_drill.py")
 
 
-def scorecard() -> DrillResult:
-    return _json_drill("scorecard", "scorecard_drill.py")

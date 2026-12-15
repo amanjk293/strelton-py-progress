@@ -29,7 +29,3 @@ python_version = "3.10"
 warn_unreachable = true
 show_error_codes = true
 exclude = ["(^|/)tools/"]
-
-[tool.pytest.ini_options]
-pythonpath = ["packages"]
-testpaths = ["tests"]

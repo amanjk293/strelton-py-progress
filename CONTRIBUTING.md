@@ -10,9 +10,10 @@ are accepted under the same terms.
 - Keep the core package dependency-free. Optional integrations must remain
   lazy-loaded and must not be imported by the core runtime.
 - Never include credentials, customer data or production DSNs in issues,
-  commits, tests or fixtures.
+  commits or fixtures.
+- Follow the [Code of Conduct](CODE_OF_CONDUCT.md) in all project spaces.
 - Report security vulnerabilities through the repository's private security
-  advisory flow instead of a public issue.
+  advisory flow instead of a public issue. See [SECURITY.md](SECURITY.md).
 
 ## Development setup
 
@@ -39,15 +40,15 @@ Run the full gate before opening a pull request:
 bash tools/verify.sh
 ```
 
-The gate runs conformance checks, Ruff, mypy and the public test suite. Run the
-relevant drills when changing runtime behavior:
+The gate runs conformance checks, Ruff and mypy. This repository does not keep
+a test suite. Run the relevant drills when changing runtime behavior:
 
 ```bash
 PYTHONPATH=packages:tools python3 -m drillkit
 ```
 
-Add or update tests in `tests/` for public API, metadata, README examples and
-CLI behavior. Runtime code must not import the test suite.
+Do not add test files or test frameworks. Drills are the verification path for
+runtime behavior, integrations and release tooling.
 
 ## Code expectations
 
@@ -56,8 +57,8 @@ CLI behavior. Runtime code must not import the test suite.
   must never escape into the host application.
 - Keep commits focused and use the form `area: imperative summary`.
 - Add a `CHANGELOG.md` entry for user-visible changes.
-- Update reference documentation and ADRs when a public contract, wire field
-  or operational behavior changes.
+- Update the README or CHANGELOG when a public contract, wire field or
+  operational behavior changes.
 - Disclose AI-assisted contributions in the pull request description.
 
 ## Pull requests

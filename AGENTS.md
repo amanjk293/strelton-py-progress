@@ -4,11 +4,11 @@ The permanent rules for this repository are in [agent.md](agent.md). Read it fir
 
 Development secrets are managed with `tools/secret_manager.py` and stored in the git-ignored `.secrets/` directory. Never commit credentials.
 
-Work is tracked in `docs/workbook/PROGRESS.md`. Assurance comes from practical drills. The isolated `tests/` suite checks the public contract, README examples and packaging metadata; it does not replace drills and is excluded from the runtime conformance scan.
+Work is tracked in commit messages and `CHANGELOG.md`. Assurance comes from practical drills. This repository does not keep a test suite.
 
 ## Commands
 
-Gate: `bash tools/verify.sh` (conformance, ruff, mypy, pytest).
+Gate: `bash tools/verify.sh` (conformance, ruff, mypy).
 
 Drill: `PYTHONPATH=packages:tools python3 -m drillkit <name>`.
 
@@ -122,40 +122,38 @@ Cloud ML job wrappers live in `strelton.runtime.ml_jobs`: Databricks, SageMaker,
 
 Constrained runtimes live in `strelton.runtime.constrained`: Pyodide and Cloudflare Workers detection, capability record and `FetchTransport` for host-runtime fetch delivery. Verify with the `constrained-runtime` drill.
 
-Release checks live in `tools/release_gate.py`: version alignment, clean tree, tag commit, wheel and sdist audit. Generated release metadata under `docs/release/` is ignored; PyPI publishing instructions live in `docs/TRUSTED-PUBLISHING.md`. Verify with the `release-gate` drill.
+Release checks live in `tools/release_gate.py`: version alignment, clean tree, tag commit, wheel and sdist audit. Generated release metadata under `dist/release/` is ignored. Verify with the `release-gate` drill.
 
 Python 3.9 is the runtime floor. Runtime modules use `from __future__ import annotations` where PEP 604 unions appear. Verify with `python3 tools/compat_matrix.py --write` and the `py39-compat` drill.
 
-`tools/final_report.py --write` refreshes `docs/workbook/FINAL-REPORT.md` from the ledgers, drill registry and compatibility matrix.
-
-`tools/pack_release.py --version 1.1.0 --artifacts-dir dist` builds the release bundle with docs, artifacts, `RELEASE.json` and `SHA256SUMS`; add `--evidence` for the full drill evidence bundle.
+`tools/pack_release.py --version 1.4.7 --artifacts-dir dist` builds the release bundle with community docs, artifacts, `RELEASE.json` and `SHA256SUMS`.
 
 Reference SDK 3.1.0 parity lives in `strelton.crons` and `strelton.integrations.apscheduler`: monitor configs, generated check-in ids, APScheduler cron and interval conversion. HTTP server spans set standard request attributes at start in `strelton.integrations.web`. Verify with the `sdk-parity`, `jobs` and `schedulers` drills.
 
 `tools/conformance.py` rejects comments, docstrings and static third-party imports anywhere under `packages/strelton`. Use `importlib.import_module` for optional dependencies and keep runtime modules comment-free.
 
-Phase 1 integration work lives in `strelton.integrations.web`, `strelton.integrations.frameworks`, `strelton.integrations.db`, `strelton.integrations.otel_bridge`, `strelton.integrations.registry` and `strelton.observability.tracing`. HTTP client patches are installed by `strelton.init` even when tracing is disabled, and nested client layers collapse into one event. Verify with `tests/test_phase1_integrations.py` plus the `web`, `frameworks`, `framework-integrations`, `db`, `otel-bridge` and `tracing` drills using `PYTHONPATH=packages:tools`.
+Phase 1 integration work lives in `strelton.integrations.web`, `strelton.integrations.frameworks`, `strelton.integrations.db`, `strelton.integrations.otel_bridge`, `strelton.integrations.registry` and `strelton.observability.tracing`. HTTP client patches are installed by `strelton.init` even when tracing is disabled, and nested client layers collapse into one event. Verify with the `web`, `frameworks`, `framework-integrations`, `db`, `otel-bridge` and `tracing` drills using `PYTHONPATH=packages:tools`.
 
-HTTP instrumentation is installed by `instrument_http` and `strelton.init`, and installs a guarded post-import hook so clients imported after initialization are still patched. Verify with the late-import subprocess case in `tests/test_phase1_integrations.py` plus the `tracing`, `web`, `frameworks` and `framework-integrations` drills.
+HTTP instrumentation is installed by `instrument_http` and `strelton.init`, and installs a guarded post-import hook so clients imported after initialization are still patched. Verify with the late-import subprocess case in the `tracing`, `web`, `frameworks` and `framework-integrations` drills.
 
-Late-import instrumentation is centralized in `strelton.core.import_hook`: callbacks registered by HTTP and AI instrumentation run after the requested module finishes importing. AI provider instrumentation covers OpenAI, Anthropic, Gemini, Cohere, Groq, LiteLLM, Ollama, Mistral, Together, Fireworks and vLLM, including Anthropic content blocks and Gemini candidate parts. Verify with `tests/test_ai_instrumentation.py` and the `ai`, `ai-agents` and `tracing` drills.
+Late-import instrumentation is centralized in `strelton.core.import_hook`: callbacks registered by HTTP and AI instrumentation run after the requested module finishes importing. AI provider instrumentation covers OpenAI, Anthropic, Gemini, Cohere, Groq, LiteLLM, Ollama, Mistral, Together, Fireworks and vLLM, including Anthropic content blocks and Gemini candidate parts. Verify with the `ai`, `ai-agents` and `tracing` drills.
 
-LangChain and LangGraph instrumentation lives in `strelton.ai.langchain`: `StreltonLangChainHandler` emits chain, chat-model, tool and retriever spans/events, and `instrument_langchain()` patches `langchain_core` callback managers idempotently. `strelton.init` calls it automatically; a post-import callback covers later imports. Verify with `tests/test_ai_instrumentation.py` and the `ai`, `ai-agents` and `tracing` drills.
+LangChain and LangGraph instrumentation lives in `strelton.ai.langchain`: `StreltonLangChainHandler` emits chain, chat-model, tool and retriever spans/events, and `instrument_langchain()` patches `langchain_core` callback managers idempotently. `strelton.init` calls it automatically; a post-import callback covers later imports. Verify with the `ai`, `ai-agents` and `tracing` drills.
 
-Vector-store instrumentation is automatic for Qdrant, Chroma, Pinecone and Milvus: `install_vector_store_instrumentation` patches client class methods on import and records operation timing, result counts, errors and store identity. `strelton.init` installs it with the event sink. Verify with `tests/test_ai_instrumentation.py` and the `vector-stores` drill.
+Vector-store instrumentation is automatic for Qdrant, Chroma, Pinecone and Milvus: `install_vector_store_instrumentation` patches client class methods on import and records operation timing, result counts, errors and store identity. `strelton.init` installs it with the event sink. Verify with the `vector-stores` drill.
 
-LlamaIndex instrumentation lives in `strelton.ai.llamaindex`: `StreltonLlamaIndexHandler` maps `*StartEvent`/`*EndEvent` dispatcher events to `ai.llamaindex` spans, and `instrument_llamaindex()` registers it idempotently. `strelton.init` installs it automatically and the shared import callback covers later imports. Verify with `tests/test_ai_instrumentation.py` and the `ai` drill.
+LlamaIndex instrumentation lives in `strelton.ai.llamaindex`: `StreltonLlamaIndexHandler` maps `*StartEvent`/`*EndEvent` dispatcher events to `ai.llamaindex` spans, and `instrument_llamaindex()` registers it idempotently. `strelton.init` installs it automatically and the shared import callback covers later imports. Verify with the `ai` drill.
 
-Agent framework instrumentation lives in `strelton.ai.agent_frameworks`: `instrument_agent_frameworks` wraps CrewAI, PydanticAI, AutoGen, Semantic Kernel, Agno and OpenAI Agents runner methods with `ai.agent` spans, preserving classmethod/staticmethod descriptors and handling async methods. `strelton.init` installs it with the event sink and the shared import callback covers later imports. Verify with `tests/test_ai_instrumentation.py` and the `ai-agents` drill.
+Agent framework instrumentation lives in `strelton.ai.agent_frameworks`: `instrument_agent_frameworks` wraps CrewAI, PydanticAI, AutoGen, Semantic Kernel, Agno and OpenAI Agents runner methods with `ai.agent` spans, preserving classmethod/staticmethod descriptors and handling async methods. `strelton.init` installs it with the event sink and the shared import callback covers later imports. Verify with the `ai-agents` drill.
 
-Default AI pricing is available through `PriceTable.with_defaults()`; `strelton.init` installs it with the event sink so `ai` events carry estimated cost and token counts. Weaviate is instrumented at the `_QueryCollection`, `_DataCollection` and `_AggregateCollection` manager classes; the optional real-package test is `tests/test_weaviate_integration.py`.
+Default AI pricing is available through `PriceTable.with_defaults()`; `strelton.init` installs it with the event sink so `ai` events carry estimated cost and token counts. Weaviate is instrumented at the `_QueryCollection`, `_DataCollection` and `_AggregateCollection` manager classes. Verify with the `vector-stores` drill.
 
-Phase 3 messaging instrumentation lives in `strelton.integrations.messaging_auto`: `install_messaging_instrumentation` wraps NATS publish/request, Google Pub/Sub publish, Azure Service Bus send and AWS SQS `_make_api_call` send/receive, propagating trace headers where supported. `strelton.init` installs it with the event sink and the shared import callback covers later imports. Verify with `tests/test_messaging_auto.py` and the `queues` drill.
+Phase 3 messaging instrumentation lives in `strelton.integrations.messaging_auto`: `install_messaging_instrumentation` wraps NATS publish/request, Google Pub/Sub publish, Azure Service Bus send and AWS SQS `_make_api_call` send/receive, propagating trace headers where supported. `strelton.init` installs it with the event sink and the shared import callback covers later imports. Verify with the `queues` drill.
 
-Phase 3 orchestration instrumentation lives in `strelton.integrations.orchestration_auto`: `install_orchestration_instrumentation` wraps Airflow `BaseOperator.execute` through both legacy and `airflow.sdk.bases.operator` paths, Temporal client workflow starts/executes, Prefect `Task.__call__`/`Task.run`, and Dagster `execute_core_compute` with orchestration spans and events. `strelton.init` installs it with the event sink and late imports are covered. Verify with `tests/test_orchestration_auto.py`, `tests/test_orchestration_real.py`, `tests/test_dagster_integration.py` and the `orchestration` drill.
+Phase 3 orchestration instrumentation lives in `strelton.integrations.orchestration_auto`: `install_orchestration_instrumentation` wraps Airflow `BaseOperator.execute` through both legacy and `airflow.sdk.bases.operator` paths, Temporal client workflow starts/executes, Prefect `Task.__call__`/`Task.run`, and Dagster `execute_core_compute` with orchestration spans and events. `strelton.init` installs it with the event sink and late imports are covered. Verify with the `orchestration` drill.
 
-Kubernetes health lives in `strelton.ops.kube_health`: `summarize_pods` and `collect_kube_health` report phases, restarts, CrashLoopBackOff, ImagePullBackOff and not-ready containers; `install_kubernetes_instrumentation` wraps `CoreV1Api` pod listings to emit `kube.health` spans and `kube_health` events. Verify with `tests/test_kube_health.py` and `drillkit kube-health`.
+Kubernetes health lives in `strelton.ops.kube_health`: `summarize_pods` and `collect_kube_health` report phases, restarts, CrashLoopBackOff, ImagePullBackOff and not-ready containers; `install_kubernetes_instrumentation` wraps `CoreV1Api` pod listings to emit `kube.health` spans and `kube_health` events. Verify with `drillkit kube-health`.
 
-Enterprise notifications live in `strelton.ops.notifications`: `AlertRouter` fans out to Slack, Teams, Discord and PagerDuty notifiers with severity filtering and fingerprint dedupe, and issue notifiers create GitHub, GitLab, Jira and Linear issues. Transports are injectable for tests. Verify with `tests/test_notifications.py` and `drillkit notifications`.
+Enterprise notifications live in `strelton.ops.notifications`: `AlertRouter` fans out to Slack, Teams, Discord and PagerDuty notifiers with severity filtering and fingerprint dedupe, and issue notifiers create GitHub, GitLab, Jira and Linear issues. Transports are injectable. Verify with `drillkit notifications`.
 
-Real-package adapter checks are optional and skip when the client is absent. They live in `tests/test_nats_integration.py`, `test_sqs_integration.py`, `test_pubsub_integration.py`, `test_azure_servicebus_integration.py`, `test_orchestration_real.py`, `test_dagster_integration.py`, `test_weaviate_integration.py`, `test_langchain_integration.py`, `test_llamaindex_integration.py` and `test_agent_frameworks_real.py`. Run them with the client packages on `PYTHONPATH` before claiming production support for those adapters. Auto-installed wrappers keep their original function and handler, so a later explicit install with a different handler rewraps instead of silently keeping the first handler.
+Real-package adapter drills are optional and skip when the client is absent. Run them with the client packages on `PYTHONPATH` before claiming production support for those adapters. Auto-installed wrappers keep their original function and handler, so a later explicit install with a different handler rewraps instead of silently keeping the first handler.

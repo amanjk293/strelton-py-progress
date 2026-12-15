@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
-DOCS = ROOT / "docs" / "workbook" / "COMPAT.md"
+DOCS = ROOT / "dist" / "compat" / "COMPAT.md"
 DEFAULT = [
     "3.9",
     "3.10",
@@ -147,6 +147,7 @@ def main(argv: list[str]) -> int:
     versions = [item.strip() for item in args.interpreters.split(",") if item.strip()]
     rows = [probe(version) for version in versions]
     if args.write:
+        DOCS.parent.mkdir(parents=True, exist_ok=True)
         DOCS.write_text(report(rows), encoding="utf-8")
     print(json.dumps(rows, indent=2, sort_keys=True))
     return 0 if all(row["status"] == "proven" for row in rows) else 1

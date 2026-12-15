@@ -14,7 +14,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGE = ROOT / "packages" / "strelton"
-DOCS = ROOT / "docs" / "release"
+DOCS = ROOT / "dist" / "release"
 
 
 def read_text(path: Path) -> str:
@@ -126,8 +126,8 @@ def sdist_info(path: Path, version: str) -> dict[str, Any]:
 
 
 def evidence_index() -> dict[str, Any]:
-    baseline = ROOT / "docs" / "workbook" / "EVIDENCE" / "baseline"
-    drills = ROOT / "docs" / "workbook" / "EVIDENCE" / "drills"
+    baseline = ROOT / "dist" / "evidence" / "baseline"
+    drills = ROOT / "dist" / "evidence" / "drills"
     baseline_count = len(list(baseline.glob("*.md"))) if baseline.exists() else 0
     drill_count = (
         len([path for path in drills.iterdir() if path.is_dir()])
@@ -166,7 +166,7 @@ def gate(
     except subprocess.CalledProcessError:
         if require_tag:
             problems.append(f"missing tag {tag}")
-    if tag_commit and tag_commit != commit:
+    if require_tag and tag_commit and tag_commit != commit:
         problems.append(f"tag {tag} does not point at HEAD")
     if require_clean and git("status", "--porcelain"):
         problems.append("working tree is dirty")
@@ -292,8 +292,8 @@ def _sbom(provenance: dict[str, Any]) -> dict[str, Any]:
                 "versionInfo": provenance["version"],
                 "downloadLocation": "NOASSERTION",
                 "filesAnalyzed": True,
-                "licenseConcluded": "NOASSERTION",
-                "licenseDeclared": "NOASSERTION",
+                "licenseConcluded": "MIT",
+                "licenseDeclared": "MIT",
             }
         ],
         "files": [

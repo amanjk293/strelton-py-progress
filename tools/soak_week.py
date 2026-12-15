@@ -53,7 +53,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--checkpoint",
         type=Path,
-        default=ROOT / "docs" / "workbook" / "EVIDENCE" / "soak" / "weekly.json",
+        default=ROOT / "dist" / "evidence" / "soak" / "weekly.json",
     )
     args = parser.parse_args(argv)
     target = args.smoke_seconds or args.days * 86400

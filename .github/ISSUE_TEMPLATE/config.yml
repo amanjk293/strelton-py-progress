@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security report
+    url: https://github.com/strelton/py/security/advisories/new
+    about: Report vulnerabilities privately. Do not open a public issue.
+  - name: Contribution guide
+    url: https://github.com/strelton/py/blob/1.4-phase1/CONTRIBUTING.md
+    about: Read setup, verification and pull request expectations.

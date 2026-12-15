@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
-WORKBOOK = ROOT / "docs" / "workbook"
 
 
 def sha256(path: Path) -> str:
@@ -36,34 +35,15 @@ def git(*args: str) -> str:
 
 
 def curated_files() -> list[Path]:
-    paths = [
+    return [
         ROOT / "README.md",
         ROOT / "CHANGELOG.md",
+        ROOT / "CODE_OF_CONDUCT.md",
         ROOT / "CONTRIBUTING.md",
+        ROOT / "SECURITY.md",
         ROOT / "LICENSE",
-        WORKBOOK / "COMPAT.md",
-        WORKBOOK / "DECISIONS.md",
-        WORKBOOK / "EDGE-CASES.md",
-        WORKBOOK / "FINAL-REPORT.md",
-        WORKBOOK / "PROGRESS.md",
-        WORKBOOK / "RISKS.md",
-        WORKBOOK / "SCORECARD.md",
-        WORKBOOK / "SOAK-RUNBOOK.md",
-        WORKBOOK / "EXTERNAL-REVIEW.md",
-        WORKBOOK / "SIGNING.md",
-        WORKBOOK / "OWNER-DECISIONS.md",
+        ROOT / "pyproject.toml",
     ]
-    paths.extend(sorted((ROOT / "docs" / "adr").glob("*.md")))
-    paths.extend(sorted((ROOT / "docs" / "reference").glob("*.md")))
-    paths.extend(sorted((ROOT / "docs" / "release").glob("*")))
-    paths.extend(sorted((WORKBOOK / "EVIDENCE" / "baseline").rglob("*.md")))
-    paths.extend(sorted((WORKBOOK / "EVIDENCE" / "comparison").rglob("*.md")))
-    paths.extend(sorted((WORKBOOK / "EVIDENCE" / "scorecard").glob("*")))
-    return [path for path in paths if path.is_file()]
-
-
-def evidence_files() -> list[Path]:
-    return sorted((WORKBOOK / "EVIDENCE").rglob("*"))
 
 
 def add_bytes(tar: tarfile.TarFile, name: str, data: bytes, mode: int = 0o644) -> None:
@@ -82,19 +62,13 @@ def build_bundle(
     version: str,
     artifacts: list[Path],
     files: list[Path],
-    extra_evidence: list[Path],
 ) -> tuple[dict[str, Any], list[tuple[str, bytes]]]:
     entries: list[tuple[str, bytes]] = []
     root = f"strelton-{version}"
     for path in files:
-        name = path.name if path.parent == ROOT else str(path.relative_to(ROOT))
-        entries.append((f"{root}/{name}", path.read_bytes()))
+        entries.append((f"{root}/{path.name}", path.read_bytes()))
     for path in artifacts:
         entries.append((f"{root}/artifacts/{path.name}", path.read_bytes()))
-    for path in extra_evidence:
-        if path.is_file():
-            relative = path.relative_to(WORKBOOK / "EVIDENCE")
-            entries.append((f"{root}/evidence/{relative}", path.read_bytes()))
     artifact_data = [
         {
             "name": path.name,
@@ -110,7 +84,6 @@ def build_bundle(
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "artifacts": artifact_data,
         "files": len(entries) + 2,
-        "interpreter_matrix": "docs/workbook/COMPAT.md",
     }
     payload = json.dumps(release, indent=2, sort_keys=True).encode() + b"\n"
     entries.append((f"{root}/RELEASE.json", payload))
@@ -144,7 +117,6 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--version", required=True)
     parser.add_argument("--artifacts-dir", default="dist")
     parser.add_argument("--output-dir", default="dist")
-    parser.add_argument("--evidence", action="store_true")
     args = parser.parse_args(argv)
     artifacts_dir = (ROOT / args.artifacts_dir).resolve()
     artifacts = sorted(
@@ -159,13 +131,11 @@ def main(argv: list[str]) -> int:
         print(f"no wheel or sdist in {artifacts_dir}", file=sys.stderr)
         return 1
     files = curated_files()
-    extra = evidence_files() if args.evidence else []
-    release, entries = build_bundle(args.version, artifacts, files, extra)
+    release, entries = build_bundle(args.version, artifacts, files)
     output_dir = (ROOT / args.output_dir).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
-    suffix = "release-full" if args.evidence else "release"
-    tar_path = output_dir / f"strelton-{args.version}-{suffix}.tar.gz"
-    zip_path = output_dir / f"strelton-{args.version}-{suffix}.zip"
+    tar_path = output_dir / f"strelton-{args.version}-release.tar.gz"
+    zip_path = output_dir / f"strelton-{args.version}-release.zip"
     write_tar(tar_path, entries)
     write_zip(zip_path, entries)
     release["bundles"] = [
