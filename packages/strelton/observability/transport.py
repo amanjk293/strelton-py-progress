@@ -116,6 +116,7 @@ class Transport:
         self._last_error = ""
         self._last_retry_after: Optional[float] = None
         self._drop_reasons: dict[str, int] = {}
+        self._drop_categories: dict[tuple[str, str], int] = {}
         self._client_reports_sent = 0
         self._client_reports_failed = 0
         self._last_flush: dict[str, Any] = {}
@@ -196,13 +197,14 @@ class Transport:
         if self._stop.is_set():
             with self._lock:
                 self._never_attempted += 1
-            self._record_drop("shutdown_drop")
+            self._record_drop("shutdown_drop", category=_event_category(event))
             return False
-        if self._rate_limit_active(_event_category(event)):
+        category = _event_category(event)
+        if self._rate_limit_active(category):
             with self._lock:
                 self._rate_limited += 1
                 self._never_attempted += 1
-            self._record_drop("backpressure")
+            self._record_drop("backpressure", category=category)
             return False
         self._ensure_workers()
         item = (int(priority), next(self._sequence), event)
@@ -217,7 +219,7 @@ class Transport:
                 return True
         with self._lock:
             self._never_attempted += 1
-        self._record_drop("queue_overflow")
+        self._record_drop("queue_overflow", category=_event_category(event))
         self._maybe_idle()
         return False
 
@@ -237,13 +239,13 @@ class Transport:
 
     def _drop_oldest(self) -> None:
         try:
-            _, _, _ = self._queue.get_nowait()
+            _, _, event = self._queue.get_nowait()
         except queue.Empty:
             return
         self._queue.task_done()
         with self._lock:
             self._never_attempted += 1
-        self._record_drop("queue_overflow")
+        self._record_drop("queue_overflow", category=_event_category(event))
 
     def _spool_event(self, event: dict[str, Any]) -> bool:
         if self._spool is None:
@@ -256,12 +258,25 @@ class Transport:
             self._spooled += 1
         return True
 
-    def _record_drop(self, reason: str, count: int = 1) -> None:
+    def _record_drop(
+        self, reason: str, count: int = 1, category: str = "default"
+    ) -> None:
         if count <= 0:
             return
+        category = category or "default"
         with self._lock:
             self._dropped += count
             self._drop_reasons[reason] = self._drop_reasons.get(reason, 0) + count
+            key = (reason, category)
+            self._drop_categories[key] = self._drop_categories.get(key, 0) + count
+
+    def _record_drop_events(self, reason: str, events: list[dict[str, Any]]) -> None:
+        counts: dict[str, int] = {}
+        for event in events:
+            category = _event_category(event)
+            counts[category] = counts.get(category, 0) + 1
+        for category, count in counts.items():
+            self._record_drop(reason, count, category)
 
     def _flush_at_exit(self) -> None:
         if self._stop.is_set():
@@ -352,7 +367,7 @@ class Transport:
             except Exception:
                 with self._lock:
                     self._failures += 1
-                self._record_drop("flush_error", len(batch))
+                self._record_drop_events("flush_error", batch)
                 break
             with self._lock:
                 del self._at_exit[: len(batch)]
@@ -449,6 +464,7 @@ class Transport:
         self._last_error = ""
         self._last_retry_after = None
         self._drop_reasons = {}
+        self._drop_categories = {}
         self._client_reports_sent = 0
         self._client_reports_failed = 0
         self._last_flush = {}
@@ -572,7 +588,7 @@ class Transport:
             except Exception:
                 with self._lock:
                     self._failures += 1
-                self._record_drop("worker_error", len(batch))
+                self._record_drop_events("worker_error", batch)
             finally:
                 for _ in batch:
                     self._queue.task_done()
@@ -666,7 +682,9 @@ class Transport:
                 with self._lock:
                     self._rate_limited += 1
                     self._never_attempted += 1
-                self._record_drop("backpressure")
+                self._record_drop(
+                    "backpressure", category=_event_category(event)
+                )
             else:
                 allowed.append((index, event))
         if not allowed:
@@ -675,7 +693,7 @@ class Transport:
             with self._lock:
                 self._failed += len(allowed)
                 self._never_attempted += len(allowed)
-            self._record_drop("backpressure", len(allowed))
+            self._record_drop_events("backpressure", [event for _, event in allowed])
             return False, False, results
         with self._lock:
             self._attempted += len(allowed)
@@ -686,22 +704,25 @@ class Transport:
             results[index] = result
         sent = sum(1 for result in delivered if result)
         failed = len(allowed) - sent
+        failed_events = [
+            event
+            for (_, event), result in zip(allowed, delivered)
+            if not result
+        ]
         with self._lock:
             self._sent += sent
             if failed:
                 self._failed += failed
                 if permanent:
                     self._rejected += failed
-                    self._dropped += failed
-                    self._drop_reasons["send_error"] = (
-                        self._drop_reasons.get("send_error", 0) + failed
-                    )
                 else:
                     self._failures += 1
                     if self._failures >= self._config.breaker_threshold:
                         self._open_until = time.monotonic() + self._config.breaker_reset
             else:
                 self._failures = 0
+        if permanent and failed_events:
+            self._record_drop_events("send_error", failed_events)
         return all(results), permanent, results
 
     def _breaker_open(self) -> bool:
@@ -1099,9 +1120,9 @@ class Transport:
 
     def _send_client_report(self) -> bool:
         with self._lock:
-            if not self._drop_reasons:
+            if not self._drop_categories:
                 return True
-            snapshot = dict(self._drop_reasons)
+            snapshot = dict(self._drop_categories)
         payload = _encode_client_report(snapshot)
         compressed = (
             bool(self._config.compress)
@@ -1127,10 +1148,16 @@ class Transport:
         with self._lock:
             if result[0]:
                 self._client_reports_sent += 1
-                for reason, count in snapshot.items():
-                    remaining = self._drop_reasons.get(reason, 0) - count
+                for (reason, category), count in snapshot.items():
+                    key = (reason, category)
+                    remaining = self._drop_categories.get(key, 0) - count
                     if remaining > 0:
-                        self._drop_reasons[reason] = remaining
+                        self._drop_categories[key] = remaining
+                    else:
+                        self._drop_categories.pop(key, None)
+                    remaining_reason = self._drop_reasons.get(reason, 0) - count
+                    if remaining_reason > 0:
+                        self._drop_reasons[reason] = remaining_reason
                     else:
                         self._drop_reasons.pop(reason, None)
             else:
@@ -1170,7 +1197,9 @@ def _event_category(event: dict[str, Any]) -> str:
         return "error"
     if "frames" in event:
         return "error"
-    if event_type in {"span", "transaction"}:
+    if event_type == "span":
+        return "span"
+    if event_type == "transaction":
         return "transaction"
     if event_type in {"session", "sessions"}:
         return "session"
@@ -1460,13 +1489,13 @@ def _encode_envelope(events: list[dict[str, Any]]) -> bytes:
     return b"\n".join(chunks) + b"\n"
 
 
-def _encode_client_report(reasons: dict[str, int]) -> bytes:
+def _encode_client_report(discarded: dict[tuple[str, str], int]) -> bytes:
     body = json.dumps(
         {
             "timestamp": time.time(),
             "discarded_events": [
-                {"reason": reason, "category": "default", "quantity": count}
-                for reason, count in sorted(reasons.items())
+                {"reason": reason, "category": category, "quantity": count}
+                for (reason, category), count in sorted(discarded.items())
             ],
         },
         separators=(",", ":"),

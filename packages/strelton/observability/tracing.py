@@ -55,7 +55,9 @@ class TraceContext:
 class Span:
     __slots__ = (
         "_finished",
+        "_span_id",
         "_token",
+        "_trace_id",
         "attributes",
         "baggage",
         "end_time",
@@ -64,11 +66,9 @@ class Span:
         "op",
         "parent_span_id",
         "sampled",
-        "span_id",
         "start_time",
         "status",
         "status_message",
-        "trace_id",
         "tracestate",
         "truncated",
     )
@@ -84,8 +84,8 @@ class Span:
         tracestate: str = "",
         baggage: Optional[Mapping[str, str]] = None,
     ) -> None:
-        self.trace_id = trace_id
-        self.span_id = span_id
+        self._trace_id = trace_id
+        self._span_id = span_id
         self.parent_span_id = parent_span_id
         self.name = name
         self.op = op
@@ -101,6 +101,26 @@ class Span:
         self.truncated = False
         self._finished = False
         self._token: Any = None
+
+    @property
+    def trace_id(self) -> str:
+        if not self._trace_id:
+            self._trace_id = secrets.token_hex(16)
+        return self._trace_id
+
+    @trace_id.setter
+    def trace_id(self, value: str) -> None:
+        self._trace_id = value
+
+    @property
+    def span_id(self) -> str:
+        if not self._span_id:
+            self._span_id = secrets.token_hex(8)
+        return self._span_id
+
+    @span_id.setter
+    def span_id(self, value: str) -> None:
+        self._span_id = value
 
     def get_attributes(self) -> dict[str, Any]:
         return dict(self.attributes)
@@ -351,13 +371,14 @@ def start_transaction(
         if sampled is None:
             sampled = trace_context.sampled
     else:
-        trace_id = secrets.token_hex(16)
+        trace_id = ""
         parent_span_id = ""
         tracestate = ""
         baggage = {}
     if not _enabled:
         sampled = False
     elif sampled is None:
+        trace_id = trace_id or secrets.token_hex(16)
         sampled = _sample(trace_id, name, op)
     span = _new_span(
         trace_id,
@@ -544,7 +565,7 @@ def _new_span(
 ) -> Span:
     span = Span(
         trace_id,
-        secrets.token_hex(8),
+        "",
         parent_span_id,
         name,
         op,

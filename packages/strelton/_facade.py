@@ -1237,7 +1237,11 @@ def _enrich(event: dict[str, Any]) -> dict[str, Any]:
     enriched["sdk"] = {"name": "strelton-python", "version": __version__}
     if enriched.get("event_type") in {"exception", "message"}:
         crumbs = list(breadcrumb_snapshot())
-        if len(crumbs) > 1:
+        if len(crumbs) > 1 and any(
+            crumbs[index].get("timestamp", 0.0)
+            > crumbs[index + 1].get("timestamp", 0.0)
+            for index in range(len(crumbs) - 1)
+        ):
             crumbs.sort(key=lambda crumb: crumb.get("timestamp", 0.0))
         enriched.setdefault("breadcrumbs", crumbs)
     state = _state
