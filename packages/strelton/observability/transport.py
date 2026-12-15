@@ -14,6 +14,7 @@ import urllib.error
 import urllib.request
 import uuid
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from enum import IntEnum
 from typing import Any, Optional
 
@@ -875,7 +876,8 @@ class Transport:
 
 def _encoded_size(event: dict[str, Any]) -> int:
     try:
-        return len(json.dumps(event, separators=(",", ":")).encode("utf-8"))
+        payload = _normalize_envelope_payload(event)
+        return len(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
     except Exception:
         return 0
 
@@ -943,6 +945,115 @@ def _attachment_parts(
     return payload, emitted
 
 
+_SESSION_STATUSES = frozenset({"ok", "exited", "crashed", "abnormal"})
+_SESSION_STATUS_ALIASES = {
+    "errored": "exited",
+    "error": "exited",
+    "failed": "exited",
+    "aborted": "abnormal",
+    "timeout": "abnormal",
+}
+
+
+def _timestamp_seconds(value: Any) -> float:
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        text = value.strip()
+        if text.endswith("Z"):
+            text = text[:-1] + "+00:00"
+        try:
+            parsed = datetime.fromisoformat(text)
+        except ValueError:
+            pass
+        else:
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+            return parsed.timestamp()
+    return time.time()
+
+
+def _format_timestamp(value: Any) -> str:
+    seconds = _timestamp_seconds(value)
+    try:
+        moment = datetime.fromtimestamp(seconds, timezone.utc)
+    except (OverflowError, OSError, ValueError):
+        moment = datetime.now(timezone.utc)
+    return moment.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def _normalize_session(payload: dict[str, Any]) -> dict[str, Any]:
+    result = dict(payload)
+    sid = result.get("sid") or result.get("session_id")
+    if sid:
+        result["sid"] = str(sid)
+    did = result.get("did") or result.get("server_name")
+    process = result.get("process")
+    if not did and isinstance(process, dict):
+        did = process.get("process_id") or process.get("pid")
+    if not did:
+        did = sid
+    if did:
+        result["did"] = str(did)
+    result["init"] = bool(result.get("init", True))
+    duration = result.get("duration")
+    duration_value = (
+        max(0.0, float(duration)) if isinstance(duration, (int, float)) else 0.0
+    )
+    result["duration"] = duration_value
+    timestamp = _timestamp_seconds(result.get("timestamp"))
+    started = result.get("started")
+    if started is None:
+        started = timestamp - duration_value
+    result["timestamp"] = _format_timestamp(timestamp)
+    result["started"] = _format_timestamp(started)
+    raw_status = result.get("status")
+    status_key = str(raw_status) if raw_status is not None else ""
+    status = _SESSION_STATUS_ALIASES.get(status_key, status_key)
+    if status not in _SESSION_STATUSES:
+        status = "ok"
+    result["status"] = status
+    errors = result.get("errors")
+    try:
+        error_count = max(0, int(errors)) if errors is not None else 0
+    except (TypeError, ValueError):
+        error_count = 0
+    if status_key in {"errored", "error", "failed"} and error_count == 0:
+        error_count = 1
+    if error_count:
+        result["errors"] = error_count
+    else:
+        result.pop("errors", None)
+    attrs = result.get("attrs")
+    normalized_attrs = dict(attrs) if isinstance(attrs, dict) else {}
+    for key in ("release", "environment"):
+        value = result.get(key)
+        if value and key not in normalized_attrs:
+            normalized_attrs[key] = value
+    if normalized_attrs:
+        result["attrs"] = normalized_attrs
+    else:
+        result.pop("attrs", None)
+    return result
+
+
+def _normalize_check_in(payload: dict[str, Any]) -> dict[str, Any]:
+    result = dict(payload)
+    environment = result.get("check_in_environment")
+    if environment and not result.get("environment"):
+        result["environment"] = environment
+    return result
+
+
+def _normalize_envelope_payload(event: dict[str, Any]) -> dict[str, Any]:
+    item_type = _envelope_item_type(event)
+    if item_type == "session":
+        return _normalize_session(event)
+    if item_type == "check_in":
+        return _normalize_check_in(event)
+    return event
+
+
 def _encode_envelope(events: list[dict[str, Any]]) -> bytes:
     header = {
         "event_id": str(events[0].get("event_id") or uuid.uuid4().hex),
@@ -951,7 +1062,7 @@ def _encode_envelope(events: list[dict[str, Any]]) -> bytes:
     }
     chunks = [json.dumps(header, separators=(",", ":")).encode("utf-8")]
     for event in events:
-        payload, attachments = _attachment_parts(event)
+        payload, attachments = _attachment_parts(_normalize_envelope_payload(event))
         body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
         item = {"type": _envelope_item_type(payload), "length": len(body)}
         chunks.append(json.dumps(item, separators=(",", ":")).encode("utf-8"))

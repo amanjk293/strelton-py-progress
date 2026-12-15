@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Entries are newest first and describe work landed in this repository.
 
+## [1.4.6] - 2026-12-15
+
+### Fixed
+
+- Session envelope items now follow the Sentry session schema: `session_id`
+  maps to `sid`, process or server identity fills `did`, timestamps use RFC
+  3339, release and environment move into `attrs`, and the internal `errored`
+  outcome becomes `exited` with an error count.
+- Check-in envelope items expose `environment` at the standard top-level key
+  instead of only the internal `check_in_environment` field.
+
 ## [1.4.5] - 2026-12-13
 
 ### Added

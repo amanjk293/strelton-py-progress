@@ -226,9 +226,13 @@ Envelopes post to `/api/<project>/envelope/` with
 transport retries the no-slash path once. Native JSON requests send
 `Accept: application/json`. Envelope items use the standard Sentry types for
 transactions, spans, sessions, check-ins, profiles and replay events; other
-events use the generic `event` item type. Attachments that include content are
-sent as native binary `attachment` items with a filename, content type and
-length; metadata-only attachments stay inside the event body.
+events use the generic `event` item type. Session items use the standard
+Sentry session fields (`sid`, `did`, `init`, `started`, `timestamp`, `status`,
+`errors`, `duration`, `attrs`); the internal `errored` outcome maps to `exited`
+with an error count. Check-ins expose `environment` and `release` at the
+standard top-level keys. Attachments that include content are sent as native
+binary `attachment` items with a filename, content type and length;
+metadata-only attachments stay inside the event body.
 
 Transient failures (connection errors, timeouts, 408, 425, 429 and 5xx) are
 retried with backoff and jitter. Permanent 4xx responses are treated as
@@ -897,7 +901,7 @@ and is not presented here as available until its drill passes.
 ```bash
 bash tools/verify.sh
 PYTHONPATH=packages:tools python3 -m drillkit
-python3 tools/release_gate.py --version 1.4.5 --artifacts-dir dist
+python3 tools/release_gate.py --version 1.4.6 --artifacts-dir dist
 ```
 
 5. Add a changelog entry for user-visible changes and include evidence links in

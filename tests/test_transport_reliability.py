@@ -591,6 +591,77 @@ def test_envelope_items_use_standard_telemetry_types() -> None:
         assert all(header["length"] > 0 for header in headers)
 
 
+def test_envelope_normalizes_sessions_and_check_ins() -> None:
+    with _EnvelopeServer() as server:
+        transport = Transport(
+            TransportConfig(
+                endpoint=server.endpoint,
+                mode="thread",
+                workers=1,
+                batch_size=10,
+                compress=False,
+                wire_format="envelope",
+                max_retries=0,
+                base_backoff=0.001,
+                max_backoff=0.002,
+            )
+        )
+        events = [
+            {
+                "event_id": "session-1",
+                "event_type": "session",
+                "session_id": "sid-123",
+                "name": "checkout",
+                "mode": "request",
+                "status": "errored",
+                "duration": 2.5,
+                "errors": 0,
+                "timestamp": 1700000000.0,
+                "release": "1.2.3",
+                "environment": "production",
+                "process": {"process_id": "process-1"},
+            },
+            {
+                "event_id": "check-in-1",
+                "type": "check_in",
+                "event_type": "job",
+                "check_in_id": "check-1",
+                "monitor_slug": "nightly",
+                "status": "ok",
+                "duration": 1.5,
+                "check_in_environment": "production",
+                "release": "1.2.3",
+            },
+        ]
+        try:
+            for event in events:
+                assert transport.send(event)
+            assert transport.flush(10.0) is True
+        finally:
+            transport.close()
+        envelopes = [
+            request
+            for request in server.requests
+            if request["content_type"].startswith("application/x-sentry")
+        ]
+        assert len(envelopes) == 1
+        session, check_in = envelopes[0]["items"]
+        assert session["sid"] == "sid-123"
+        assert session["did"] == "process-1"
+        assert session["init"] is True
+        assert session["status"] == "exited"
+        assert session["errors"] == 1
+        assert session["duration"] == 2.5
+        assert session["timestamp"] == "2023-11-14T22:13:20.000000Z"
+        assert session["started"] == "2023-11-14T22:13:17.500000Z"
+        assert session["attrs"] == {
+            "release": "1.2.3",
+            "environment": "production",
+        }
+        assert check_in["environment"] == "production"
+        assert check_in["release"] == "1.2.3"
+
+
 def test_envelope_attachment_items_preserve_binary_payload() -> None:
     with _EnvelopeServer() as server:
         transport = Transport(
