@@ -93,7 +93,7 @@ jobs:
 
   python-matrix:
     name: python-${{ matrix.python-version }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -147,5 +147,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - run: python -m pip install pytest pytest-cov
+      - name: Install framework test dependencies
+        run: |
+          python -m pip install pytest pytest-cov django flask fastapi starlette bottle falcon quart litestar aiohttp tornado blacksheep sanic requests httpx
       - run: PYTHONPATH=packages python -m pytest -q --cov=strelton --cov-report=term --cov-fail-under=45

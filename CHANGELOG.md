@@ -8,6 +8,11 @@ Entries are newest first and describe work landed in this repository.
 
 ## Unreleased
 
+### Fixed
+
+- CI runs Python 3.9 on Ubuntu 22.04 and installs framework dependencies for
+  the coverage gate.
+
 ## [1.5.1] - 2026-12-13
 
 ### Added
