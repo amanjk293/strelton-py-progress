@@ -106,11 +106,14 @@ def grouping_inputs(event: dict[str, Any]) -> dict[str, Any]:
         if not selected:
             selected = [frame for frame in frames if isinstance(frame, dict)][:3]
     message = event.get("message")
+    mechanism = event.get("mechanism")
+    if isinstance(mechanism, dict):
+        mechanism = mechanism.get("type", "")
     return {
         "type": str(event.get("type", "")),
         "exception_type": exception_type,
         "message": normalize_message(message, 2048) if isinstance(message, str) else "",
-        "mechanism": str(event.get("mechanism", "")),
+        "mechanism": str(mechanism or ""),
         "frames": [
             {
                 "module": str(frame.get("module", "")),

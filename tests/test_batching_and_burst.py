@@ -105,3 +105,32 @@ def test_adaptive_concurrency_backs_off_on_failures():
         finally:
             transport.close()
         assert stats["concurrency_limit"] == 1, stats
+
+
+def test_20k_instant_burst_loses_no_events():
+    with _EnvelopeServer() as server:
+        transport = Transport(
+            TransportConfig(
+                endpoint=server.endpoint,
+                mode="thread",
+                workers=4,
+                batch_size=64,
+                batch_window=0.02,
+                max_queue=1000,
+                max_retries=0,
+                spool_on_overflow=True,
+            )
+        )
+        try:
+            for index in range(20000):
+                assert transport.send({"event_id": f"evt-{index}", "level": "error"})
+            report = transport.flush_report(60.0)
+            stats = transport.stats()
+        finally:
+            transport.close()
+        assert report["flushed"] is True
+        assert report["ok"] is True
+        assert report["lossless"] is True
+        assert report["delivered"] == 20000
+        assert stats["dropped"] == 0
+        assert stats["balanced"] is True

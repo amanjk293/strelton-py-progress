@@ -123,7 +123,8 @@ def test_transport_stats_account_for_failed_delivery():
         assert transport.send({"event_id": "x"}) is False
         stats = transport.stats()
         assert stats["generated"] == 1
-        assert stats["dropped"] >= 1
+        assert stats["dropped"] == 0
+        assert stats["spool_events"] == 1
         assert stats["balanced"] is True
     finally:
         transport.close(timeout=0.1)

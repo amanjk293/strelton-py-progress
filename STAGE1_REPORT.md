@@ -158,7 +158,7 @@ separate the experimental adapters.
 
 ```text
 PYTHONPATH=packages .venv-stage1/bin/python -m pytest -q --disable-warnings
-124 passed, 19 skipped, 3 warnings
+260 passed, 21 skipped, 5 warnings
 ```
 
 The new focused suites are `tests/test_framework_error_conformance.py`,

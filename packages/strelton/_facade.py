@@ -295,7 +295,7 @@ def _warn_unknown_options(options: dict[str, Any], *, strict: bool = False) -> N
 _LOCK = threading.Lock()
 _EVENT_ID_RNG = threading.local()
 _YIELD_COUNTER = itertools.count()
-_YIELD_EVERY = 1
+_YIELD_EVERY = 64
 _state: Optional[_State] = None
 _INIT_ATTEMPTS = 0
 _DUPLICATE_INITS = 0
@@ -1400,10 +1400,9 @@ def _record_init_attempt() -> int:
 def _yield_gil() -> None:
     if next(_YIELD_COUNTER) % _YIELD_EVERY:
         return
-    threads = threading.active_count()
-    if threads <= 2:
+    if threading.active_count() <= 2:
         return
-    time.sleep(0.0001 if threads > 8 else 0)
+    time.sleep(0)
 
 
 def _redact_attachment_metadata(
@@ -1431,7 +1430,7 @@ def _deliver(
     priority: Priority,
 ) -> dict[str, Any]:
     _yield_gil()
-    enriched = _enrich(event)
+    enriched = _enrich(event, metadata=False)
     decision = state.error_filter.classify(enriched)
     if decision.drop:
         telemetry.TELEMETRY.drop("filter")
@@ -1476,6 +1475,7 @@ def _deliver(
         enriched["attachments"] = _redact_attachment_metadata(
             state.redactor, attachments
         )
+    _apply_runtime_metadata(enriched)
     scrubber = state.event_scrubber
     if scrubber is not None:
         try:
@@ -1520,7 +1520,11 @@ def _deliver(
 
 def _default_transaction(event: dict[str, Any]) -> str:
     event_type = str(event.get("event_type") or "")
-    mechanism = str(event.get("mechanism") or "")
+    raw_mechanism = event.get("mechanism")
+    if isinstance(raw_mechanism, dict):
+        mechanism = str(raw_mechanism.get("type") or "")
+    else:
+        mechanism = str(raw_mechanism or "")
     if mechanism and mechanism not in {"framework", "logging"}:
         return mechanism
     if event_type == "log":
@@ -1540,8 +1544,27 @@ def _default_transaction(event: dict[str, Any]) -> str:
     return "background"
 
 
-def _enrich(event: dict[str, Any]) -> dict[str, Any]:
+def _normalize_mechanism(enriched: dict[str, Any]) -> None:
+    value = enriched.get("mechanism")
+    if "mechanism_handled" in enriched:
+        handled = enriched.pop("mechanism_handled")
+    else:
+        handled = enriched.pop("handled", True)
+    if isinstance(value, dict):
+        mechanism = dict(value)
+        mechanism.setdefault("type", "manual")
+        mechanism.setdefault("handled", bool(handled))
+    else:
+        mechanism = {
+            "type": str(value or "manual"),
+            "handled": bool(handled),
+        }
+    enriched["mechanism"] = mechanism
+
+
+def _enrich(event: dict[str, Any], *, metadata: bool = True) -> dict[str, Any]:
     enriched = dict(event)
+    _normalize_mechanism(enriched)
     if "frames" in event and "suppressed_context" in event:
         enriched.setdefault("event_type", "exception")
     elif event.get("type") == "message":
@@ -1604,8 +1627,14 @@ def _enrich(event: dict[str, Any]) -> dict[str, Any]:
         state = _state
         if state is None or not state.config.dry_run:
             enriched.pop("frames", None)
-    enriched["sdk"] = {"name": "strelton-python", "version": __version__}
     enriched.setdefault("breadcrumbs", list(breadcrumb_snapshot()))
+    if metadata:
+        _apply_runtime_metadata(enriched)
+    return enriched
+
+
+def _apply_runtime_metadata(enriched: dict[str, Any]) -> None:
+    enriched["sdk"] = {"name": "strelton-python", "version": __version__}
     state = _state
     if state is not None:
         enriched["environment"] = state.config.environment
@@ -1628,7 +1657,6 @@ def _enrich(event: dict[str, Any]) -> dict[str, Any]:
         "process_id": identity.process_id,
         "model": identity.model,
     }
-    return enriched
 
 
 def _category(event: dict[str, Any]) -> str:

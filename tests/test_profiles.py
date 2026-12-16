@@ -37,7 +37,7 @@ def test_recommended_profile_captures_source_and_locals():
     event = _capture("recommended")
     frame = next(frame for frame in event["frames"] if frame["function"] == "boom")
     assert frame["context_line"].strip().startswith("raise RuntimeError")
-    assert frame["locals"]["secret"] == "hunter2"
+    assert frame["locals"]["secret"] == "[Filtered]"
 
 
 def test_strict_profile_does_not_capture_source_or_locals():

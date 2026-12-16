@@ -257,7 +257,7 @@ strelton.init(
     batch_size=25,
     max_queue=50_000,
     queue_dir="/var/lib/myapp/strelton-spool",
-    wire_format="auto",   # auto, event or envelope
+    wire_format="envelope",   # envelope (default), auto or event
     compress=True,
 )
 ```
@@ -303,9 +303,10 @@ backpressure before dropping. Every drop is counted by reason and exposed by
 
 `transport.stats()` reports `attempted`, `rejected`, `never_attempted`,
 `dropped`, `drop_reasons`, `last_status`, `last_error`, `last_retry_after`,
-`http_attempts`, `rate_limit_reason` and queue configuration. Set
-`client_reports=True` to send a batched standard `client_report` item with
-`discarded_events` after local drops.
+`http_attempts`, `rate_limit_reason`, `breaker_state`, `health` and queue
+configuration. Client reports are on by default; set `client_reports=False` to
+disable the batched standard `client_report` item with `discarded_events` that
+is sent after local drops.
 
 SIGTERM and SIGINT flush queued events before the previous handler runs. Forked
 children reset their transport and dedupe state, so the child can send its own

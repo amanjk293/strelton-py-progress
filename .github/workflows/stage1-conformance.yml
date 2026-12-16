@@ -72,6 +72,46 @@ jobs:
           PYTHONPATH: packages
         run: python tools/bench_coldstart.py --runs 5 --max-import-p99-ms 500
 
+  wheel-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Build and check distributions
+        run: |
+          python -m pip install --upgrade pip build twine
+          python -m build packages/strelton --outdir dist
+          python -m twine check dist/*.whl dist/*.tar.gz
+      - name: Install the wheel in a clean environment
+        run: |
+          python -m venv /tmp/wheel-venv
+          /tmp/wheel-venv/bin/pip install --upgrade pip
+          /tmp/wheel-venv/bin/pip install dist/*.whl
+      - name: Exercise the installed wheel outside the source tree
+        run: |
+          cd /tmp
+          /tmp/wheel-venv/bin/python - <<'PY'
+          import strelton
+
+          events = []
+          strelton.init(
+              dsn="https://bra_test_" + "f" * 24 + "@localhost/1",
+              dry_run=True,
+              handler=events.append,
+              profile="recommended",
+              strict=True,
+          )
+          strelton.capture_message("wheel smoke")
+          assert strelton.flush(5.0)
+          strelton.close(0.5)
+          assert events and events[0]["message"] == "wheel smoke"
+          assert events[0]["mechanism"] == {"type": "manual", "handled": True}
+          print("wheel smoke passed")
+          PY
+
   framework-conformance:
     runs-on: ubuntu-latest
     timeout-minutes: 45

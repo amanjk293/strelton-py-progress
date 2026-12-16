@@ -64,8 +64,7 @@ def _default_contexts_cached() -> dict[str, dict[str, Any]]:
 
 
 def default_contexts() -> dict[str, Any]:
-    cached = _default_contexts_cached()
-    return {key: dict(value) for key, value in cached.items()}
+    return dict(_default_contexts_cached())
 
 
 __all__ = ["default_contexts", "device_context", "os_context", "runtime_context"]

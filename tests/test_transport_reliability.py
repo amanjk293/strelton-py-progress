@@ -4,6 +4,7 @@ import base64
 import gzip
 import json
 import random
+import socket
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -67,6 +68,65 @@ class _Server:
     @property
     def requests(self) -> list[dict[str, Any]]:
         return _Recorder.requests
+
+
+class _SequenceRecorder(BaseHTTPRequestHandler):
+    statuses: ClassVar[list[int]] = []
+    retry_after = ""
+    seen = 0
+    requests: ClassVar[list[dict[str, Any]]] = []
+    lock = threading.Lock()
+
+    def log_message(self, fmt: str, *args: object) -> None:
+        return
+
+    def do_POST(self) -> None:
+        length = int(self.headers.get("Content-Length", "0"))
+        raw = self.rfile.read(length)
+        with type(self).lock:
+            index = min(type(self).seen, len(type(self).statuses) - 1)
+            status = type(self).statuses[index]
+            type(self).seen += 1
+            type(self).requests.append({"body": raw, "status": status})
+        body = b"{}"
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        if status == 429 and type(self).retry_after:
+            self.send_header("Retry-After", type(self).retry_after)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+class _SequenceServer:
+    def __init__(self, statuses: list[int], retry_after: str = "", port: int = 0) -> None:
+        _SequenceRecorder.statuses = statuses
+        _SequenceRecorder.retry_after = retry_after
+        _SequenceRecorder.seen = 0
+        _SequenceRecorder.requests = []
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", port), _SequenceRecorder)
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+
+    @property
+    def port(self) -> int:
+        return int(self.httpd.server_address[1])
+
+    @property
+    def requests(self) -> list[dict[str, Any]]:
+        return _SequenceRecorder.requests
+
+    @property
+    def endpoint(self) -> str:
+        return f"http://127.0.0.1:{self.port}/api/demo/envelope"
+
+    def __enter__(self) -> _SequenceServer:
+        self.thread.start()
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.thread.join(timeout=5)
 
 
 class _EnvelopeRecorder(BaseHTTPRequestHandler):
@@ -214,6 +274,8 @@ def _send(status: int, retries: int = 3) -> tuple[bool, dict[str, Any], int]:
                 endpoint=server.endpoint,
                 mode="inline",
                 max_retries=retries,
+                compress=False,
+                client_reports=False,
                 base_backoff=0.001,
                 max_backoff=0.002,
             )
@@ -249,6 +311,7 @@ def test_batch_permanent_400_attempts_every_event() -> None:
                 mode="thread",
                 workers=1,
                 batch_size=10,
+                wire_format="auto",
                 max_retries=3,
                 base_backoff=0.001,
                 max_backoff=0.002,
@@ -278,6 +341,7 @@ def test_envelope_fallback_sends_raw_batch() -> None:
                 mode="thread",
                 workers=1,
                 batch_size=10,
+                wire_format="auto",
                 max_retries=0,
                 base_backoff=0.001,
                 max_backoff=0.002,
@@ -311,7 +375,9 @@ def test_at_exit_flushes_spool(tmp_path: Path) -> None:
         finally:
             transport.close()
         assert stats["spool_events"] == 0
-        assert [request["items"] for request in server.requests] == [[]]
+        assert [request["items"] for request in server.requests] == [
+            [{"event_id": "spooled"}]
+        ]
 
 
 def test_server_errors_are_retried() -> None:
@@ -336,6 +402,7 @@ def test_long_retry_after_stops_retrying() -> None:
                 endpoint=server.endpoint,
                 mode="inline",
                 max_retries=3,
+                client_reports=False,
                 base_backoff=0.001,
                 max_backoff=0.002,
             )
@@ -360,6 +427,7 @@ def test_permanent_rejection_attempts_every_queued_event() -> None:
                 mode="thread",
                 workers=1,
                 batch_size=10,
+                wire_format="auto",
                 max_retries=0,
                 base_backoff=0.001,
                 max_backoff=0.002,
@@ -368,7 +436,9 @@ def test_permanent_rejection_attempts_every_queued_event() -> None:
         try:
             for index in range(1000):
                 assert transport.send({"event_id": f"evt-{index}"})
-            assert transport.flush(30.0) is True
+            report = transport.flush_report(30.0)
+            assert report["flushed"] is True
+            assert report["ok"] is False
             stats = transport.stats()
         finally:
             transport.close()
@@ -397,7 +467,9 @@ def test_drop_oldest_keeps_queue_bounded() -> None:
         try:
             for index in range(20):
                 transport.send({"event_id": f"evt-{index}"})
-            assert transport.flush(10.0) is True
+            report = transport.flush_report(10.0)
+            assert report["flushed"] is True
+            assert report["ok"] is False
             stats = transport.stats()
         finally:
             transport.close()
@@ -742,6 +814,7 @@ def test_envelope_fallback_keeps_raw_event_receivers_working() -> None:
                 mode="thread",
                 workers=1,
                 batch_size=5,
+                wire_format="auto",
                 compress=True,
                 max_retries=0,
                 base_backoff=0.001,
@@ -1087,3 +1160,168 @@ def test_ten_thousand_randomized_events_reach_server_exactly_once() -> None:
             assert received == total
         finally:
             transport.close(timeout=1.0)
+
+
+def test_retryable_failure_preserves_events_and_recovers() -> None:
+    for status in (429, 503):
+        with _SequenceServer([status, status, 200], retry_after="0.05") as server:
+            transport = Transport(
+                TransportConfig(
+                    endpoint=server.endpoint,
+                    mode="thread",
+                    workers=2,
+                    batch_size=10,
+                    wire_format="event",
+                    max_retries=0,
+                    breaker_threshold=100,
+                    base_backoff=0.001,
+                    max_backoff=0.002,
+                )
+            )
+            try:
+                for index in range(100):
+                    assert transport.send({"event_id": f"evt-{index}"})
+                report = transport.flush_report(15.0)
+                stats = transport.stats()
+            finally:
+                transport.close()
+        assert report["ok"] is True, (status, report)
+        assert report["delivered"] == 100
+        assert report["pending"] == 0
+        assert report["dropped"] == 0
+        assert stats["sent"] == 100
+        assert stats["retries"] == 0
+        assert sum(1 for request in server.requests if request["status"] == 200) == 100
+
+
+def test_dead_sink_preserves_events_until_destination_returns(tmp_path: Path) -> None:
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = int(sock.getsockname()[1])
+    sock.close()
+    endpoint = f"http://127.0.0.1:{port}/api/demo/envelope"
+    transport = Transport(
+        TransportConfig(
+            endpoint=endpoint,
+            mode="thread",
+            workers=2,
+            batch_size=10,
+            wire_format="event",
+            max_retries=0,
+            breaker_threshold=100,
+            spool_dir=str(tmp_path),
+        )
+    )
+    try:
+        for index in range(100):
+            assert transport.send({"event_id": f"evt-{index}"})
+        down = transport.flush_report(0.5)
+        assert down["ok"] is False
+        assert down["delivered"] == 0
+        assert down["pending"] == 100
+        assert down["dropped"] == 0
+        with _SequenceServer([200], port=port) as server:
+            up = transport.flush_report(15.0)
+            stats = transport.stats()
+        assert up["ok"] is True, up
+        assert up["delivered"] == 100
+        assert up["pending"] == 0
+        assert up["dropped"] == 0
+        assert stats["sent"] == 100
+        assert sum(1 for request in server.requests if request["status"] == 200) == 100
+    finally:
+        transport.close()
+
+
+def test_shutdown_preserves_configured_spool(tmp_path: Path) -> None:
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = int(sock.getsockname()[1])
+    sock.close()
+    transport = Transport(
+        TransportConfig(
+            endpoint=f"http://127.0.0.1:{port}/api/demo/envelope",
+            mode="thread",
+            workers=1,
+            batch_size=10,
+            wire_format="event",
+            max_retries=0,
+            breaker_threshold=100,
+            spool_dir=str(tmp_path),
+        )
+    )
+    for index in range(20):
+        assert transport.send({"event_id": f"evt-{index}"})
+    result = transport.close(0.5)
+    assert result["spool_preserved"] == 20
+    assert result["shutdown_remaining"] == 20
+    assert DiskQueue(str(tmp_path), fsync=False).stats()["events"] == 20
+
+
+def test_batching_stays_efficient_under_load() -> None:
+    with _EnvelopeServer(delay=0.002) as server:
+        transport = Transport(
+            TransportConfig(
+                endpoint=server.endpoint,
+                mode="thread",
+                workers=4,
+                batch_size=64,
+                max_queue=10000,
+                max_retries=0,
+            )
+        )
+        try:
+            for index in range(5000):
+                assert transport.send({"event_id": f"evt-{index}"})
+            report = transport.flush_report(20.0)
+            stats = transport.stats()
+        finally:
+            transport.close()
+        assert report["ok"] is True
+        assert stats["events_per_request"] >= 50
+        assert stats["http_attempts"] < 100
+
+
+def test_default_wire_format_uses_envelope_for_single_event() -> None:
+    with _EnvelopeServer() as server:
+        transport = Transport(
+            TransportConfig(
+                endpoint=server.endpoint,
+                mode="inline",
+                compress=False,
+                client_reports=False,
+            )
+        )
+        try:
+            assert transport.send({"event_id": "solo"}) is True
+        finally:
+            transport.close()
+        assert len(server.requests) == 1
+        request = server.requests[0]
+        assert request["content_type"].startswith("application/x-strelton")
+        assert request["items"] == [{"event_id": "solo"}]
+
+
+def test_stats_expose_health_and_breaker_state() -> None:
+    transport = Transport(
+        TransportConfig(
+            endpoint="http://127.0.0.1:1/e",
+            mode="inline",
+            timeout=0.2,
+            max_retries=0,
+            breaker_threshold=100,
+            client_reports=False,
+        )
+    )
+    try:
+        assert transport.send({"event_id": "x"}) is False
+        stats = transport.stats()
+    finally:
+        transport.close(timeout=0.1)
+    assert stats["health"] == "degraded"
+    assert stats["breaker_state"] == "closed"
+    assert "health_reason" in stats
+
+
+def test_client_reports_are_on_by_default() -> None:
+    assert TransportConfig(endpoint="http://127.0.0.1:1/e").client_reports is True

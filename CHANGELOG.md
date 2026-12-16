@@ -8,10 +8,34 @@ Entries are newest first and describe work landed in this repository.
 
 ## Unreleased
 
+## [1.5.2] - 2026-12-13
+
+### Added
+
+- Sensitive literals found under credential-like keys are removed from free
+  text, exception messages and breadcrumbs, not just from the key value.
+- `transport.stats()` exposes `health`, `health_reason`, `breaker_state` and
+  `breaker_opens`.
+
+### Changed
+
+- Single-event sends use the envelope wire format by default. Raw JSON is
+  available only with `wire_format="event"`; `wire_format="auto"` opts into
+  envelope rejection fallback.
+- Client reports are enabled by default.
+- The GIL hand-off interval is tuned for 100-thread capture throughput.
+
 ### Fixed
 
+- Manually captured exceptions report `mechanism={"type":"manual","handled":true}`;
+  hook-captured exceptions report `handled:false`.
+- Retryable failures keep events in the spool instead of counting them as
+  dropped, and the counter invariant stays balanced.
+- `default_contexts()` no longer deep-copies cached contexts per event.
 - CI runs Python 3.9 on Ubuntu 22.04 and installs framework dependencies for
   the coverage gate.
+- CI builds the wheel, checks it with Twine, installs it in a clean venv and
+  exercises capture outside the source tree.
 
 ## [1.5.1] - 2026-12-13
 

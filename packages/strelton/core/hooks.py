@@ -85,7 +85,7 @@ class Hooks:
             return
         try:
             snapshot = capture_exception(exc)
-            snapshot["mechanism"] = mechanism
+            snapshot["mechanism"] = {"type": mechanism, "handled": False}
             snapshot.update(extra)
             self._handler(snapshot)
         except Exception:

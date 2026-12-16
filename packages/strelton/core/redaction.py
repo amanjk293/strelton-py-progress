@@ -103,6 +103,23 @@ _KEY_VALUE = re.compile(
     r"\s*[:=]\s*[\"']?([^\s,;&\"']+)",
     re.I,
 )
+_SENSITIVE_SOURCES = (
+    "frames",
+    "exception",
+    "extra",
+    "breadcrumbs",
+    "request",
+    "contexts",
+    "tags",
+    "user",
+    "scope",
+    "attachments",
+)
+_SENSITIVE_HINT = re.compile(
+    r"(pass|pwd|secret|token|apikey|authorization|cookie|session|"
+    r"privatekey|card|ssn|pin|otp|credential)",
+    re.I,
+)
 _CARD = re.compile(r"(?<![0-9A-Za-z])(?:\d[ -]?){12,18}\d(?![0-9A-Za-z])")
 _SSN = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
 _PAN = re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b")
@@ -193,13 +210,14 @@ class RedactionPolicy:
 
 
 class _Context:
-    __slots__ = ("deadline", "ops", "seen", "stats", "strings")
+    __slots__ = ("deadline", "ops", "seen", "sensitive", "stats", "strings")
 
     def __init__(self, budget: float) -> None:
         self.deadline = time.thread_time() + max(0.0, budget)
         self.ops = 0
         self.seen: set[int] = set()
         self.strings: dict[str, str] = {}
+        self.sensitive: tuple[str, ...] = ()
         self.stats = {
             "deadline": 0,
             "entropy": 0,
@@ -208,6 +226,7 @@ class _Context:
             "keys": 0,
             "patterns": 0,
             "truncated": 0,
+            "values": 0,
         }
 
 
@@ -249,11 +268,62 @@ class Redactor:
     def redact_with_stats(self, value: Any) -> tuple[Any, dict[str, int]]:
         context = _Context(self._policy.budget_seconds)
         try:
+            sensitive: set[str] = set()
+            if isinstance(value, Mapping):
+                for key, item in value.items():
+                    if (
+                        isinstance(item, str)
+                        and item
+                        and isinstance(key, str)
+                        and key in self._deny
+                    ):
+                        sensitive.add(item)
+                for key in _SENSITIVE_SOURCES:
+                    item = value.get(key)
+                    if item:
+                        self._collect_sensitive(item, sensitive, 0)
+            elif value:
+                self._collect_sensitive(value, sensitive, 0)
+            context.sensitive = tuple(
+                sorted(
+                    (item for item in sensitive if len(item) >= 4),
+                    key=len,
+                    reverse=True,
+                )
+            )
             result = self._walk(value, context, 0)
         except Exception:
             context.stats["errors"] += 1
             result = _MARKER
         return result, dict(context.stats)
+
+    def _collect_sensitive(
+        self,
+        value: Any,
+        found: set[str],
+        depth: int,
+    ) -> set[str]:
+        if depth > self._policy.max_depth:
+            return found
+        if isinstance(value, Mapping):
+            for key, item in value.items():
+                normalized = _normalize_key(_key_text(key))
+                if (
+                    normalized not in self._allow
+                    and (
+                        normalized in self._deny
+                        or _SENSITIVE_HINT.search(normalized)
+                    )
+                    and isinstance(item, str)
+                    and item
+                    and item not in {_MARKER, _TRUNCATED}
+                ):
+                    found.add(item)
+                self._collect_sensitive(item, found, depth + 1)
+        elif isinstance(value, (list, tuple, set, frozenset)):
+            for item in value:
+                self._collect_sensitive(item, found, depth + 1)
+        return found
 
     def _walk(
         self,
@@ -273,10 +343,6 @@ class Redactor:
             return self._string(value, context)
         if isinstance(value, (bytes, bytearray)):
             return {"__type__": type(value).__name__, "length": len(value)}
-        if safe and isinstance(value, Mapping):
-            return dict(value)
-        if safe and isinstance(value, (list, tuple, set, frozenset)):
-            return list(value)
         if depth > self._policy.max_depth:
             context.stats["truncated"] += 1
             return _MARKER
@@ -298,7 +364,11 @@ class Redactor:
                         result[text_key] = _MARKER
                         context.stats["keys"] += 1
                     else:
-                        child_safe = safe or normalized in _SAFE_STRUCTURAL_KEYS
+                        child_safe = (
+                            safe or normalized in _SAFE_STRUCTURAL_KEYS
+                        ) and not isinstance(
+                            item, (Mapping, list, tuple, set, frozenset)
+                        )
                         result[text_key] = self._walk(
                             item, context, depth + 1, child_safe
                         )
@@ -337,6 +407,13 @@ class Redactor:
     def _string_value(self, text: str, context: _Context) -> str:
         if not text or text in {_MARKER, _TRUNCATED}:
             return text
+        if context.sensitive:
+            for secret in context.sensitive:
+                if secret in text:
+                    text = text.replace(secret, _MARKER)
+                    context.stats["values"] += 1
+            if text in {_MARKER, _TRUNCATED}:
+                return text
         scan = text
         if len(scan) > self._policy.max_scan:
             scan = scan[: self._policy.max_scan]
