@@ -1,0 +1,46 @@
+[project]
+name = "strelton-workspace"
+version = "1.4.7"
+description = "Strelton Python SDK monorepo"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+dependencies = []
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[tool.ruff]
+target-version = "py39"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "B", "A", "C4", "SIM", "TID", "RUF"]
+ignore = ["UP045"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["strelton"]
+
+[tool.mypy]
+strict = true
+python_version = "3.10"
+warn_unreachable = true
+show_error_codes = true
+ignore_missing_imports = true
+exclude = ["(^|/)tools/"]
+
+[[tool.mypy.overrides]]
+module = ["strelton.integrations.*", "strelton.qa_plugin"]
+ignore_missing_imports = true
+warn_return_any = false
+disable_error_code = ["attr-defined", "untyped-decorator", "no-untyped-def", "misc"]
+
+[[tool.mypy.overrides]]
+module = ["strelton._json", "strelton.ops.config_file"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+pythonpath = ["packages", "."]
+testpaths = ["tests"]

@@ -1,0 +1,79 @@
+import asyncio
+from types import SimpleNamespace
+
+from strelton.integrations.messaging_auto import install_messaging_instrumentation
+from strelton.observability.tracing import configure_tracing, set_span_sink
+
+
+def test_nats_google_azure_and_sqs_instrumentation():
+    configure_tracing(True, 1.0)
+    set_span_sink(lambda event: None)
+    events = []
+
+    class NatsClient:
+        def __init__(self):
+            self.headers = None
+
+        async def publish(self, subject, payload=b"", headers=None, **kwargs):
+            self.headers = headers
+
+    class Publisher:
+        def publish(self, topic, data=b"", **kwargs):
+            return "future"
+
+    class Message:
+        def __init__(self):
+            self.application_properties = {}
+
+    class Sender:
+        entity_name = "orders"
+
+        def send_messages(self, message, **kwargs):
+            self.message = message
+
+    class ServiceModel:
+        service_name = "sqs"
+
+    class Meta:
+        service_model = ServiceModel()
+
+    class BaseClient:
+        meta = Meta()
+
+        def _make_api_call(self, operation_name, api_params, **kwargs):
+            self.call = (operation_name, api_params)
+            return {"ok": True}
+
+    modules = {
+        "nats.aio.client": SimpleNamespace(Client=NatsClient),
+        "google.cloud.pubsub_v1": SimpleNamespace(PublisherClient=Publisher),
+        "azure.servicebus": SimpleNamespace(ServiceBusSender=Sender),
+        "botocore.client": SimpleNamespace(BaseClient=BaseClient),
+    }
+    patched = install_messaging_instrumentation(modules, handler=events.append)
+    assert "nats.aio.client.Client.publish" in patched
+    assert "google.cloud.pubsub_v1.PublisherClient.publish" in patched
+    assert "azure.servicebus.ServiceBusSender.send_messages" in patched
+    assert "botocore.client.BaseClient._make_api_call" in patched
+
+    nats = NatsClient()
+    asyncio.run(nats.publish("events", b"payload"))
+    assert "traceparent" in nats.headers
+
+    Publisher().publish("topic", b"payload")
+    message = Message()
+    Sender().send_messages(message)
+    assert "traceparent" in message.application_properties
+
+    client = BaseClient()
+    client._make_api_call("SendMessage", {"QueueUrl": "orders"})
+    assert "strelton_traceparent" in client.call[1]["MessageAttributes"]
+
+    assert [event["system"] for event in events] == [
+        "nats",
+        "google_pubsub",
+        "azure_servicebus",
+        "aws_sqs",
+    ]
+    assert install_messaging_instrumentation(modules, handler=events.append) == []
+    set_span_sink(None)

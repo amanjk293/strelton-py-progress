@@ -1,0 +1,107 @@
+from __future__ import annotations
+
+from strelton.observability.transport import Transport, TransportConfig
+from tests.test_transport_reliability import _EnvelopeServer
+
+
+def test_time_window_reaches_50_events_per_request():
+    with _EnvelopeServer() as server:
+        transport = Transport(
+            TransportConfig(
+                endpoint=server.endpoint,
+                mode="thread",
+                workers=2,
+                batch_size=64,
+                batch_window=0.02,
+                max_retries=0,
+            )
+        )
+        try:
+            for index in range(1000):
+                assert transport.send({"event_id": f"evt-{index}"})
+            assert transport.flush(10.0) is True
+            stats = transport.stats()
+        finally:
+            transport.close()
+        assert stats["balanced"] is True, stats
+        assert stats["accounted"] == stats["generated"] == 1000
+        delivered = sum(len(request["items"]) for request in server.requests)
+        assert delivered == 1000
+        assert len(server.requests) <= 20
+
+
+def test_overflow_spools_instead_of_dropping_errors():
+    with _EnvelopeServer() as server:
+        transport = Transport(
+            TransportConfig(
+                endpoint=server.endpoint,
+                mode="thread",
+                workers=2,
+                batch_size=32,
+                batch_window=0.01,
+                max_queue=50,
+                max_retries=0,
+                spool_on_overflow=True,
+            )
+        )
+        try:
+            for index in range(2000):
+                assert transport.send({"event_id": f"evt-{index}"})
+            assert transport.flush(20.0) is True
+            stats = transport.stats()
+        finally:
+            transport.close()
+        assert stats["dropped"] == 0, stats
+        assert stats["delivered"] == 2000, stats
+        assert stats["balanced"] is True
+
+
+def test_retry_budget_stops_a_failing_storm():
+    with _EnvelopeServer(mode="reject_all") as server:
+        transport = Transport(
+            TransportConfig(
+                endpoint=server.endpoint,
+                mode="thread",
+                workers=1,
+                batch_size=10,
+                max_queue=100,
+                max_retries=20,
+                retry_budget=0.0,
+                retry_budget_min=2,
+                base_backoff=0.001,
+                max_backoff=0.002,
+            )
+        )
+        try:
+            for index in range(100):
+                transport.send({"event_id": f"evt-{index}"})
+            transport.flush(5.0)
+            stats = transport.stats()
+        finally:
+            transport.close()
+        assert stats["retries"] <= 2, stats
+        assert len(server.requests) <= 110
+
+
+def test_adaptive_concurrency_backs_off_on_failures():
+    with _EnvelopeServer(mode="reject_all") as server:
+        transport = Transport(
+            TransportConfig(
+                endpoint=server.endpoint,
+                mode="thread",
+                workers=4,
+                batch_size=1,
+                max_queue=200,
+                max_retries=0,
+                retry_budget=0.0,
+                retry_budget_min=0,
+            )
+        )
+        try:
+            for index in range(100):
+                transport.send({"event_id": f"evt-{index}"})
+            transport.flush(5.0)
+            stats = transport.stats()
+        finally:
+            transport.close()
+        assert stats["concurrency_limit"] == 1, stats
