@@ -943,12 +943,16 @@ def scenario_backpressure() -> Result:
 
 
 class _HttpSink:
-    def __init__(self, fail_first: int = 0) -> None:
+    def __init__(self, fail_first: int = 0, delay: float = 0.0, *, retain: bool = True) -> None:
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
         outer = self
+        self.delay = delay
+        self.retain = retain
         self.bodies: list[bytes] = []
         self.statuses: list[int] = []
+        self.request_count = 0
+        self.body_bytes = 0
         self.lock = threading.Lock()
 
         class Handler(BaseHTTPRequestHandler):
@@ -956,13 +960,18 @@ class _HttpSink:
                 return None
 
             def do_POST(self) -> None:
+                if outer.delay:
+                    time.sleep(outer.delay)
                 length = int(self.headers.get("Content-Length", "0"))
                 body = self.rfile.read(length)
                 with outer.lock:
-                    outer.bodies.append(body)
-                    count = len(outer.bodies)
+                    outer.request_count += 1
+                    outer.body_bytes += len(body)
+                    count = outer.request_count
                     status = 500 if count <= fail_first else 200
-                    outer.statuses.append(status)
+                    if outer.retain:
+                        outer.bodies.append(body)
+                        outer.statuses.append(status)
                 response = b"{}"
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
@@ -974,8 +983,12 @@ class _HttpSink:
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
 
     @property
+    def port(self) -> int:
+        return int(self.httpd.server_address[1])
+
+    @property
     def endpoint(self) -> str:
-        return f"http://127.0.0.1:{self.httpd.server_address[1]}/api/demo/envelope/"
+        return f"http://127.0.0.1:{self.port}/api/demo/envelope/"
 
     def __enter__(self) -> _HttpSink:
         self.thread.start()
@@ -985,6 +998,120 @@ class _HttpSink:
         self.httpd.shutdown()
         self.httpd.server_close()
         self.thread.join(timeout=5)
+
+
+def scenario_queue_limits() -> Result:
+    from strelton.observability.transport import Transport, TransportConfig
+
+    outcomes: dict[str, Any] = {}
+    for policy in ("drop_newest", "drop_oldest"):
+        with _HttpSink(delay=0.01) as server:
+            transport = Transport(
+                TransportConfig(
+                    endpoint=server.endpoint,
+                    mode="thread",
+                    workers=1,
+                    batch_size=1,
+                    wire_format="event",
+                    max_queue=2,
+                    queue_policy=policy,
+                    max_retries=0,
+                    base_backoff=0.001,
+                    max_backoff=0.002,
+                    spool_on_overflow=False,
+                )
+            )
+            try:
+                accepted = sum(
+                    transport.send({"event_id": f"{policy}-{index}", "message": str(index)})
+                    for index in range(20)
+                )
+                report = transport.flush_report(5.0)
+                close_result = transport.close(5.0)
+                stats = transport.stats()
+                drop_reasons = dict(report.get("drop_reasons") or {})
+            except Exception:
+                transport.close(5.0)
+                raise
+        outcomes[policy] = {
+            "accepted": accepted,
+            "flushed": report.get("flushed"),
+            "dropped": stats.get("dropped"),
+            "drop_reasons": drop_reasons,
+            "attempted": stats.get("attempted"),
+            "never_attempted": stats.get("never_attempted"),
+            "queued": stats.get("queued"),
+            "shutdown_remaining": close_result.get("shutdown_remaining"),
+            "shutdown_drop": stats.get("drop_reasons", {}).get("shutdown_drop", 0),
+        }
+    passed = all(
+        item["accepted"] >= 1
+        and item["accepted"] <= 20
+        and item["dropped"] > 0
+        and item["drop_reasons"].get("queue_overflow", 0) > 0
+        and item["attempted"] + item["never_attempted"] == 20
+        and item["queued"] == 0
+        and item["shutdown_remaining"] == 0
+        for item in outcomes.values()
+    )
+    return Result(
+        "queue_limits_and_backpressure",
+        _status(passed),
+        {
+            "policies": outcomes,
+            "behavior": "bounded queue drops under pressure; close drains accepted events "
+            "and reports no shutdown remainder",
+        },
+    )
+
+
+def scenario_failure_lifecycle() -> Result:
+    import strelton
+
+    sink = StreltonSink()
+
+    def failing_handler(event: dict[str, Any]) -> None:
+        sink(event)
+        raise RuntimeError("handler failed")
+
+    try:
+        strelton.init(
+            dsn=DSN,
+            dry_run=True,
+            handler=failing_handler,
+            tracing=False,
+            integrations=[],
+            default_integrations=False,
+            max_queue=50,
+        )
+        before = strelton.get_telemetry()
+        for index in range(25):
+            strelton.capture_message(f"failure-lifecycle-{index}")
+        flushed = strelton.flush(5.0)
+        telemetry = strelton.get_telemetry()
+        close_result = strelton.close(5.0)
+        handler_drops = telemetry.get("drops", {}).get("handler", 0) - before.get("drops", {}).get(
+            "handler", 0
+        )
+        passed = (
+            flushed is True
+            and sink.count() == 25
+            and close_result.get("stopped") is True
+            and close_result.get("shutdown_remaining", 0) == 0
+            and handler_drops == 25
+        )
+        return Result(
+            "shutdown_after_handler_failure",
+            _status(passed),
+            {
+                "observed": sink.count(),
+                "flushed": flushed,
+                "handler_drops": handler_drops,
+                "close": close_result,
+            },
+        )
+    finally:
+        _close_strelton()
 
 
 def scenario_retries() -> Result:
@@ -1119,24 +1246,38 @@ def scenario_lifecycle() -> Result:
         _close_strelton()
 
 
-def scenario_event_ids() -> Result:
+def _capture_event_ids(prefix: str, count: int) -> list[str]:
     import strelton
 
     sink = StreltonSink()
     try:
         _init_strelton(sink, traces_sample_rate=0.0)
-        for index in range(5000):
-            strelton.capture_message(f"event-id-{index}")
+        for index in range(count):
+            strelton.capture_message(f"{prefix}-{index}")
         strelton.flush(10.0)
-        ids = [str(event.get("event_id")) for event in sink.snapshot() if event.get("event_id")]
-        duplicates = len(ids) - len(set(ids))
-        return Result(
-            "event_id_uniqueness",
-            _status(len(ids) == 5000 and duplicates == 0),
-            {"events": len(ids), "unique": len(set(ids)), "duplicates": duplicates},
-        )
+        return [str(event.get("event_id")) for event in sink.snapshot() if event.get("event_id")]
     finally:
         _close_strelton()
+
+
+def scenario_event_ids() -> Result:
+    first = _capture_event_ids("event-id-first", 2500)
+    second = _capture_event_ids("event-id-second", 2500)
+    overlap = set(first) & set(second)
+    duplicates = (len(first) - len(set(first))) + (len(second) - len(set(second)))
+    passed = len(first) == 2500 and len(second) == 2500 and duplicates == 0 and not overlap
+    return Result(
+        "event_id_uniqueness",
+        _status(passed),
+        {
+            "first_events": len(first),
+            "second_events": len(second),
+            "first_unique": len(set(first)),
+            "second_unique": len(set(second)),
+            "duplicates": duplicates,
+            "restart_overlap": len(overlap),
+        },
+    )
 
 
 def scenario_scaling(*, events: int) -> Result:
@@ -1220,6 +1361,8 @@ def run_checks(sdk: str, *, quick: bool, soak_seconds: float) -> dict[str, Any]:
                 scenario_backpressure(),
                 scenario_retries(),
                 scenario_lifecycle(),
+                scenario_queue_limits(),
+                scenario_failure_lifecycle(),
                 scenario_event_ids(),
                 scenario_scaling(events=2500 if quick else 5000),
             ]
@@ -1349,6 +1492,117 @@ def run_memory(sdk: str, *, workers: int, events: int) -> dict[str, Any]:
         _close_strelton() if sdk == "strelton" else _close_reference()
 
 
+def run_stream_memory(sdk: str, *, seconds: float, workers: int) -> dict[str, Any]:
+    import tracemalloc
+
+    with _HttpSink(delay=0.001, retain=False) as server:
+        tracemalloc.start()
+        baseline_rss = _rss_mb()
+        errors: list[dict[str, Any]] = []
+        lock = threading.Lock()
+        close_result: dict[str, Any] = {}
+        try:
+            if sdk == "strelton":
+                import strelton
+
+                initialized = strelton.init(
+                    dsn=f"http://bra_pub_stream@127.0.0.1:{server.port}/1",
+                    tracing=False,
+                    handler=None,
+                    integrations=[],
+                    default_integrations=False,
+                    max_queue=256,
+                    workers=2,
+                    batch_size=16,
+                    queue_policy="drop_newest",
+                )
+                if not initialized:
+                    raise RuntimeError("strelton init failed")
+                capture = strelton.capture_message
+                flush = strelton.flush
+            else:
+                reference_sdk = _reference_module()
+                reference_sdk.init(
+                    dsn=f"http://bra_pub_stream@127.0.0.1:{server.port}/1",
+                    traces_sample_rate=0.0,
+                    default_integrations=False,
+                    auto_enabling_integrations=False,
+                )
+                capture = reference_sdk.capture_message
+                flush = reference_sdk.flush
+
+            for index in range(100):
+                capture(f"stream-warmup-{index}")
+            flush(10.0)
+            warm_rss = _rss_mb()
+            submitted = 0
+
+            def run(worker: int) -> None:
+                nonlocal submitted
+                local = 0
+                deadline = time.monotonic() + seconds
+                while time.monotonic() < deadline:
+                    try:
+                        capture(f"stream-{worker}-{local}")
+                    except Exception as exc:
+                        with lock:
+                            errors.append(
+                                {
+                                    "worker": worker,
+                                    "type": type(exc).__name__,
+                                    "message": str(exc),
+                                    "traceback": traceback.format_exc(),
+                                }
+                            )
+                        return
+                    local += 1
+                with lock:
+                    submitted += local
+
+            threads = [threading.Thread(target=run, args=(worker,)) for worker in range(workers)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+            flush(10.0)
+            current, peak = tracemalloc.get_traced_memory()
+            final_rss = _rss_mb()
+            transport: dict[str, Any] = {}
+            if sdk == "strelton":
+                transport = dict(strelton.get_telemetry().get("transport") or {})
+                close_result = strelton.close(10.0)
+            else:
+                _close_reference()
+            after_close_rss = _rss_mb()
+            return {
+                "sdk": sdk,
+                "seconds": seconds,
+                "workers": workers,
+                "submitted": submitted,
+                "submitted_per_second": submitted / seconds if seconds else 0.0,
+                "capture_errors": errors,
+                "baseline_rss_mb": baseline_rss,
+                "warm_rss_mb": warm_rss,
+                "final_rss_mb": final_rss,
+                "after_close_rss_mb": after_close_rss,
+                "peak_rss_mb": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0,
+                "tracemalloc_current_mb": current / (1024.0 * 1024.0),
+                "tracemalloc_peak_mb": peak / (1024.0 * 1024.0),
+                "transport_requests": server.request_count,
+                "transport_bytes": server.body_bytes,
+                "transport_requests_per_second": server.request_count / seconds if seconds else 0.0,
+                "transport": transport,
+                "close": close_result,
+                "retained_by_harness": False,
+            }
+        finally:
+            tracemalloc.stop()
+            if sdk == "strelton":
+                _close_strelton()
+            else:
+                _close_reference()
+
+
 def _worker(args: argparse.Namespace) -> int:
     if args.mode == "checks":
         payload = run_checks(args.sdk, quick=args.quick, soak_seconds=args.soak)
@@ -1356,6 +1610,10 @@ def _worker(args: argparse.Namespace) -> int:
         payload = run_bench(args.sdk, workers=args.workers, events=args.events, rep=args.rep)
     elif args.mode == "memory":
         payload = run_memory(args.sdk, workers=args.workers, events=args.events)
+    elif args.mode == "stream-memory":
+        payload = run_stream_memory(
+            args.sdk, seconds=args.stream_seconds, workers=args.stream_workers
+        )
     else:
         raise SystemExit(f"unknown worker mode {args.mode}")
     print(json.dumps(payload, sort_keys=True))
@@ -1458,6 +1716,22 @@ def run_parent(args: argparse.Namespace) -> dict[str, Any]:
         )
         for sdk in ("strelton", "reference")
     }
+    stream_memory = {
+        sdk: _run_worker(
+            [
+                "--worker",
+                "--mode",
+                "stream-memory",
+                "--sdk",
+                sdk,
+                "--stream-seconds",
+                str(args.stream_seconds),
+                "--stream-workers",
+                str(args.stream_workers),
+            ]
+        )
+        for sdk in ("strelton", "reference")
+    }
     return {
         "environment": {
             "python": sys.version,
@@ -1468,6 +1742,7 @@ def run_parent(args: argparse.Namespace) -> dict[str, Any]:
         "checks": checks,
         "bench": {"order": order, "runs": reps, "summary": _summarize_bench(reps)},
         "memory": memory,
+        "stream_memory": stream_memory,
     }
 
 
@@ -1565,6 +1840,27 @@ def render_markdown(report: dict[str, Any]) -> str:
             f"| {sdk} | {memory['baseline_rss_mb']:.1f} | {memory['peak_rss_mb']:.1f} | "
             f"{memory['final_rss_mb']:.1f} | {memory['tracemalloc_peak_mb']:.1f} |"
         )
+    if "stream_memory" in report:
+        lines.extend(
+            [
+                "",
+                "## Bounded-queue streaming memory",
+                "",
+                "Each SDK ran in a fresh process with a bounded queue and a local",
+                "HTTP sink that discarded payloads instead of retaining them.",
+                "",
+                "| SDK | Submitted/s | Transport req/s | Baseline RSS MB | "
+                "Peak RSS MB | Final RSS MB | tracemalloc peak MB |",
+                "|---|---:|---:|---:|---:|---:|---:|",
+            ]
+        )
+        for sdk, item in report["stream_memory"].items():
+            lines.append(
+                f"| {sdk} | {item['submitted_per_second']:.1f} | "
+                f"{item['transport_requests_per_second']:.1f} | "
+                f"{item['baseline_rss_mb']:.1f} | {item['peak_rss_mb']:.1f} | "
+                f"{item['final_rss_mb']:.1f} | {item['tracemalloc_peak_mb']:.1f} |"
+            )
     lines.extend(
         [
             "",
@@ -1584,6 +1880,8 @@ def render_markdown(report: dict[str, Any]) -> str:
             "normal capture.",
             "- The benchmark uses one local capture adapter per SDK; "
             "network and backend costs are excluded.",
+            "- Bounded-queue streaming memory uses a local discard sink, not a production "
+            "backend or network path.",
             "",
         ]
     )
@@ -1593,7 +1891,7 @@ def render_markdown(report: dict[str, Any]) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--worker", action="store_true")
-    parser.add_argument("--mode", choices=("checks", "bench", "memory"))
+    parser.add_argument("--mode", choices=("checks", "bench", "memory", "stream-memory"))
     parser.add_argument("--sdk", choices=("strelton", "reference"))
     parser.add_argument("--quick", action="store_true")
     parser.add_argument("--full", action="store_true")
@@ -1602,6 +1900,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--bench-workers", type=int, default=8)
     parser.add_argument("--bench-events", type=int, default=2500)
     parser.add_argument("--memory-events", type=int, default=5000)
+    parser.add_argument("--stream-seconds", type=float, default=10.0)
+    parser.add_argument("--stream-workers", type=int, default=4)
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--events", type=int, default=2500)
     parser.add_argument("--rep", type=int, default=0)

@@ -13,7 +13,10 @@ Entries are newest first and describe work landed in this repository.
 - A fresh-process Strelton/reference SDK parity harness with corrected
   exception classification, reference SDK 3.1 nested spans, isolated soak
   counters, full worker tracebacks, per-phase event accounting, repeated fair
-  benchmarks and separate-process memory measurements.
+  benchmarks and separate-process memory measurements. The harness also
+  checks bounded queue policies, shutdown after handler failure, event-ID
+  uniqueness across restarts, and steady-state memory with a bounded queue and
+  draining local transport.
 
 ### Fixed
 
