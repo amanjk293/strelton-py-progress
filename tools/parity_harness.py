@@ -469,6 +469,7 @@ def scenario_metrics(sdk: str) -> Result:
             strelton.metrics.distribution(
                 "parity.latency", 12.5, unit="ms", attributes={"route": "/"}
             )
+            strelton.metrics.timing("parity.timing", 4.2, unit="ms", attributes={"route": "/"})
             strelton.flush(2.0)
             metrics = _strelton_metrics(sink)
             normalized = []
@@ -500,6 +501,9 @@ def scenario_metrics(sdk: str) -> Result:
             reference_sdk.metrics.distribution(
                 "parity.latency", 12.5, unit="millisecond", attributes={"route": "/"}
             )
+            reference_sdk.metrics.distribution(
+                "parity.timing", 4.2, unit="millisecond", attributes={"route": "/"}
+            )
             reference_sdk.flush(2.0)
             metrics = _reference_metrics(sink)
             normalized = []
@@ -520,11 +524,34 @@ def scenario_metrics(sdk: str) -> Result:
                 )
             unit_name = "millisecond"
         by_name = {metric["name"]: metric for metric in normalized}
+        latency_value = by_name["parity.latency"]["value"]
+        timing_value = by_name["parity.timing"]["value"]
+        latency_ok = (
+            isinstance(latency_value, dict)
+            and latency_value.get("count") == 1
+            and latency_value.get("sum") == 12.5
+            and latency_value.get("min") == 12.5
+            and latency_value.get("max") == 12.5
+        ) or latency_value == 12.5
+        timing_ok = (
+            isinstance(timing_value, dict)
+            and timing_value.get("count") == 1
+            and timing_value.get("sum") == 4.2
+            and timing_value.get("min") == 4.2
+            and timing_value.get("max") == 4.2
+        ) or timing_value == 4.2
         passed = (
-            set(by_name) == {"parity.requests", "parity.queue", "parity.latency"}
+            set(by_name) == {"parity.requests", "parity.queue", "parity.latency", "parity.timing"}
             and by_name["parity.requests"]["type"] in {"counter", "count"}
+            and by_name["parity.requests"]["value"] == 1
             and by_name["parity.queue"]["type"] == "gauge"
+            and by_name["parity.queue"]["value"] == 3
             and by_name["parity.latency"]["type"] == "distribution"
+            and by_name["parity.timing"]["type"] == "distribution"
+            and latency_ok
+            and timing_ok
+            and by_name["parity.requests"]["attributes"].get("route") == "/"
+            and by_name["parity.timing"]["attributes"].get("route") == "/"
         )
         return Result(
             "metrics",
@@ -538,6 +565,9 @@ def scenario_metrics(sdk: str) -> Result:
                     "Strelton distribution value is an exponential histogram; "
                     "reference SDK emits the raw value.",
                     "Strelton unit is 'ms'; reference SDK's equivalent unit is 'millisecond'.",
+                    "Strelton timing() is mapped to reference distribution() with "
+                    "millisecond units; this is an API mapping, not proof of identical "
+                    "aggregation semantics.",
                     "Strelton attributes are under tags; reference SDK uses typed attributes.",
                 ],
             },
@@ -1280,18 +1310,136 @@ def scenario_event_ids() -> Result:
     )
 
 
-def scenario_scaling(*, events: int) -> Result:
+def scenario_capture_overhead(sdk: str) -> Result:
+    configurations: dict[str, dict[str, Any]] = {}
+    for name, options in (
+        ("disabled", {"dsn": None}),
+        ("sampled_out", {"dsn": DSN, "sample_rate": 0.0}),
+        ("sampled_in", {"dsn": DSN, "sample_rate": 1.0}),
+    ):
+        sink: Any = StreltonSink() if sdk == "strelton" else ReferenceSink()
+        latencies: list[float] = []
+        errors: list[dict[str, Any]] = []
+        try:
+            if sdk == "strelton":
+                import strelton
+
+                initialized = strelton.init(
+                    handler=sink,
+                    dry_run=options.get("dsn") is not None,
+                    tracing=False,
+                    integrations=[],
+                    default_integrations=False,
+                    **options,
+                )
+                capture = strelton.capture_message
+                flush = strelton.flush
+            else:
+                reference_sdk = _reference_module()
+                reference_sdk.init(
+                    transport=sink.transport() if options.get("dsn") else None,
+                    traces_sample_rate=0.0,
+                    default_integrations=False,
+                    auto_enabling_integrations=False,
+                    **options,
+                )
+                initialized = reference_sdk.get_client().transport is not None
+                capture = reference_sdk.capture_message
+                flush = reference_sdk.flush
+            for index in range(2000):
+                started = time.perf_counter()
+                try:
+                    capture(f"overhead-{name}-{index}")
+                except BaseException as exc:
+                    errors.append(_capture_error(0, "overhead", exc))
+                latencies.append((time.perf_counter() - started) * 1000.0)
+            flush(5.0)
+            configurations[name] = {
+                "initialized": bool(initialized),
+                "submitted": 2000,
+                "emitted": sink.count(),
+                "capture_latency_ms": _latency(latencies),
+                "errors": errors,
+            }
+        finally:
+            _close_strelton() if sdk == "strelton" else _close_reference()
+    passed = (
+        configurations["disabled"]["emitted"] == 0
+        and configurations["sampled_out"]["emitted"] == 0
+        and configurations["sampled_in"]["emitted"] == 2000
+        and not any(item["errors"] for item in configurations.values())
+    )
+    disabled_p50 = configurations["disabled"]["capture_latency_ms"]["p50"]
+    sampled_p50 = configurations["sampled_in"]["capture_latency_ms"]["p50"]
+    return Result(
+        "capture_overhead_and_sampling",
+        _status(passed),
+        {
+            "configurations": configurations,
+            "disabled_relative_p50": disabled_p50 / sampled_p50 if sampled_p50 else 0.0,
+            "behavior": "disabled capture and error-sampled-out capture emit no events; "
+            "sampled-in capture emits every event. trace sampling is independent of "
+            "error sampling and is reported separately. Strelton returns before event "
+            "construction when disabled; the reference SDK emits nothing but still "
+            "constructs the event when initialized without a DSN.",
+        },
+    )
+
+
+def scenario_repeated_shutdown() -> Result:
     import strelton
 
+    sink = StreltonSink()
+    try:
+        _init_strelton(sink, traces_sample_rate=0.0)
+        for index in range(100):
+            strelton.capture_message(f"repeated-shutdown-{index}")
+        flushed = strelton.flush(5.0)
+        first = strelton.close(5.0)
+        second = strelton.close(5.0)
+        after = strelton.flush(1.0)
+        passed = (
+            flushed is True
+            and sink.count() == 100
+            and first.get("stopped") is True
+            and second.get("stopped") is True
+            and first.get("shutdown_remaining", 0) == 0
+            and second.get("shutdown_remaining", 0) == 0
+            and after is True
+        )
+        return Result(
+            "repeated_shutdown",
+            _status(passed),
+            {
+                "observed": sink.count(),
+                "first_close": first,
+                "second_close": second,
+                "flush_after_close": after,
+            },
+        )
+    finally:
+        _close_strelton()
+
+
+def scenario_scaling(sdk: str, *, events: int) -> Result:
     rows: list[dict[str, Any]] = []
     passed = True
     for workers in (1, 8, 32, 64):
-        sink = StreltonSink()
+        sink: Any = StreltonSink() if sdk == "strelton" else ReferenceSink()
         latencies: list[float] = []
         lock = threading.Lock()
         errors: list[dict[str, Any]] = []
         try:
-            _init_strelton(sink, traces_sample_rate=0.0)
+            if sdk == "strelton":
+                import strelton
+
+                _init_strelton(sink, traces_sample_rate=0.0)
+                capture = strelton.capture_message
+                flush = strelton.flush
+            else:
+                reference_sdk = _init_reference(sink, traces_sample_rate=0.0)
+                capture = reference_sdk.capture_message
+                flush = reference_sdk.flush
             per_worker = events // workers
             remainder = events - per_worker * workers
 
@@ -1304,6 +1452,7 @@ def scenario_scaling(*, events: int) -> Result:
                 lock: threading.Lock = lock,
                 latencies: list[float] = latencies,
                 errors: list[dict[str, Any]] = errors,
+                capture: Any = capture,
             ) -> None:
                 local: list[float] = []
                 local_errors: list[dict[str, Any]] = []
@@ -1311,7 +1460,7 @@ def scenario_scaling(*, events: int) -> Result:
                 for index in range(count):
                     started = time.perf_counter()
                     try:
-                        strelton.capture_message(f"scale-{workers}-{worker}-{index} x")
+                        capture(f"scale-{sdk}-{workers}-{worker}-{index} x")
                         local.append((time.perf_counter() - started) * 1000.0)
                     except BaseException as exc:
                         local_errors.append(_capture_error(worker, "scaling", exc))
@@ -1319,28 +1468,35 @@ def scenario_scaling(*, events: int) -> Result:
                     latencies.extend(local)
                     errors.extend(local_errors)
 
+            started = time.perf_counter()
             threads = [threading.Thread(target=run, args=(worker,)) for worker in range(workers)]
             for thread in threads:
                 thread.start()
             for thread in threads:
                 thread.join()
-            strelton.flush(30.0)
-            observed = len(
-                [event for event in sink.snapshot() if event.get("event_type") == "message"]
-            )
+            flush(30.0)
+            elapsed = time.perf_counter() - started
+            messages = _strelton_messages(sink) if sdk == "strelton" else _reference_messages(sink)
+            observed = len(messages)
             row = {
                 "workers": workers,
                 "submitted": events,
                 "observed": observed,
                 "missing": max(0, events - observed),
+                "elapsed_seconds": elapsed,
+                "events_per_second": observed / elapsed if elapsed else 0.0,
                 "capture_latency_ms": _latency(latencies),
                 "worker_errors": errors,
             }
             rows.append(row)
             passed = passed and observed == events and not errors
         finally:
-            _close_strelton()
-    return Result("strelton_scaling", _status(passed), {"events": events, "rows": rows})
+            _close_strelton() if sdk == "strelton" else _close_reference()
+    return Result(
+        "worker_scaling",
+        _status(passed),
+        {"sdk": sdk, "events": events, "rows": rows},
+    )
 
 
 def run_checks(sdk: str, *, quick: bool, soak_seconds: float) -> dict[str, Any]:
@@ -1354,6 +1510,10 @@ def run_checks(sdk: str, *, quick: bool, soak_seconds: float) -> dict[str, Any]:
         scenario_fastapi(sdk),
         scenario_retention(sdk, workers=workers, events=events),
         scenario_soak(sdk, seconds=soak_seconds, workers=8),
+        scenario_capture_overhead(sdk),
+        scenario_scaling(
+            sdk, events=(2500 if quick else 5000) if sdk == "strelton" else (200 if quick else 500)
+        ),
     ]
     if sdk == "strelton":
         results.extend(
@@ -1363,8 +1523,8 @@ def run_checks(sdk: str, *, quick: bool, soak_seconds: float) -> dict[str, Any]:
                 scenario_lifecycle(),
                 scenario_queue_limits(),
                 scenario_failure_lifecycle(),
+                scenario_repeated_shutdown(),
                 scenario_event_ids(),
-                scenario_scaling(events=2500 if quick else 5000),
             ]
         )
     return {
@@ -1384,7 +1544,7 @@ def _sdk_version(sdk: str) -> str:
 
 def run_bench(sdk: str, *, workers: int, events: int, rep: int) -> dict[str, Any]:
     sink: Any = (
-        StreltonSink(normalize=True)
+        StreltonSink(normalize=False)
         if sdk == "strelton"
         else ReferenceSink(normalize=False, raw=True)
     )
@@ -1786,26 +1946,50 @@ def render_markdown(report: dict[str, Any]) -> str:
                         "",
                     ]
                 )
-    lines.extend(
-        [
-            "",
-            "## Strelton scaling",
-            "",
-            "| Workers | Submitted | Observed | Missing | p50 ms | p95 ms | p99 ms |",
-            "|---:|---:|---:|---:|---:|---:|---:|",
-        ]
-    )
-    for _sdk, data in report["checks"].items():
+    lines.extend(["", "## Capture overhead and sampling", ""])
+    for sdk, data in report["checks"].items():
         for result in data["results"]:
-            if result["name"] != "strelton_scaling":
+            if result["name"] != "capture_overhead_and_sampling":
                 continue
+            lines.extend(
+                [
+                    f"### {sdk}",
+                    "",
+                    "| Configuration | Initialized | Submitted | Emitted | "
+                    "p50 ms | p95 ms | p99 ms |",
+                    "|---|---:|---:|---:|---:|---:|---:|",
+                ]
+            )
+            for name, item in result["details"]["configurations"].items():
+                latency = item["capture_latency_ms"]
+                lines.append(
+                    f"| {name} | {item['initialized']} | {item['submitted']} | "
+                    f"{item['emitted']} | {latency['p50']:.6f} | {latency['p95']:.6f} | "
+                    f"{latency['p99']:.6f} |"
+                )
+    lines.extend(["", "## Worker scaling", ""])
+    for sdk, data in report["checks"].items():
+        for result in data["results"]:
+            if result["name"] != "worker_scaling":
+                continue
+            lines.extend(
+                [
+                    f"### {sdk}",
+                    "",
+                    "| Workers | Submitted | Observed | Missing | Events/s | "
+                    "p50 ms | p95 ms | p99 ms |",
+                    "|---:|---:|---:|---:|---:|---:|---:|---:|",
+                ]
+            )
             for row in result["details"]["rows"]:
                 latency = row["capture_latency_ms"]
                 lines.append(
                     f"| {row['workers']} | {row['submitted']} | {row['observed']} | "
-                    f"{row['missing']} | {latency['p50']:.4f} | {latency['p95']:.4f} | "
+                    f"{row['missing']} | {row['events_per_second']:.1f} | "
+                    f"{latency['p50']:.4f} | {latency['p95']:.4f} | "
                     f"{latency['p99']:.4f} |"
                 )
+            lines.append("")
     lines.extend(
         [
             "",
@@ -1876,8 +2060,8 @@ def render_markdown(report: dict[str, Any]) -> str:
             "- reference SDK and Strelton payload formats differ; metric semantics are mapped, "
             "not identical.",
             "- Worker failures are reported with full tracebacks and fail the affected check.",
-            "- Disabled-capture allocation overhead was not measured separately from "
-            "normal capture.",
+            "- Capture overhead is measured with a callback transport in-process; it "
+            "excludes network and backend time.",
             "- The benchmark uses one local capture adapter per SDK; "
             "network and backend costs are excluded.",
             "- Bounded-queue streaming memory uses a local discard sink, not a production "

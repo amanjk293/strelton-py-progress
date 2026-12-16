@@ -164,8 +164,11 @@ The command writes `docs/workbook/PARITY-REPORT.json` and
 `docs/workbook/PARITY-REPORT.md`. Each SDK runs in a fresh process, benchmark
 repetitions are randomized, and memory is measured per process. The harness
 uses callback-level transports, so it does not prove backend ingestion.
-It also checks bounded queue policies, shutdown after handler failure,
-event-ID uniqueness across restarts, and bounded-queue streaming memory with a
-local discard sink. Metric payloads are mapped, not semantically identical: Strelton emits an
+It also checks bounded queue policies, repeated flush and shutdown, shutdown
+after handler failure, event-ID uniqueness across restarts, disabled and sampled
+capture overhead, worker-count scaling for both SDKs, and bounded-queue streaming
+memory with a local discard sink. Metric payloads are mapped, not semantically identical: Strelton emits an
 exponential histogram and `ms`; reference SDK emits the raw distribution value and
-`millisecond`.
+`millisecond`. Strelton `timing()` is mapped to the reference SDK
+`distribution()` with millisecond units; this is an API mapping, not proof of
+identical aggregation semantics.
