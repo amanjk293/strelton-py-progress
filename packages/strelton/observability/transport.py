@@ -25,7 +25,7 @@ from .tracing import _suppress_http_requests
 
 _LOGGER = logging.getLogger("strelton.transport")
 _ENVELOPE_FALLBACK = frozenset({400, 404, 405, 413, 415, 422})
-_ENVELOPE_TYPE = "application/x-sentry-envelope"
+_ENVELOPE_TYPE = "application/x-strelton-envelope"
 
 
 class Priority(IntEnum):

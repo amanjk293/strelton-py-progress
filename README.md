@@ -243,7 +243,7 @@ is useful for tests, local pipelines, and debugging. In production, omit
 ### Delivery tuning and reliability
 
 The default transport uses four worker threads, batches up to ten events into
-a Sentry envelope, compresses envelope bodies with gzip, and keeps up to 10,000
+a Strelton envelope, compresses envelope bodies with gzip, and keeps up to 10,000
 events in memory. It posts a raw event when only one event is queued, and falls
 back to raw event requests when a receiver rejects envelopes or gzip. That
 keeps older receivers working while reducing HTTP overhead for compatible ones.
@@ -276,12 +276,12 @@ does not encrypt spool files unless you provide your own encryption layer.
 default and returns the flush report plus `stopped` and `shutdown_remaining`.
 
 Envelopes post to `/api/<project>/envelope/` with
-`Accept: application/x-sentry-envelope`. If a receiver returns 404 or 405, the
+`Accept: application/x-strelton-envelope`. If a receiver returns 404 or 405, the
 transport retries the no-slash path once. Native JSON requests send
-`Accept: application/json`. Envelope items use the standard Sentry types for
+`Accept: application/json`. Envelope items use the standard envelope types for
 transactions, spans, sessions, check-ins, profiles and replay events; other
 events use the generic `event` item type. Session items use the standard
-Sentry session fields (`sid`, `did`, `init`, `started`, `timestamp`, `status`,
+standard session fields (`sid`, `did`, `init`, `started`, `timestamp`, `status`,
 `errors`, `duration`, `attrs`); the internal `errored` outcome maps to `exited`
 with an error count. Check-ins expose `environment` and `release` at the
 standard top-level keys. Attachments that include content are sent as native
@@ -304,7 +304,7 @@ backpressure before dropping. Every drop is counted by reason and exposed by
 `transport.stats()` reports `attempted`, `rejected`, `never_attempted`,
 `dropped`, `drop_reasons`, `last_status`, `last_error`, `last_retry_after`,
 `http_attempts`, `rate_limit_reason` and queue configuration. Set
-`client_reports=True` to send a batched Sentry `client_report` item with
+`client_reports=True` to send a batched standard `client_report` item with
 `discarded_events` after local drops.
 
 SIGTERM and SIGINT flush queued events before the previous handler runs. Forked

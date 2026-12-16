@@ -96,23 +96,23 @@ class _EnvelopeRecorder(BaseHTTPRequestHandler):
                 "body": raw,
                 "items": (
                     _parse_envelope(raw)
-                    if content_type.startswith("application/x-sentry")
+                    if content_type.startswith("application/x-strelton")
                     else []
                 ),
                 "item_headers": (
                     _parse_envelope_headers(raw)
-                    if content_type.startswith("application/x-sentry")
+                    if content_type.startswith("application/x-strelton")
                     else []
                 ),
                 "item_parts": (
                     _parse_envelope_parts(raw)
-                    if content_type.startswith("application/x-sentry")
+                    if content_type.startswith("application/x-strelton")
                     else []
                 ),
             }
         )
         reject_envelope = type(self).mode == "reject_envelope" and content_type.startswith(
-            "application/x-sentry"
+            "application/x-strelton"
         )
         reject_gzip = type(self).mode == "reject_gzip" and encoding == "gzip"
         reject_all = type(self).mode == "reject_all"
@@ -536,7 +536,7 @@ def test_batches_into_gzip_envelopes() -> None:
         envelopes = [
             request
             for request in server.requests
-            if request["content_type"].startswith("application/x-sentry")
+            if request["content_type"].startswith("application/x-strelton")
         ]
         assert envelopes
         assert all(request["encoding"] == "gzip" for request in envelopes)
@@ -644,7 +644,7 @@ def test_envelope_normalizes_sessions_and_check_ins() -> None:
         envelopes = [
             request
             for request in server.requests
-            if request["content_type"].startswith("application/x-sentry")
+            if request["content_type"].startswith("application/x-strelton")
         ]
         assert len(envelopes) == 1
         session, check_in = envelopes[0]["items"]
@@ -716,7 +716,7 @@ def test_envelope_attachment_items_preserve_binary_payload() -> None:
         envelopes = [
             request
             for request in server.requests
-            if request["content_type"].startswith("application/x-sentry")
+            if request["content_type"].startswith("application/x-strelton")
         ]
         assert len(envelopes) == 1
         headers = envelopes[0]["item_headers"]
@@ -789,7 +789,7 @@ def test_gzip_falls_back_to_plain_envelope() -> None:
         envelopes = [
             request
             for request in server.requests
-            if request["content_type"].startswith("application/x-sentry")
+            if request["content_type"].startswith("application/x-strelton")
         ]
         assert any(request["encoding"] == "gzip" for request in envelopes)
         assert any(request["encoding"] == "" for request in envelopes)
@@ -929,12 +929,12 @@ def test_envelope_uses_standard_path_and_accept() -> None:
         envelopes = [
             request
             for request in server.requests
-            if request["content_type"].startswith("application/x-sentry")
+            if request["content_type"].startswith("application/x-strelton")
         ]
         assert envelopes
         assert all(request["path"] == "/api/demo/envelope/" for request in envelopes)
         assert all(
-            request["accept"] == "application/x-sentry-envelope"
+            request["accept"] == "application/x-strelton-envelope"
             for request in envelopes
         )
 

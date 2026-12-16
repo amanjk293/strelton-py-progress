@@ -18,7 +18,7 @@ def test_build_body_uses_changelog_section() -> None:
         "This release was prepared by an AI agent (OpenHands) on behalf of the "
         "repository owner."
     )
-    assert "Session envelope items now follow the Sentry session schema" in body
+    assert "Session envelope items now follow the standard session schema" in body
     assert "Check-in envelope items expose `environment`" in body
     assert "python -m pip install --upgrade strelton==1.4.6" in body
     assert "https://pypi.org/project/strelton/1.4.6/" in body

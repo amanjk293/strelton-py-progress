@@ -16,7 +16,7 @@ Workbook P-047 and PCAP-S01 to S05 require request-mode sessions with ok, errore
 - `SessionSampler` samples sessions with a bounded rate. A sampled-out session sends no event. Sampling state is local to the process.
 - Session events use the `sessions` consent category. Withdrawing that category prevents delivery.
 - The existing event enrichment adds release, environment and SDK version. The cloud computes crash-free rates and adoption from these fields.
-- Envelope delivery normalizes session events to the Sentry session schema. `session_id` becomes `sid`, the process or server identity becomes `did`, numeric timestamps become RFC 3339 strings, release and environment move into `attrs`, and the internal `errored` status maps to `exited` with a non-zero error count. Check-in items expose `environment` from `check_in_environment`.
+- Envelope delivery normalizes session events to the standard session schema. `session_id` becomes `sid`, the process or server identity becomes `did`, numeric timestamps become RFC 3339 strings, release and environment move into `attrs`, and the internal `errored` status maps to `exited` with a non-zero error count. Check-in items expose `environment` from `check_in_environment`.
 - `Session` also works as a sync or async decorator; each invocation gets a fresh session identifier.
 
 ## Consequences and limits

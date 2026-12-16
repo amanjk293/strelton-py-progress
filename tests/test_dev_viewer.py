@@ -17,7 +17,7 @@ def test_dev_viewer_accepts_envelopes_and_lists_events():
         request = urllib.request.Request(
             server.url + "api/1/envelope/",
             data=envelope,
-            headers={"Content-Type": "application/x-sentry-envelope"},
+            headers={"Content-Type": "application/x-strelton-envelope"},
             method="POST",
         )
         urllib.request.urlopen(request, timeout=5).read()

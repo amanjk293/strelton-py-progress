@@ -8,19 +8,28 @@ Entries are newest first and describe work landed in this repository.
 
 ## Unreleased
 
-No unreleased changes.
+### Changed
+
+- Envelope requests now use the `application/x-strelton-envelope` media type.
+- Generic ingest keys are accepted without a vendor-specific warning.
+
+### Removed
+
+- Removed the legacy SDK compatibility package.
+- Removed the legacy SDK migration command and its migration guide.
+- Removed the browser-envelope quickstart that depended on a third-party SDK.
 
 ## [1.5.0] - 2026-12-16
 
-This is the Stage 1 SDK and backend release. It adds framework-wide error capture, zero-code integration setup, a resilient transport, a Sentry-compatible layer, developer tooling, privacy controls, backend primitives, AI/ML observability and a much larger quality gate. No existing public API is removed, so this is a minor release.
+This is the Stage 1 SDK and backend release. It adds framework-wide error capture, zero-code integration setup, a resilient transport, a legacy SDK compatibility layer, developer tooling, privacy controls, backend primitives, AI/ML observability and a much larger quality gate. No existing public API is removed, so this is a minor release.
 
 ### Release highlights
 
 - Error capture is tested across 17 frameworks and auto-enabled at `init()`.
 - The transport now batches by time, spills to disk, retries idempotently, honours backpressure and exposes delivery statistics.
 - `profile=` and `sample_preset=` presets provide tested privacy and sampling defaults.
-- `strelton verify`, `strelton dev`, `strelton migrate from-sentry`, `strelton privacy-test` and `strelton explain` join the CLI.
-- The SDK ships a Sentry compatibility layer, pytest fixtures, notebooks support and a typed configuration model.
+- `strelton verify`, `strelton dev`, `strelton privacy-test` and `strelton explain` join the CLI.
+- The SDK ships a legacy SDK compatibility layer, pytest fixtures, notebooks support and a typed configuration model.
 - A backend package adds issues, alerts, dashboards, traces, logs, metrics, ownership, quotas, auth, cron, status and SQLite storage.
 - AI/ML integrations cover training, distributed jobs, LLMs, evaluation, serving, pipelines, HPC and GPU health.
 - The release gate now enforces secret scanning, conformance, ruff, strict mypy and 220+ tests.
@@ -97,10 +106,10 @@ Every tracked change is listed below. Item IDs map to `ITEMS.csv` for traceabili
 
 - **D01** `strelton verify`. `strelton verify` triggers init, error, message, log, metric, trace and transport stages through the real pipeline and prints PASS/FAIL with fixes and a CI exit code.
 - **D02** One-line install per framework.
-- **D03** Local dev viewer ("Spotlight" equivalent). `strelton dev` serves a local HTML viewer and JSON API, accepts Sentry envelopes and stores the last 500 events.
+- **D03** Local dev viewer ("Spotlight" equivalent). `strelton dev` serves a local HTML viewer and JSON API, accepts compatible envelopes and stores the last 500 events.
 - **D04** pytest plugin and test utilities. qa_plugin exposes strelton_events, assert_error_captured and no_network fixtures and is registered through the pytest11 entry point.
-- **D05** Sentry drop-in compatibility layer. The compat package maps Sentry init options, scopes, breadcrumbs, transactions, spans, Hub, integrations and attachments onto the Strelton API; five compatibility tests pass.
-- **D06** Migration tool. `strelton migrate from-sentry` scans a tree, rewrites sentry_sdk imports and options in preview/write modes, and reports unsupported usage.
+- **D05** Legacy SDK drop-in compatibility layer. The compat package mapped legacy init options, scopes, breadcrumbs, transactions, spans, Hub, integrations and attachments onto the Strelton API; five compatibility tests passed. The package was removed in the post-1.5.0 cleanup.
+- **D06** Legacy SDK migration tool. The migration command scanned a tree, rewrote legacy SDK imports and options in preview/write modes, and reported unsupported usage. The command was removed in the post-1.5.0 cleanup.
 - **D07** Errors that teach.
 - **D08** Docs that are executed.
 - **D09** Type hints and IDE experience.
@@ -149,7 +158,7 @@ Every tracked change is listed below. Item IDs map to `ITEMS.csv` for traceabili
 
 #### G. Backend, ingest and product primitives
 
-- **G01** Sentry-protocol compatibility suite.
+- **G01** Ingest protocol compatibility suite.
 - **G02** OTLP export and OpenTelemetry bridge. tests/test_phase1_integrations.py::test_otel_metrics_logs_and_otlp_payloads and test_otlp_http_exporter_posts_json passed.
 - **G03** Ingest API v1 spec.
 - **G04** Minimal issue model. IssueStore groups by fingerprint and tracks lifecycle, users, releases, environments, regressions, comments and links.
@@ -225,7 +234,7 @@ Every tracked change is listed below. Item IDs map to `ITEMS.csv` for traceabili
 #### K. Documentation, ecosystem and adoption
 
 - **K01** Honest public benchmark.
-- **K02** Migration pages. Migration pages for Sentry, Bugsnag, Rollbar, Datadog, New Relic and OpenTelemetry document the compat layer and codemod.
+- **K02** Migration pages. Migration pages for Bugsnag, Rollbar, Datadog, New Relic and OpenTelemetry document the available migration paths.
 - **K03** Integration gallery with badges.
 - **K04** Plugin API for third parties. Plugins are discovered from the strelton.plugins entry-point group and can install themselves.
 - **K05** Community and docs.
@@ -262,7 +271,7 @@ Every tracked change is listed below. Item IDs map to `ITEMS.csv` for traceabili
 
 ### Fixed
 
-- Session envelope items now follow the Sentry session schema: `session_id`
+- Session envelope items now follow the standard session schema: `session_id`
   maps to `sid`, process or server identity fills `did`, timestamps use RFC
   3339, release and environment move into `attrs`, and the internal `errored`
   outcome becomes `exited` with an error count.
@@ -283,7 +292,7 @@ Every tracked change is listed below. Item IDs map to `ITEMS.csv` for traceabili
 
 ### Added
 
-- Envelopes now emit standard Sentry item types for transactions, spans,
+- Envelopes now emit standard envelope item types for transactions, spans,
   sessions, check-ins, profiles and replay events instead of labelling every
   item as a generic event.
 
@@ -305,7 +314,7 @@ Every tracked change is listed below. Item IDs map to `ITEMS.csv` for traceabili
   delivery state behind a boolean. `close(timeout)` uses a five-second
   deadline by default and returns the same report plus `stopped` and
   `shutdown_remaining`.
-- `client_reports=True` sends a batched Sentry `client_report` envelope item
+- `client_reports=True` sends a batched standard `client_report` envelope item
   with `discarded_events` after local queue or backpressure drops.
 - `queue_policy="drop_newest"` or `"drop_oldest"` and `enqueue_timeout`
   provide explicit queue backpressure. Drops are counted by reason.
@@ -320,7 +329,7 @@ Every tracked change is listed below. Item IDs map to `ITEMS.csv` for traceabili
   responses, so a 400 endpoint cannot leave most of a 1,000-event batch
   unattempted.
 - Envelopes use the standard `/api/<project>/envelope/` path and send
-  `Accept: application/x-sentry-envelope`; the no-slash path remains a
+  `Accept: application/x-strelton-envelope`; the no-slash path remains a
   one-time fallback.
 - Long `Retry-After` values open a rate-limit window instead of blocking a
   worker, while short values still retry with jittered backoff.
@@ -334,7 +343,7 @@ Every tracked change is listed below. Item IDs map to `ITEMS.csv` for traceabili
 
 ### Added
 
-- The transport batches events into Sentry envelopes, gzips envelope bodies,
+- The transport batches events into Strelton envelopes, gzips envelope bodies,
   uses four worker threads by default and raises the default memory queue to
   10,000 events. It falls back to uncompressed envelopes and then raw event
   requests when a receiver rejects the newer wire formats.

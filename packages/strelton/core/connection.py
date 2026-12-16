@@ -39,7 +39,7 @@ class KeyKind(str, Enum):
     TEST = "test"
     PAT = "pat"
     SERVICE_ACCOUNT = "sa"
-    SENTRY = "sentry"
+    GENERIC = "generic"
 
 
 _KIND_BY_PREFIX = {
@@ -100,6 +100,8 @@ class Connection:
 
     @property
     def key_prefix(self) -> str:
+        if self._kind is KeyKind.GENERIC:
+            return "generic_"
         return f"bra_{self._kind.value}_"
 
     @property
@@ -193,9 +195,9 @@ def parse_connection(
         if not re.fullmatch(r"[A-Za-z0-9_-]{8,}", key):
             raise InvalidKeyError(
                 "key must start with bra_pub_, bra_live_, bra_test_, bra_pat_ "
-                "or bra_sa_, or be a Sentry-compatible key"
+                "or bra_sa_, or be a generic ingest key"
             )
-        kind = KeyKind.SENTRY
+        kind = KeyKind.GENERIC
     else:
         kind = _KIND_BY_PREFIX[match.group(1)]
     if kind in {KeyKind.PAT, KeyKind.SERVICE_ACCOUNT}:
@@ -203,8 +205,8 @@ def parse_connection(
             "personal and service-account tokens are not runtime ingest keys"
         )
     warnings: list[str] = []
-    if kind is KeyKind.SENTRY:
-        warnings.append("using a Sentry-compatible DSN key")
+    if kind is KeyKind.GENERIC:
+        warnings.append("using a generic ingest key")
     if kind is KeyKind.PUBLIC:
         warnings.append(
             "public keys are for browsers; server processes should use "

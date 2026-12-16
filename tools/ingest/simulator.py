@@ -93,7 +93,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(400, {"error": "invalid gzip"})
                 return
         content_type = self.headers.get("Content-Type", "")
-        if content_type.startswith("application/x-sentry-envelope"):
+        if content_type.startswith("application/x-strelton-envelope"):
             try:
                 items = _parse_envelope(raw)
             except (UnicodeDecodeError, json.JSONDecodeError, ValueError):

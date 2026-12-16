@@ -499,8 +499,6 @@ def _dispatch(args: argparse.Namespace) -> dict[str, Any]:
         return _config_lint(args)
     if args.command == "sourcebundle":
         return _sourcebundle(args)
-    if args.command == "migrate" and args.migrate_command == "from-sentry":
-        return _migrate_from_sentry(args)
     if args.command == "template":
         return _template(args)
     if args.command == "sourcemaps" and args.sourcemaps_command == "upload":
@@ -551,12 +549,6 @@ def _template(args: argparse.Namespace) -> dict[str, Any]:
         return write_template(args.framework, Path(args.output))
     except ValueError as exc:
         raise _CLIError(str(exc), "choose plain, flask, fastapi or django") from exc
-
-
-def _migrate_from_sentry(args: argparse.Namespace) -> dict[str, Any]:
-    from .ops.migrate import migrate_from_sentry
-
-    return migrate_from_sentry(Path(args.root), write=args.write)
 
 
 def _verify(args: argparse.Namespace) -> dict[str, Any]:
@@ -622,11 +614,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     config_sub.add_parser("show")
     config_lint = config_sub.add_parser("lint")
     config_lint.add_argument("--file", default="")
-    migrate = subparsers.add_parser("migrate")
-    migrate_sub = migrate.add_subparsers(dest="migrate_command", required=True)
-    sentry = migrate_sub.add_parser("from-sentry")
-    sentry.add_argument("--root", default=".")
-    sentry.add_argument("--write", action="store_true")
     template = subparsers.add_parser("template")
     template.add_argument("--framework", required=True)
     template.add_argument("--output", required=True)
