@@ -1967,6 +1967,7 @@ def render_markdown(report: dict[str, Any]) -> str:
                     f"{item['emitted']} | {latency['p50']:.6f} | {latency['p95']:.6f} | "
                     f"{latency['p99']:.6f} |"
                 )
+            lines.append("")
     lines.extend(["", "## Worker scaling", ""])
     for sdk, data in report["checks"].items():
         for result in data["results"]:
@@ -2062,6 +2063,10 @@ def render_markdown(report: dict[str, Any]) -> str:
             "- Worker failures are reported with full tracebacks and fail the affected check.",
             "- Capture overhead is measured with a callback transport in-process; it "
             "excludes network and backend time.",
+            "- Internal queueing and serialization phases are not separately instrumented; "
+            "API submission, flush, and end-to-end times are reported.",
+            "- Metric timestamp precision and backend aggregation behavior are not compared.",
+            "- Cross-process trace-context propagation is not tested.",
             "- The benchmark uses one local capture adapter per SDK; "
             "network and backend costs are excluded.",
             "- Bounded-queue streaming memory uses a local discard sink, not a production "
