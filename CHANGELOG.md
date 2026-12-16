@@ -10,10 +10,10 @@ Entries are newest first and describe work landed in this repository.
 
 ### Added
 
-- A fresh-process Strelton/Sentry parity harness with corrected exception
-  classification, Sentry 3.1 nested spans, isolated soak counters, full worker
-  tracebacks, per-phase event accounting, repeated fair benchmarks and
-  separate-process memory measurements.
+- A fresh-process Strelton/reference SDK parity harness with corrected
+  exception classification, reference SDK 3.1 nested spans, isolated soak
+  counters, full worker tracebacks, per-phase event accounting, repeated fair
+  benchmarks and separate-process memory measurements.
 
 ### Fixed
 

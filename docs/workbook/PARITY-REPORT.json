@@ -1,258 +1,258 @@
 {
   "bench": {
     "order": [
-      "sentry",
+      "reference",
       "strelton",
       "strelton",
       "strelton",
-      "sentry",
+      "reference",
       "strelton",
-      "sentry",
-      "sentry",
+      "reference",
+      "reference",
       "strelton",
-      "sentry"
+      "reference"
     ],
     "runs": [
       {
-        "api_events_per_second": 633.4239049235617,
-        "api_seconds": 3.9404891110025346,
+        "api_events_per_second": 672.1926151115878,
+        "api_seconds": 3.713221395009896,
         "capture_latency_ms": {
           "count": 2496.0,
-          "max": 29.257861999212764,
-          "mean": 12.492745198735578,
-          "min": 1.708320007310249,
-          "p50": 12.229681000462733,
-          "p95": 18.531761001213454,
-          "p99": 21.396740994532593
+          "max": 29.45476199965924,
+          "mean": 11.787787098269174,
+          "min": 1.336250003078021,
+          "p50": 11.505300994031131,
+          "p95": 17.344181003863923,
+          "p99": 20.068230995093472
         },
         "emitted": 2496,
-        "end_to_end_events_per_second": 633.4144193520805,
-        "end_to_end_seconds": 3.940548121012398,
+        "end_to_end_events_per_second": 672.1822134725327,
+        "end_to_end_seconds": 3.7132788550079567,
         "events": 2496,
-        "flush_seconds": 5.901000986341387e-05,
+        "flush_seconds": 5.745999806094915e-05,
         "flushed": null,
         "rep": 0,
-        "sdk": "sentry",
+        "sdk": "reference",
         "workers": 8
       },
       {
-        "api_events_per_second": 15131.245275807172,
-        "api_seconds": 0.16495668099378236,
+        "api_events_per_second": 14905.879671150708,
+        "api_seconds": 0.1674507010029629,
         "capture_latency_ms": {
           "count": 2496.0,
-          "max": 37.596002002828754,
-          "mean": 0.19641678416822592,
-          "min": 0.05156001134309918,
-          "p50": 0.06040999141987413,
-          "p95": 0.09203000809065998,
-          "p99": 4.277810003259219
+          "max": 34.204522002255544,
+          "mean": 0.17317719907157134,
+          "min": 0.05095000960864127,
+          "p50": 0.060259990277700126,
+          "p95": 0.0948999950196594,
+          "p99": 4.27946999843698
         },
         "emitted": 2496,
-        "end_to_end_events_per_second": 15113.975086388422,
-        "end_to_end_seconds": 0.165145170991309,
+        "end_to_end_events_per_second": 14889.235275216493,
+        "end_to_end_seconds": 0.16763789099059068,
         "events": 2496,
-        "flush_seconds": 0.00018848999752663076,
+        "flush_seconds": 0.00018718998762778938,
         "flushed": true,
         "rep": 1,
         "sdk": "strelton",
         "workers": 8
       },
       {
-        "api_events_per_second": 14262.77555977645,
-        "api_seconds": 0.1750010010000551,
+        "api_events_per_second": 14226.75354438806,
+        "api_seconds": 0.17544410200207494,
         "capture_latency_ms": {
           "count": 2496.0,
-          "max": 18.569751002360135,
-          "mean": 0.14197939256705583,
-          "min": 0.05258999590296298,
-          "p50": 0.06266999116633087,
-          "p95": 0.10102000669576228,
-          "p99": 4.404260005685501
+          "max": 30.04880300431978,
+          "mean": 0.17567393037773935,
+          "min": 0.05141001020092517,
+          "p50": 0.06211000436451286,
+          "p95": 0.10281000868417323,
+          "p99": 4.329279996454716
         },
         "emitted": 2496,
-        "end_to_end_events_per_second": 14248.535247389022,
-        "end_to_end_seconds": 0.17517590100760572,
+        "end_to_end_events_per_second": 14211.14627301984,
+        "end_to_end_seconds": 0.17563678200531285,
         "events": 2496,
-        "flush_seconds": 0.00017490000755060464,
+        "flush_seconds": 0.00019268000323791057,
         "flushed": true,
         "rep": 2,
         "sdk": "strelton",
         "workers": 8
       },
       {
-        "api_events_per_second": 14636.791879887223,
-        "api_seconds": 0.17052917199907824,
+        "api_events_per_second": 14491.737912663586,
+        "api_seconds": 0.17223607099731453,
         "capture_latency_ms": {
           "count": 2496.0,
-          "max": 30.095032008830458,
-          "mean": 0.16557593251794364,
-          "min": 0.0514699931954965,
-          "p50": 0.060999998822808266,
-          "p95": 0.10162999387830496,
-          "p99": 4.325329995481297
+          "max": 40.13374200440012,
+          "mean": 0.1508588045686711,
+          "min": 0.05107000470161438,
+          "p50": 0.06163999205455184,
+          "p95": 0.09966999641619623,
+          "p99": 4.1496100020594895
         },
         "emitted": 2496,
-        "end_to_end_events_per_second": 14620.247677679998,
-        "end_to_end_seconds": 0.17072214199288283,
+        "end_to_end_events_per_second": 14477.179711043314,
+        "end_to_end_seconds": 0.1724092709919205,
         "events": 2496,
-        "flush_seconds": 0.00019296999380458146,
+        "flush_seconds": 0.0001731999946059659,
         "flushed": true,
         "rep": 3,
         "sdk": "strelton",
         "workers": 8
       },
       {
-        "api_events_per_second": 648.308775973831,
-        "api_seconds": 3.8500172950007254,
+        "api_events_per_second": 684.977338540836,
+        "api_seconds": 3.6439161700109253,
         "capture_latency_ms": {
           "count": 2496.0,
-          "max": 25.421772006666288,
-          "mean": 12.25925413383522,
-          "min": 1.4463200059253722,
-          "p50": 12.059051005053334,
-          "p95": 18.05145099933725,
-          "p99": 20.980770990718156
+          "max": 25.020401997608133,
+          "mean": 11.583605636179783,
+          "min": 1.048710008035414,
+          "p50": 11.394621004001237,
+          "p95": 16.906060991459526,
+          "p99": 19.956871998147108
         },
         "emitted": 2496,
-        "end_to_end_events_per_second": 648.2992266521524,
-        "end_to_end_seconds": 3.8500740050076274,
+        "end_to_end_events_per_second": 684.964078804615,
+        "end_to_end_seconds": 3.643986710012541,
         "events": 2496,
-        "flush_seconds": 5.671000690199435e-05,
+        "flush_seconds": 7.054000161588192e-05,
         "flushed": null,
         "rep": 4,
-        "sdk": "sentry",
+        "sdk": "reference",
         "workers": 8
       },
       {
-        "api_events_per_second": 14825.16365615699,
-        "api_seconds": 0.16836239099211525,
+        "api_events_per_second": 12725.48134321395,
+        "api_seconds": 0.19614189300045837,
         "capture_latency_ms": {
           "count": 2496.0,
-          "max": 29.35518200683873,
-          "mean": 0.13406482840321424,
-          "min": 0.051520008128136396,
-          "p50": 0.0617199984844774,
-          "p95": 0.0921700120670721,
-          "p99": 4.123859995161183
+          "max": 50.38376300944947,
+          "mean": 0.22722082044660616,
+          "min": 0.052149989642202854,
+          "p50": 0.06454999675042927,
+          "p95": 0.12030999641865492,
+          "p99": 4.7119999944698066
         },
         "emitted": 2496,
-        "end_to_end_events_per_second": 14807.910872591667,
-        "end_to_end_seconds": 0.16855855099856853,
+        "end_to_end_events_per_second": 12711.458952087605,
+        "end_to_end_seconds": 0.1963582629978191,
         "events": 2496,
-        "flush_seconds": 0.00019616000645328313,
+        "flush_seconds": 0.00021636999736074358,
         "flushed": true,
         "rep": 5,
         "sdk": "strelton",
         "workers": 8
       },
       {
-        "api_events_per_second": 623.6541970009704,
-        "api_seconds": 4.002217914996436,
+        "api_events_per_second": 679.1301280798061,
+        "api_seconds": 3.675289751990931,
         "capture_latency_ms": {
           "count": 2496.0,
-          "max": 33.40938201290555,
-          "mean": 12.679443396237753,
-          "min": 1.1216900020372123,
-          "p50": 12.373121004202403,
-          "p95": 19.3465210031718,
-          "p99": 23.663742002099752
+          "max": 30.04013300233055,
+          "mean": 11.69951599515629,
+          "min": 1.085109994164668,
+          "p50": 11.459590998128988,
+          "p95": 17.41829099773895,
+          "p99": 20.1228010118939
         },
         "emitted": 2496,
-        "end_to_end_events_per_second": 623.6423637121461,
-        "end_to_end_seconds": 4.002293854995514,
+        "end_to_end_events_per_second": 679.1197637750378,
+        "end_to_end_seconds": 3.675345841984381,
         "events": 2496,
-        "flush_seconds": 7.593999907840043e-05,
+        "flush_seconds": 5.608999344985932e-05,
         "flushed": null,
         "rep": 6,
-        "sdk": "sentry",
+        "sdk": "reference",
         "workers": 8
       },
       {
-        "api_events_per_second": 639.2261922708652,
-        "api_seconds": 3.904721099010203,
+        "api_events_per_second": 690.6463338688585,
+        "api_seconds": 3.6140060079924297,
         "capture_latency_ms": {
           "count": 2496.0,
-          "max": 29.41750199533999,
-          "mean": 12.402400053279285,
-          "min": 1.0789499938255176,
-          "p50": 12.042810005368665,
-          "p95": 18.871881999075413,
-          "p99": 22.34761099680327
+          "max": 24.855051990016364,
+          "mean": 11.49948460689442,
+          "min": 3.0746999982511625,
+          "p50": 11.285051004961133,
+          "p95": 16.61811099620536,
+          "p99": 19.71287101332564
         },
         "emitted": 2496,
-        "end_to_end_events_per_second": 639.2161883555528,
-        "end_to_end_seconds": 3.904782209006953,
+        "end_to_end_events_per_second": 690.6356208168696,
+        "end_to_end_seconds": 3.6140620679943822,
         "events": 2496,
-        "flush_seconds": 6.110999675001949e-05,
+        "flush_seconds": 5.606000195257366e-05,
         "flushed": null,
         "rep": 7,
-        "sdk": "sentry",
+        "sdk": "reference",
         "workers": 8
       },
       {
-        "api_events_per_second": 14683.131061196395,
-        "api_seconds": 0.16999099099484738,
+        "api_events_per_second": 12681.896876269715,
+        "api_seconds": 0.1968159829993965,
         "capture_latency_ms": {
           "count": 2496.0,
-          "max": 29.90254199539777,
-          "mean": 0.19502547791442992,
-          "min": 0.05132000660523772,
-          "p50": 0.06123000639490783,
-          "p95": 0.09823001164477319,
-          "p99": 4.35577001189813
+          "max": 24.072550993878394,
+          "mean": 0.2295148111058482,
+          "min": 0.05150999641045928,
+          "p50": 0.06566999945789576,
+          "p95": 0.11807000555563718,
+          "p99": 5.539360994589515
         },
         "emitted": 2496,
-        "end_to_end_events_per_second": 14668.025645077969,
-        "end_to_end_seconds": 0.17016605100070592,
+        "end_to_end_events_per_second": 12669.169514552135,
+        "end_to_end_seconds": 0.1970137030002661,
         "events": 2496,
-        "flush_seconds": 0.00017506000585854053,
+        "flush_seconds": 0.00019772000086959451,
         "flushed": true,
         "rep": 8,
         "sdk": "strelton",
         "workers": 8
       },
       {
-        "api_events_per_second": 621.0854515544638,
-        "api_seconds": 4.018770676004351,
+        "api_events_per_second": 664.6494807020301,
+        "api_seconds": 3.755362897994928,
         "capture_latency_ms": {
           "count": 2496.0,
-          "max": 35.49008199479431,
-          "mean": 12.779795754107536,
-          "min": 1.101879999623634,
-          "p50": 12.494630995206535,
-          "p95": 19.20768100535497,
-          "p99": 22.385350996046327
+          "max": 27.444011997431517,
+          "mean": 11.91013790445047,
+          "min": 1.0902499925578013,
+          "p50": 11.683710996294394,
+          "p95": 17.768820995115675,
+          "p99": 20.831771995290183
         },
         "emitted": 2496,
-        "end_to_end_events_per_second": 621.0753722201158,
-        "end_to_end_seconds": 4.0188358960003825,
+        "end_to_end_events_per_second": 664.6395448128417,
+        "end_to_end_seconds": 3.7554190380033106,
         "events": 2496,
-        "flush_seconds": 6.521999603137374e-05,
+        "flush_seconds": 5.614000838249922e-05,
         "flushed": null,
         "rep": 9,
-        "sdk": "sentry",
+        "sdk": "reference",
         "workers": 8
       }
     ],
     "summary": {
-      "sentry": {
+      "reference": {
         "api_events_per_second": {
           "count": 5.0,
-          "max": 648.308775973831,
-          "mean": 633.1397043447384,
-          "min": 621.0854515544638,
-          "p50": 633.4239049235617,
-          "p95": 648.308775973831,
-          "p99": 648.308775973831
+          "max": 690.6463338688585,
+          "mean": 678.3191792606237,
+          "min": 664.6494807020301,
+          "p50": 679.1301280798061,
+          "p95": 690.6463338688585,
+          "p99": 690.6463338688585
         },
         "api_seconds": {
           "count": 5.0,
-          "max": 4.018770676004351,
-          "mean": 3.94324321920285,
-          "min": 3.8500172950007254,
-          "p50": 3.9404891110025346,
-          "p95": 4.018770676004351,
-          "p99": 4.018770676004351
+          "max": 3.755362897994928,
+          "mean": 3.680359244599822,
+          "min": 3.6140060079924297,
+          "p50": 3.675289751990931,
+          "p95": 3.755362897994928,
+          "p99": 3.755362897994928
         },
         "emitted": [
           2496,
@@ -263,21 +263,21 @@
         ],
         "end_to_end_events_per_second": {
           "count": 5.0,
-          "max": 648.2992266521524,
-          "mean": 633.1295140584095,
-          "min": 621.0753722201158,
-          "p50": 633.4144193520805,
-          "p95": 648.2992266521524,
-          "p99": 648.2992266521524
+          "max": 690.6356208168696,
+          "mean": 678.3082443363794,
+          "min": 664.6395448128417,
+          "p50": 679.1197637750378,
+          "p95": 690.6356208168696,
+          "p99": 690.6356208168696
         },
         "flush_seconds": {
           "count": 5.0,
-          "max": 7.593999907840043e-05,
-          "mean": 6.359800172504038e-05,
-          "min": 5.671000690199435e-05,
-          "p50": 6.110999675001949e-05,
-          "p95": 7.593999907840043e-05,
-          "p99": 7.593999907840043e-05
+          "max": 7.054000161588192e-05,
+          "mean": 5.925800069235265e-05,
+          "min": 5.606000195257366e-05,
+          "p50": 5.614000838249922e-05,
+          "p95": 7.054000161588192e-05,
+          "p99": 7.054000161588192e-05
         },
         "outliers": [],
         "reps": 5
@@ -285,21 +285,21 @@
       "strelton": {
         "api_events_per_second": {
           "count": 5.0,
-          "max": 15131.245275807172,
-          "mean": 14707.821486564844,
-          "min": 14262.77555977645,
-          "p50": 14683.131061196395,
-          "p95": 15131.245275807172,
-          "p99": 15131.245275807172
+          "max": 14905.879671150708,
+          "mean": 13806.349869537205,
+          "min": 12681.896876269715,
+          "p50": 14226.75354438806,
+          "p95": 14905.879671150708,
+          "p99": 14905.879671150708
         },
         "api_seconds": {
           "count": 5.0,
-          "max": 0.1750010010000551,
-          "mean": 0.16976804719597566,
-          "min": 0.16495668099378236,
-          "p50": 0.16999099099484738,
-          "p95": 0.1750010010000551,
-          "p99": 0.1750010010000551
+          "max": 0.1968159829993965,
+          "mean": 0.18161775000044145,
+          "min": 0.1674507010029629,
+          "p50": 0.17544410200207494,
+          "p95": 0.1968159829993965,
+          "p99": 0.1968159829993965
         },
         "emitted": [
           2496,
@@ -310,21 +310,21 @@
         ],
         "end_to_end_events_per_second": {
           "count": 5.0,
-          "max": 15113.975086388422,
-          "mean": 14691.738905825416,
-          "min": 14248.535247389022,
-          "p50": 14668.025645077969,
-          "p95": 15113.975086388422,
-          "p99": 15113.975086388422
+          "max": 14889.235275216493,
+          "mean": 13791.637945183878,
+          "min": 12669.169514552135,
+          "p50": 14211.14627301984,
+          "p95": 14889.235275216493,
+          "p99": 14889.235275216493
         },
         "flush_seconds": {
           "count": 5.0,
-          "max": 0.00019616000645328313,
-          "mean": 0.0001855160022387281,
-          "min": 0.00017490000755060464,
-          "p50": 0.00018848999752663076,
-          "p95": 0.00019616000645328313,
-          "p99": 0.00019616000645328313
+          "max": 0.00021636999736074358,
+          "mean": 0.00019343199674040079,
+          "min": 0.0001731999946059659,
+          "p50": 0.00019268000323791057,
+          "p95": 0.00021636999736074358,
+          "p99": 0.00021636999736074358
         },
         "outliers": [],
         "reps": 5
@@ -332,7 +332,7 @@
     }
   },
   "checks": {
-    "sentry": {
+    "reference": {
       "results": [
         {
           "details": {
@@ -348,15 +348,15 @@
         {
           "details": {
             "api_signature": "(**kwargs: 'Any') -> 'Span'",
-            "child_parent_span_id": "8c30824a404cd8d4",
-            "child_trace_id": "12cab40642824b0c9ba19b6023ae8666",
+            "child_parent_span_id": "81bfe0d6462e0baa",
+            "child_trace_id": "4fdbc1cfcbcd4b39bf04baf245fc5c94",
             "live_context": {
-              "child_parent_span_id": "8c30824a404cd8d4",
-              "child_span_id": "945c1d811e0fd106",
-              "parent_span_id": "8c30824a404cd8d4",
-              "trace_id": "12cab40642824b0c9ba19b6023ae8666"
+              "child_parent_span_id": "81bfe0d6462e0baa",
+              "child_span_id": "82a57e21c2a39bd2",
+              "parent_span_id": "81bfe0d6462e0baa",
+              "trace_id": "4fdbc1cfcbcd4b39bf04baf245fc5c94"
             },
-            "parent_span_id": "8c30824a404cd8d4",
+            "parent_span_id": "81bfe0d6462e0baa",
             "payload_names": [
               "parity-child",
               "parity-parent"
@@ -365,7 +365,7 @@
             "span_item_types": [
               "span"
             ],
-            "trace_id": "12cab40642824b0c9ba19b6023ae8666"
+            "trace_id": "4fdbc1cfcbcd4b39bf04baf245fc5c94"
           },
           "errors": [],
           "name": "tracing",
@@ -374,14 +374,18 @@
         {
           "details": {
             "differences": [
-              "Strelton emits one event per metric; Sentry batches trace_metric items.",
-              "Strelton distribution value is an exponential histogram; Sentry emits the raw value.",
-              "Strelton unit is 'ms'; Sentry's equivalent unit is 'millisecond'.",
-              "Strelton attributes are under tags; Sentry uses typed attributes."
+              "Strelton emits one event per metric; reference SDK batches trace_metric items.",
+              "Strelton distribution value is an exponential histogram; reference SDK emits the raw value.",
+              "Strelton unit is 'ms'; reference SDK's equivalent unit is 'millisecond'.",
+              "Strelton attributes are under tags; reference SDK uses typed attributes."
             ],
             "metrics": [
               {
                 "attributes": {
+                  "reference.environment": "parity",
+                  "reference.release": "parity",
+                  "reference.sdk.name": "reference.python",
+                  "reference.sdk.version": "3.1.0",
                   "route": "/",
                   "server.address": "runtime-nbcjyfaztbbygxjc-79b44b9c8c-kb7c8"
                 },
@@ -392,6 +396,10 @@
               },
               {
                 "attributes": {
+                  "reference.environment": "parity",
+                  "reference.release": "parity",
+                  "reference.sdk.name": "reference.python",
+                  "reference.sdk.version": "3.1.0",
                   "server.address": "runtime-nbcjyfaztbbygxjc-79b44b9c8c-kb7c8",
                   "worker": "a"
                 },
@@ -402,6 +410,10 @@
               },
               {
                 "attributes": {
+                  "reference.environment": "parity",
+                  "reference.release": "parity",
+                  "reference.sdk.name": "reference.python",
+                  "reference.sdk.version": "3.1.0",
                   "route": "/",
                   "server.address": "runtime-nbcjyfaztbbygxjc-79b44b9c8c-kb7c8"
                 },
@@ -442,12 +454,12 @@
           "details": {
             "capture_latency_ms": {
               "count": 10000.0,
-              "max": 448.43861999106593,
-              "mean": 166.616834506586,
-              "min": 4.647459994885139,
-              "p50": 162.4949109973386,
-              "p95": 261.21115700516384,
-              "p99": 312.63615100760944
+              "max": 443.72011900122743,
+              "mean": 167.62900795180758,
+              "min": 1.3990400038892403,
+              "p50": 163.39479100133758,
+              "p95": 264.14644699252676,
+              "p99": 318.94156099588145
             },
             "counts": {
               "accepted": 10000,
@@ -458,8 +470,8 @@
               "submitted": 10000,
               "unexpected": 0
             },
-            "events_per_second": 179372189.25789413,
-            "flush_seconds": 5.575000250246376e-05,
+            "events_per_second": 158102763.2901546,
+            "flush_seconds": 6.325000140350312e-05,
             "worker_errors": [],
             "workers": 100
           },
@@ -469,24 +481,24 @@
         },
         {
           "details": {
-            "after_count": 37466,
+            "after_count": 37000,
             "before_count": 0,
             "capture_latency_ms": {
-              "count": 37466.0,
-              "max": 562.6516570046078,
-              "mean": 12.8120744603433,
-              "min": 1.0751000081654638,
-              "p50": 12.053220998495817,
-              "p95": 18.42753100208938,
-              "p99": 22.020652002538554
+              "count": 37000.0,
+              "max": 573.9986179978587,
+              "mean": 12.974424250764109,
+              "min": 1.1136800021631643,
+              "p50": 12.166751010227017,
+              "p95": 18.672401012736373,
+              "p99": 22.397152002668008
             },
             "duration_seconds": 60.0,
-            "flush_seconds": 6.516999565064907e-05,
+            "flush_seconds": 7.047000690363348e-05,
             "missing": 0,
             "missing_sample": [],
-            "soak_observed": 37466,
-            "soak_only_events_per_second": 624.2905930765063,
-            "submitted": 37466,
+            "soak_observed": 37000,
+            "soak_only_events_per_second": 616.476186405836,
+            "submitted": 37000,
             "telemetry": {},
             "worker_errors": [],
             "workers": 8
@@ -496,7 +508,7 @@
           "status": "PASS"
         }
       ],
-      "sdk": "sentry",
+      "sdk": "reference",
       "version": "3.1.0"
     },
     "strelton": {
@@ -515,15 +527,15 @@
         {
           "details": {
             "api_signature": "strelton.start_transaction/start_span",
-            "child_parent_span_id": "07061658e89d4ba0",
-            "child_trace_id": "0e2a3948887e3958bbb17a90a4165446",
+            "child_parent_span_id": "2234ef357280bced",
+            "child_trace_id": "8ab15fd2edc60b78e4a6b8741a633cb2",
             "live_context": {
-              "child_parent_span_id": "07061658e89d4ba0",
-              "child_span_id": "4b2ac0ec12d2bf53",
-              "parent_span_id": "07061658e89d4ba0",
-              "trace_id": "0e2a3948887e3958bbb17a90a4165446"
+              "child_parent_span_id": "2234ef357280bced",
+              "child_span_id": "aa203f02359c48c7",
+              "parent_span_id": "2234ef357280bced",
+              "trace_id": "8ab15fd2edc60b78e4a6b8741a633cb2"
             },
-            "parent_span_id": "07061658e89d4ba0",
+            "parent_span_id": "2234ef357280bced",
             "payload_names": [
               "parity-child",
               "parity-parent"
@@ -532,7 +544,7 @@
             "span_item_types": [
               "span"
             ],
-            "trace_id": "0e2a3948887e3958bbb17a90a4165446"
+            "trace_id": "8ab15fd2edc60b78e4a6b8741a633cb2"
           },
           "errors": [],
           "name": "tracing",
@@ -541,10 +553,10 @@
         {
           "details": {
             "differences": [
-              "Strelton emits one event per metric; Sentry batches trace_metric items.",
-              "Strelton distribution value is an exponential histogram; Sentry emits the raw value.",
-              "Strelton unit is 'ms'; Sentry's equivalent unit is 'millisecond'.",
-              "Strelton attributes are under tags; Sentry uses typed attributes."
+              "Strelton emits one event per metric; reference SDK batches trace_metric items.",
+              "Strelton distribution value is an exponential histogram; reference SDK emits the raw value.",
+              "Strelton unit is 'ms'; reference SDK's equivalent unit is 'millisecond'.",
+              "Strelton attributes are under tags; reference SDK uses typed attributes."
             ],
             "metrics": [
               {
@@ -613,12 +625,12 @@
           "details": {
             "capture_latency_ms": {
               "count": 10000.0,
-              "max": 8.91766999848187,
-              "mean": 0.05976206168561475,
-              "min": 0.034590004361234605,
-              "p50": 0.03903999458998442,
-              "p95": 0.06133998977020383,
-              "p99": 0.10371999815106392
+              "max": 5.772029995569028,
+              "mean": 0.04271466348873219,
+              "min": 0.03460000152699649,
+              "p50": 0.03844998718705028,
+              "p95": 0.0587599934078753,
+              "p99": 0.09472999954596162
             },
             "counts": {
               "accepted": 10000,
@@ -629,8 +641,8 @@
               "submitted": 10000,
               "unexpected": 0
             },
-            "events_per_second": 66255877.80595345,
-            "flush_seconds": 0.0001509300054749474,
+            "events_per_second": 61900337.4783095,
+            "flush_seconds": 0.00016155000776052475,
             "worker_errors": [],
             "workers": 100
           },
@@ -640,27 +652,27 @@
         },
         {
           "details": {
-            "after_count": 1242274,
+            "after_count": 1234594,
             "before_count": 0,
             "capture_latency_ms": {
-              "count": 1242274.0,
-              "max": 923.1974910071585,
-              "mean": 0.3871070005731575,
-              "min": 0.034290002076886594,
-              "p50": 0.03955001011490822,
-              "p95": 0.0664100080030039,
-              "p99": 18.982171997777186
+              "count": 1234594.0,
+              "max": 969.0253239969024,
+              "mean": 0.38960598374493394,
+              "min": 0.034330005291849375,
+              "p50": 0.03984000068157911,
+              "p95": 0.06618999759666622,
+              "p99": 19.195082000805996
             },
             "duration_seconds": 60.0,
-            "flush_seconds": 0.00019269000040367246,
+            "flush_seconds": 0.00022185999841894954,
             "missing": 0,
             "missing_sample": [],
-            "soak_observed": 1242274,
-            "soak_only_events_per_second": 20608.452097412304,
-            "submitted": 1242274,
+            "soak_observed": 1234594,
+            "soak_only_events_per_second": 20481.73390377691,
+            "submitted": 1234594,
             "telemetry": {
               "counters": {
-                "events_enqueued": 1242274
+                "events_enqueued": 1234594
               },
               "drops": {}
             },
@@ -679,12 +691,12 @@
             "raising_flush": true,
             "slow_capture_latency_ms": {
               "count": 100.0,
-              "max": 2.1842099959030747,
-              "mean": 2.1391675499035046,
-              "min": 2.1217600005911663,
-              "p50": 2.136619994416833,
-              "p95": 2.162959994166158,
-              "p99": 2.173360000597313
+              "max": 2.2855709976283833,
+              "mean": 2.1391039399895817,
+              "min": 2.1204500080784783,
+              "p50": 2.1316310012480244,
+              "p95": 2.1694299939554185,
+              "p99": 2.2629599989159033
             },
             "slow_consumer_events": 100,
             "slow_flush": true
@@ -709,7 +721,7 @@
         {
           "details": {
             "close": {
-              "delivered": 1065,
+              "delivered": 1068,
               "drop_reasons": {},
               "dropped": 0,
               "elapsed": 0.0001,
@@ -726,10 +738,10 @@
               "stopped": true,
               "timed_out": false
             },
-            "close_seconds": 0.00013394000416155905,
-            "events_observed": 1065,
+            "close_seconds": 0.00017195999680552632,
+            "events_observed": 1068,
             "first_flush": true,
-            "first_flush_seconds": 0.00044451998837757856,
+            "first_flush_seconds": 0.00047837999591138214,
             "repeated_flush": true,
             "second_flush": true,
             "worker_errors": []
@@ -755,12 +767,12 @@
               {
                 "capture_latency_ms": {
                   "count": 5000.0,
-                  "max": 1.0639599931892008,
-                  "mean": 0.03889269061328378,
-                  "min": 0.035859993658959866,
-                  "p50": 0.03714000922627747,
-                  "p95": 0.04797999281436205,
-                  "p99": 0.06398999539669603
+                  "max": 1.1635599948931485,
+                  "mean": 0.04247306488978211,
+                  "min": 0.03579999611247331,
+                  "p50": 0.037480000173673034,
+                  "p95": 0.05988001066725701,
+                  "p99": 0.07217000529635698
                 },
                 "missing": 0,
                 "observed": 5000,
@@ -771,12 +783,12 @@
               {
                 "capture_latency_ms": {
                   "count": 5000.0,
-                  "max": 38.734141999157146,
-                  "mean": 0.22004443847108632,
-                  "min": 0.035200006095692515,
-                  "p50": 0.03823000588454306,
-                  "p95": 0.061220009229145944,
-                  "p99": 8.051140990573913
+                  "max": 32.2177319903858,
+                  "mean": 0.18965728523617145,
+                  "min": 0.03510000533424318,
+                  "p50": 0.042229992686770856,
+                  "p95": 0.07075999747030437,
+                  "p99": 4.155650996835902
                 },
                 "missing": 0,
                 "observed": 5000,
@@ -787,12 +799,12 @@
               {
                 "capture_latency_ms": {
                   "count": 5000.0,
-                  "max": 12.217669995152391,
-                  "mean": 0.10521673279290553,
-                  "min": 0.035590011975727975,
-                  "p50": 0.03925000783056021,
-                  "p95": 0.07036000897642225,
-                  "p99": 2.886460002628155
+                  "max": 16.671481003868394,
+                  "mean": 0.1069214833463775,
+                  "min": 0.03553999704308808,
+                  "p50": 0.04239000554662198,
+                  "p95": 0.07357999857049435,
+                  "p99": 2.829130011377856
                 },
                 "missing": 0,
                 "observed": 5000,
@@ -803,12 +815,12 @@
               {
                 "capture_latency_ms": {
                   "count": 5000.0,
-                  "max": 0.8058200037339702,
-                  "mean": 0.041384018849930725,
-                  "min": 0.035289995139464736,
-                  "p50": 0.037730002077296376,
-                  "p95": 0.06141999620012939,
-                  "p99": 0.08359999628737569
+                  "max": 1.3663099962286651,
+                  "mean": 0.044061290955869484,
+                  "min": 0.03565999213606119,
+                  "p50": 0.03887999628204852,
+                  "p95": 0.06432000373024493,
+                  "p99": 0.09702998795546591
                 },
                 "missing": 0,
                 "observed": 5000,
@@ -835,23 +847,23 @@
     "python": "3.13.15 (main, Sep 19 2026, 01:05:27) [GCC 14.2.0]"
   },
   "memory": {
-    "sentry": {
-      "baseline_rss_mb": 35.9921875,
+    "reference": {
+      "baseline_rss_mb": 36.07421875,
       "events": 5000,
-      "final_rss_mb": 153.7890625,
-      "peak_rss_mb": 153.5078125,
-      "sdk": "sentry",
-      "tracemalloc_current_mb": 47.505873680114746,
-      "tracemalloc_peak_mb": 47.85647392272949
+      "final_rss_mb": 153.72265625,
+      "peak_rss_mb": 153.32421875,
+      "sdk": "reference",
+      "tracemalloc_current_mb": 47.533995628356934,
+      "tracemalloc_peak_mb": 47.74801254272461
     },
     "strelton": {
-      "baseline_rss_mb": 21.0390625,
+      "baseline_rss_mb": 20.9375,
       "events": 5000,
-      "final_rss_mb": 60.484375,
-      "peak_rss_mb": 60.31640625,
+      "final_rss_mb": 60.4140625,
+      "peak_rss_mb": 60.1953125,
       "sdk": "strelton",
-      "tracemalloc_current_mb": 16.374564170837402,
-      "tracemalloc_peak_mb": 16.37925434112549
+      "tracemalloc_current_mb": 16.37314796447754,
+      "tracemalloc_peak_mb": 16.377881050109863
     }
   }
 }

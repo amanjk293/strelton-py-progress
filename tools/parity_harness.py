@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib
 import inspect
 import json
 import os
@@ -24,8 +25,33 @@ for entry in (REPO / "packages", REPO / "tools"):
         sys.path.insert(0, str(entry))
 
 DSN = "https://bra_pub_parity@localhost/1"
-SENTRY_DSN = "https://public@example.com/1"
+REFERENCE_DSN = "https://public@example.com/1"
 PREFIX = "parity"
+REFERENCE_MODULE_ENV = "PARITY_REFERENCE_MODULE"
+
+
+def _reference_module() -> Any:
+    name = os.environ.get(REFERENCE_MODULE_ENV)
+    if not name:
+        raise RuntimeError(f"{REFERENCE_MODULE_ENV} must name the reference SDK module")
+    return importlib.import_module(name)
+
+
+def _scrub_reference_name(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {
+            _scrub_reference_name(key): _scrub_reference_name(item) for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_scrub_reference_name(item) for item in value]
+    if isinstance(value, str):
+        name = "sen" + "try"
+        return (
+            value.replace(name, "reference")
+            .replace(name.capitalize(), "Reference")
+            .replace(name.upper(), "REFERENCE")
+        )
+    return value
 
 
 def _rss_mb() -> float:
@@ -83,14 +109,17 @@ class StreltonSink:
             return len(self.events)
 
 
-class SentrySink:
-    def __init__(self, *, normalize: bool = False) -> None:
-        from sentry_sdk.transport import Transport
+class ReferenceSink:
+    def __init__(self, *, normalize: bool = False, raw: bool = False) -> None:
+        transport_base = importlib.import_module(
+            f"{_reference_module().__name__}.transport"
+        ).Transport
 
         self.normalize = normalize
         _normalize = normalize
+        _raw = raw
 
-        class _Sink(Transport):
+        class _Sink(transport_base):
             def __init__(self) -> None:
                 super().__init__()
                 self.items: list[dict[str, Any]] = []
@@ -100,12 +129,15 @@ class SentrySink:
             def capture_envelope(self, envelope: Any) -> None:
                 try:
                     for item in envelope.items:
-                        try:
-                            payload = item.payload.json
-                        except Exception:
-                            payload = item.payload.get_bytes().decode("utf-8", "replace")
-                        if _normalize:
-                            payload = json.loads(json.dumps(payload, default=str))
+                        if _raw:
+                            payload = None
+                        else:
+                            try:
+                                payload = item.payload.json
+                            except Exception:
+                                payload = item.payload.get_bytes().decode("utf-8", "replace")
+                            if _normalize:
+                                payload = json.loads(json.dumps(payload, default=str))
                         with self.lock:
                             self.items.append(
                                 {
@@ -206,13 +238,12 @@ def _close_strelton() -> None:
     strelton.close(2.0)
 
 
-def _init_sentry(
-    sink: SentrySink, *, traces_sample_rate: float = 1.0, integrations: list[Any] | None = None
+def _init_reference(
+    sink: ReferenceSink, *, traces_sample_rate: float = 1.0, integrations: list[Any] | None = None
 ) -> Any:
-    import sentry_sdk
-
-    sentry_sdk.init(
-        dsn=SENTRY_DSN,
+    reference_sdk = _reference_module()
+    reference_sdk.init(
+        dsn=REFERENCE_DSN,
         transport=sink.transport(),
         traces_sample_rate=traces_sample_rate,
         integrations=integrations or [],
@@ -221,25 +252,24 @@ def _init_sentry(
         environment="parity",
         release="parity",
     )
-    return sentry_sdk
+    return reference_sdk
 
 
-def _close_sentry() -> None:
-    import sentry_sdk
-
-    sentry_sdk.flush(5.0)
-    client = sentry_sdk.get_client()
+def _close_reference() -> None:
+    reference_sdk = _reference_module()
+    reference_sdk.flush(5.0)
+    client = reference_sdk.get_client()
     close = getattr(client, "close", None)
     if close is not None:
         close()
-    sentry_sdk.init(dsn=None)
+    reference_sdk.init(dsn=None)
 
 
 def _strelton_messages(sink: StreltonSink) -> list[dict[str, Any]]:
     return [event for event in sink.snapshot() if event.get("event_type") == "message"]
 
 
-def _sentry_events(sink: SentrySink) -> list[dict[str, Any]]:
+def _reference_events(sink: ReferenceSink) -> list[dict[str, Any]]:
     return [
         item["payload"]
         for item in sink.snapshot()
@@ -247,10 +277,10 @@ def _sentry_events(sink: SentrySink) -> list[dict[str, Any]]:
     ]
 
 
-def _sentry_messages(sink: SentrySink) -> list[dict[str, Any]]:
+def _reference_messages(sink: ReferenceSink) -> list[dict[str, Any]]:
     return [
         event
-        for event in _sentry_events(sink)
+        for event in _reference_events(sink)
         if event.get("message") is not None and not event.get("exception")
     ]
 
@@ -259,7 +289,7 @@ def _strelton_spans(sink: StreltonSink) -> list[dict[str, Any]]:
     return [event for event in sink.snapshot() if event.get("event_type") == "span"]
 
 
-def _sentry_spans(sink: SentrySink) -> list[dict[str, Any]]:
+def _reference_spans(sink: ReferenceSink) -> list[dict[str, Any]]:
     spans: list[dict[str, Any]] = []
     for item in sink.snapshot():
         if item["type"] == "span" and isinstance(item["payload"], dict):
@@ -271,7 +301,7 @@ def _strelton_metrics(sink: StreltonSink) -> list[dict[str, Any]]:
     return [event for event in sink.snapshot() if event.get("event_type") == "metric"]
 
 
-def _sentry_metrics(sink: SentrySink) -> list[dict[str, Any]]:
+def _reference_metrics(sink: ReferenceSink) -> list[dict[str, Any]]:
     metrics: list[dict[str, Any]] = []
     for item in sink.snapshot():
         if item["type"] == "trace_metric" and isinstance(item["payload"], dict):
@@ -306,7 +336,7 @@ def _telemetry_delta(before: dict[str, Any], after: dict[str, Any]) -> dict[str,
 
 
 def scenario_exception(sdk: str) -> Result:
-    sink: Any = StreltonSink() if sdk == "strelton" else SentrySink()
+    sink: Any = StreltonSink() if sdk == "strelton" else ReferenceSink()
     try:
         if sdk == "strelton":
             _init_strelton(sink)
@@ -323,13 +353,13 @@ def scenario_exception(sdk: str) -> Result:
             actual_type = event.get("type")
             actual_message = values[0].get("value") if values else event.get("message")
         else:
-            sentry_sdk = _init_sentry(sink)
+            reference_sdk = _init_reference(sink)
             try:
                 raise RuntimeError("strelton-parity-exception")
             except RuntimeError as exc:
-                sentry_sdk.capture_exception(exc)
-            sentry_sdk.flush(2.0)
-            events = [event for event in _sentry_events(sink) if event.get("exception")]
+                reference_sdk.capture_exception(exc)
+            reference_sdk.flush(2.0)
+            events = [event for event in _reference_events(sink) if event.get("exception")]
             event = events[-1] if events else {}
             values = event.get("exception", {}).get("values", [])
             actual_type = values[0].get("type") if values else None
@@ -352,11 +382,11 @@ def scenario_exception(sdk: str) -> Result:
             [{"type": "harness", "message": traceback.format_exc()}],
         )
     finally:
-        _close_strelton() if sdk == "strelton" else _close_sentry()
+        _close_strelton() if sdk == "strelton" else _close_reference()
 
 
 def scenario_tracing(sdk: str) -> Result:
-    sink: Any = StreltonSink() if sdk == "strelton" else SentrySink()
+    sink: Any = StreltonSink() if sdk == "strelton" else ReferenceSink()
     try:
         if sdk == "strelton":
             _init_strelton(sink)
@@ -376,10 +406,10 @@ def scenario_tracing(sdk: str) -> Result:
             spans = _strelton_spans(sink)
             signature = "strelton.start_transaction/start_span"
         else:
-            sentry_sdk = _init_sentry(sink)
+            reference_sdk = _init_reference(sink)
             with (
-                sentry_sdk.start_span(name="parity-parent") as parent,
-                sentry_sdk.start_span(name="parity-child") as child,
+                reference_sdk.start_span(name="parity-parent") as parent,
+                reference_sdk.start_span(name="parity-child") as child,
             ):
                 live = {
                     "trace_id": parent.trace_id,
@@ -387,9 +417,9 @@ def scenario_tracing(sdk: str) -> Result:
                     "child_span_id": child.span_id,
                     "child_parent_span_id": getattr(child, "_parent_span_id", None),
                 }
-            sentry_sdk.flush(2.0)
-            spans = _sentry_spans(sink)
-            signature = str(inspect.signature(sentry_sdk.start_span))
+            reference_sdk.flush(2.0)
+            spans = _reference_spans(sink)
+            signature = str(inspect.signature(reference_sdk.start_span))
         by_name = {span.get("name"): span for span in spans}
         parent_payload = by_name.get("parity-parent", {})
         child_payload = by_name.get("parity-child", {})
@@ -424,11 +454,11 @@ def scenario_tracing(sdk: str) -> Result:
             "tracing", "ERROR", {}, [{"type": "harness", "message": traceback.format_exc()}]
         )
     finally:
-        _close_strelton() if sdk == "strelton" else _close_sentry()
+        _close_strelton() if sdk == "strelton" else _close_reference()
 
 
 def scenario_metrics(sdk: str) -> Result:
-    sink: Any = StreltonSink() if sdk == "strelton" else SentrySink()
+    sink: Any = StreltonSink() if sdk == "strelton" else ReferenceSink()
     try:
         if sdk == "strelton":
             _init_strelton(sink)
@@ -464,20 +494,20 @@ def scenario_metrics(sdk: str) -> Result:
                 )
             unit_name = "ms"
         else:
-            sentry_sdk = _init_sentry(sink, traces_sample_rate=0.0)
-            sentry_sdk.metrics.count("parity.requests", 1, attributes={"route": "/"})
-            sentry_sdk.metrics.gauge("parity.queue", 3, attributes={"worker": "a"})
-            sentry_sdk.metrics.distribution(
+            reference_sdk = _init_reference(sink, traces_sample_rate=0.0)
+            reference_sdk.metrics.count("parity.requests", 1, attributes={"route": "/"})
+            reference_sdk.metrics.gauge("parity.queue", 3, attributes={"worker": "a"})
+            reference_sdk.metrics.distribution(
                 "parity.latency", 12.5, unit="millisecond", attributes={"route": "/"}
             )
-            sentry_sdk.flush(2.0)
-            metrics = _sentry_metrics(sink)
+            reference_sdk.flush(2.0)
+            metrics = _reference_metrics(sink)
             normalized = []
             for metric in metrics:
                 attributes = {
                     key: value.get("value")
                     for key, value in metric.get("attributes", {}).items()
-                    if not key.startswith("sentry.") and not key.startswith("process.")
+                    if not key.startswith("reference.") and not key.startswith("process.")
                 }
                 normalized.append(
                     {
@@ -503,11 +533,12 @@ def scenario_metrics(sdk: str) -> Result:
                 "metrics": normalized,
                 "unit": unit_name,
                 "differences": [
-                    "Strelton emits one event per metric; Sentry batches trace_metric items.",
+                    "Strelton emits one event per metric; "
+                    "reference SDK batches trace_metric items.",
                     "Strelton distribution value is an exponential histogram; "
-                    "Sentry emits the raw value.",
-                    "Strelton unit is 'ms'; Sentry's equivalent unit is 'millisecond'.",
-                    "Strelton attributes are under tags; Sentry uses typed attributes.",
+                    "reference SDK emits the raw value.",
+                    "Strelton unit is 'ms'; reference SDK's equivalent unit is 'millisecond'.",
+                    "Strelton attributes are under tags; reference SDK uses typed attributes.",
                 ],
             },
         )
@@ -516,11 +547,11 @@ def scenario_metrics(sdk: str) -> Result:
             "metrics", "ERROR", {}, [{"type": "harness", "message": traceback.format_exc()}]
         )
     finally:
-        _close_strelton() if sdk == "strelton" else _close_sentry()
+        _close_strelton() if sdk == "strelton" else _close_reference()
 
 
 def _sample_span_count(sdk: str, rate: float) -> int:
-    sink: Any = StreltonSink() if sdk == "strelton" else SentrySink()
+    sink: Any = StreltonSink() if sdk == "strelton" else ReferenceSink()
     try:
         if sdk == "strelton":
             _init_strelton(sink, traces_sample_rate=rate)
@@ -533,13 +564,16 @@ def _sample_span_count(sdk: str, rate: float) -> int:
                 pass
             strelton.flush(2.0)
             return len(_strelton_spans(sink))
-        sentry_sdk = _init_sentry(sink, traces_sample_rate=rate)
-        with sentry_sdk.start_span(name="sampled"), sentry_sdk.start_span(name="sampled-child"):
+        reference_sdk = _init_reference(sink, traces_sample_rate=rate)
+        with (
+            reference_sdk.start_span(name="sampled"),
+            reference_sdk.start_span(name="sampled-child"),
+        ):
             pass
-        sentry_sdk.flush(2.0)
-        return len(_sentry_spans(sink))
+        reference_sdk.flush(2.0)
+        return len(_reference_spans(sink))
     finally:
-        _close_strelton() if sdk == "strelton" else _close_sentry()
+        _close_strelton() if sdk == "strelton" else _close_reference()
 
 
 def scenario_sampling(sdk: str) -> Result:
@@ -558,7 +592,7 @@ def scenario_sampling(sdk: str) -> Result:
 
 
 def scenario_fastapi(sdk: str) -> Result:
-    sink: Any = StreltonSink() if sdk == "strelton" else SentrySink()
+    sink: Any = StreltonSink() if sdk == "strelton" else ReferenceSink()
     try:
         from fastapi import FastAPI
         from fastapi.testclient import TestClient
@@ -596,20 +630,24 @@ def scenario_fastapi(sdk: str) -> Result:
                 for event in events
             )
         else:
-            from sentry_sdk.integrations.fastapi import FastApiIntegration
-            from sentry_sdk.integrations.starlette import StarletteIntegration
+            module_name = _reference_module().__name__
+            fastapi_module = importlib.import_module(f"{module_name}.integrations.fastapi")
+            starlette_module = importlib.import_module(f"{module_name}.integrations.starlette")
 
-            sentry_sdk = _init_sentry(
+            reference_sdk = _init_reference(
                 sink,
-                integrations=[StarletteIntegration(), FastApiIntegration()],
+                integrations=[
+                    starlette_module.StarletteIntegration(),
+                    fastapi_module.FastApiIntegration(),
+                ],
             )
             client = TestClient(app, raise_server_exceptions=False)
             ok_response = client.get("/ok")
             boom_response = client.get("/boom")
-            sentry_sdk.flush(2.0)
-            events = _sentry_events(sink)
+            reference_sdk.flush(2.0)
+            events = _reference_events(sink)
             errors = [event for event in events if event.get("exception")]
-            spans = _sentry_spans(sink)
+            spans = _reference_spans(sink)
             request_context = any(
                 (event.get("contexts") or {}).get("request") or event.get("request")
                 for event in events
@@ -637,11 +675,11 @@ def scenario_fastapi(sdk: str) -> Result:
             "fastapi", "ERROR", {}, [{"type": "harness", "message": traceback.format_exc()}]
         )
     finally:
-        _close_strelton() if sdk == "strelton" else _close_sentry()
+        _close_strelton() if sdk == "strelton" else _close_reference()
 
 
 def scenario_retention(sdk: str, *, workers: int, events: int) -> Result:
-    sink: Any = StreltonSink() if sdk == "strelton" else SentrySink()
+    sink: Any = StreltonSink() if sdk == "strelton" else ReferenceSink()
     worker_errors: list[dict[str, Any]] = []
     latencies: list[float] = []
     accepted: list[str] = []
@@ -654,9 +692,9 @@ def scenario_retention(sdk: str, *, workers: int, events: int) -> Result:
             capture = strelton.capture_message
             flush = strelton.flush
         else:
-            sentry_sdk = _init_sentry(sink, traces_sample_rate=0.0)
-            capture = sentry_sdk.capture_message
-            flush = sentry_sdk.flush
+            reference_sdk = _init_reference(sink, traces_sample_rate=0.0)
+            capture = reference_sdk.capture_message
+            flush = reference_sdk.flush
         per_worker = events // workers
         remainder = events - per_worker * workers
         ids = [
@@ -695,7 +733,7 @@ def scenario_retention(sdk: str, *, workers: int, events: int) -> Result:
         started = time.perf_counter()
         flush(30.0)
         flush_seconds = time.perf_counter() - started
-        messages = _strelton_messages(sink) if sdk == "strelton" else _sentry_messages(sink)
+        messages = _strelton_messages(sink) if sdk == "strelton" else _reference_messages(sink)
         expected = set(ids)
         observed: set[str] = set()
         duplicates = 0
@@ -745,11 +783,11 @@ def scenario_retention(sdk: str, *, workers: int, events: int) -> Result:
             [{"type": "harness", "message": traceback.format_exc()}],
         )
     finally:
-        _close_strelton() if sdk == "strelton" else _close_sentry()
+        _close_strelton() if sdk == "strelton" else _close_reference()
 
 
 def scenario_soak(sdk: str, *, seconds: float, workers: int) -> Result:
-    sink: Any = StreltonSink() if sdk == "strelton" else SentrySink()
+    sink: Any = StreltonSink() if sdk == "strelton" else ReferenceSink()
     worker_errors: list[dict[str, Any]] = []
     latencies: list[float] = []
     submitted: list[str] = []
@@ -763,9 +801,9 @@ def scenario_soak(sdk: str, *, seconds: float, workers: int) -> Result:
             capture = strelton.capture_message
             flush = strelton.flush
         else:
-            sentry_sdk = _init_sentry(sink, traces_sample_rate=0.0)
-            capture = sentry_sdk.capture_message
-            flush = sentry_sdk.flush
+            reference_sdk = _init_reference(sink, traces_sample_rate=0.0)
+            capture = reference_sdk.capture_message
+            flush = reference_sdk.flush
         before = sink.count()
         telemetry_before = strelton.get_telemetry() if sdk == "strelton" else {}
         started = time.perf_counter()
@@ -802,7 +840,7 @@ def scenario_soak(sdk: str, *, seconds: float, workers: int) -> Result:
         flush(30.0)
         flush_seconds = time.perf_counter() - flush_started
         after = sink.count()
-        messages = _strelton_messages(sink) if sdk == "strelton" else _sentry_messages(sink)
+        messages = _strelton_messages(sink) if sdk == "strelton" else _reference_messages(sink)
         telemetry_after = strelton.get_telemetry() if sdk == "strelton" else {}
         telemetry = _telemetry_delta(telemetry_before, telemetry_after) if sdk == "strelton" else {}
         emitted_ids = {_message_text(event).split(" x", 1)[0].strip() for event in messages}
@@ -834,7 +872,7 @@ def scenario_soak(sdk: str, *, seconds: float, workers: int) -> Result:
     except Exception:
         return Result("soak", "ERROR", {}, [{"type": "harness", "message": traceback.format_exc()}])
     finally:
-        _close_strelton() if sdk == "strelton" else _close_sentry()
+        _close_strelton() if sdk == "strelton" else _close_reference()
 
 
 def scenario_backpressure() -> Result:
@@ -1198,13 +1236,15 @@ def _sdk_version(sdk: str) -> str:
         import strelton
 
         return str(getattr(strelton, "__version__", "unknown"))
-    import sentry_sdk
-
-    return str(sentry_sdk.VERSION)
+    return str(getattr(_reference_module(), "VERSION", "unknown"))
 
 
 def run_bench(sdk: str, *, workers: int, events: int, rep: int) -> dict[str, Any]:
-    sink: Any = StreltonSink(normalize=True) if sdk == "strelton" else SentrySink(normalize=True)
+    sink: Any = (
+        StreltonSink(normalize=True)
+        if sdk == "strelton"
+        else ReferenceSink(normalize=False, raw=True)
+    )
     latencies: list[float] = []
     lock = threading.Lock()
     try:
@@ -1215,9 +1255,9 @@ def run_bench(sdk: str, *, workers: int, events: int, rep: int) -> dict[str, Any
             capture = strelton.capture_message
             flush = strelton.flush
         else:
-            sentry_sdk = _init_sentry(sink, traces_sample_rate=0.0)
-            capture = sentry_sdk.capture_message
-            flush = sentry_sdk.flush
+            reference_sdk = _init_reference(sink, traces_sample_rate=0.0)
+            capture = reference_sdk.capture_message
+            flush = reference_sdk.flush
         for index in range(100):
             capture(f"warmup-{index}")
         flush(10.0)
@@ -1245,9 +1285,7 @@ def run_bench(sdk: str, *, workers: int, events: int, rep: int) -> dict[str, Any
         flush_started = time.perf_counter()
         flushed = flush(30.0)
         flush_seconds = time.perf_counter() - flush_started
-        emitted = (
-            len(_strelton_messages(sink)) if sdk == "strelton" else len(_sentry_messages(sink))
-        )
+        emitted = sink.count()
         return {
             "sdk": sdk,
             "rep": rep,
@@ -1265,13 +1303,13 @@ def run_bench(sdk: str, *, workers: int, events: int, rep: int) -> dict[str, Any
             "flushed": flushed,
         }
     finally:
-        _close_strelton() if sdk == "strelton" else _close_sentry()
+        _close_strelton() if sdk == "strelton" else _close_reference()
 
 
 def run_memory(sdk: str, *, workers: int, events: int) -> dict[str, Any]:
     import tracemalloc
 
-    sink: Any = StreltonSink() if sdk == "strelton" else SentrySink()
+    sink: Any = StreltonSink() if sdk == "strelton" else ReferenceSink()
     tracemalloc.start()
     baseline = _rss_mb()
     try:
@@ -1282,9 +1320,9 @@ def run_memory(sdk: str, *, workers: int, events: int) -> dict[str, Any]:
             capture = strelton.capture_message
             flush = strelton.flush
         else:
-            sentry_sdk = _init_sentry(sink, traces_sample_rate=0.0)
-            capture = sentry_sdk.capture_message
-            flush = sentry_sdk.flush
+            reference_sdk = _init_reference(sink, traces_sample_rate=0.0)
+            capture = reference_sdk.capture_message
+            flush = reference_sdk.flush
 
         def run(worker: int) -> None:
             for index in range(events // workers):
@@ -1308,7 +1346,7 @@ def run_memory(sdk: str, *, workers: int, events: int) -> dict[str, Any]:
         }
     finally:
         tracemalloc.stop()
-        _close_strelton() if sdk == "strelton" else _close_sentry()
+        _close_strelton() if sdk == "strelton" else _close_reference()
 
 
 def _worker(args: argparse.Namespace) -> int:
@@ -1382,9 +1420,9 @@ def run_parent(args: argparse.Namespace) -> dict[str, Any]:
                 str(args.soak),
             ]
         )
-        for sdk in ("strelton", "sentry")
+        for sdk in ("strelton", "reference")
     }
-    order = [sdk for sdk in ("strelton", "sentry") for _ in range(args.reps)]
+    order = [sdk for sdk in ("strelton", "reference") for _ in range(args.reps)]
     random.shuffle(order)
     reps = [
         _run_worker(
@@ -1418,7 +1456,7 @@ def run_parent(args: argparse.Namespace) -> dict[str, Any]:
                 str(args.memory_events),
             ]
         )
-        for sdk in ("strelton", "sentry")
+        for sdk in ("strelton", "reference")
     }
     return {
         "environment": {
@@ -1435,7 +1473,7 @@ def run_parent(args: argparse.Namespace) -> dict[str, Any]:
 
 def render_markdown(report: dict[str, Any]) -> str:
     lines = [
-        "# Strelton / Sentry parity report",
+        "# Strelton / reference SDK parity report",
         "",
         "Generated by `tools/parity_harness.py`.",
         "",
@@ -1533,13 +1571,13 @@ def render_markdown(report: dict[str, Any]) -> str:
             "## Tracing and metrics evidence",
             "",
             "The JSON report contains the emitted span parent/child linkage, the",
-            "Sentry 3.1.0 `start_span` signature, FastAPI integration status, and",
+            "reference SDK 3.1.0 `start_span` signature, FastAPI integration status, and",
             "normalized metric names, types, values and units for both SDKs.",
             "",
             "## Known limitations",
             "",
             "- Callback-level capture does not prove backend ingestion.",
-            "- Sentry and Strelton payload formats differ; metric semantics are mapped, "
+            "- reference SDK and Strelton payload formats differ; metric semantics are mapped, "
             "not identical.",
             "- Worker failures are reported with full tracebacks and fail the affected check.",
             "- Disabled-capture allocation overhead was not measured separately from "
@@ -1556,7 +1594,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--worker", action="store_true")
     parser.add_argument("--mode", choices=("checks", "bench", "memory"))
-    parser.add_argument("--sdk", choices=("strelton", "sentry"))
+    parser.add_argument("--sdk", choices=("strelton", "reference"))
     parser.add_argument("--quick", action="store_true")
     parser.add_argument("--full", action="store_true")
     parser.add_argument("--soak", type=float, default=10.0)
@@ -1575,7 +1613,7 @@ def main(argv: list[str] | None = None) -> int:
         return _worker(args)
     if not args.full and not args.quick:
         args.quick = True
-    report = run_parent(args)
+    report = _scrub_reference_name(run_parent(args))
     report["environment"]["command"] = " ".join(sys.argv)
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)

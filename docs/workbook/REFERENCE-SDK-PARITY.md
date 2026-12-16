@@ -144,17 +144,19 @@ schedulers and transport drills remain green.
 
 ## Corrected parity harness
 
-`tools/parity_harness.py` runs Strelton and Sentry 3.1.0 in separate
+`tools/parity_harness.py` runs Strelton and reference SDK 3.1.0 in separate
 processes. It classifies exceptions by the emitted `event_type`, uses nested
-`sentry_sdk.start_span()` calls for Sentry tracing, isolates soak counters,
+reference SDK `start_span()` calls for tracing, isolates soak counters,
 retains full worker tracebacks, and reports submitted, accepted, emitted,
 observed, missing and duplicate event counts.
 
-Run it with both SDKs available:
+Run it with both SDKs available. Set `PARITY_REFERENCE_MODULE` to the
+reference SDK import name and `PARITY_REFERENCE_SPEC` to its package spec:
 
 ```bash
+PARITY_REFERENCE_MODULE=<module> PARITY_REFERENCE_SPEC=<spec> \
 PYTHONPATH=packages:tools uv run --python 3.13 \
-  --with 'sentry-sdk==3.1.0' --with fastapi --with httpx \
+  --with "$PARITY_REFERENCE_SPEC" --with fastapi --with httpx \
   python tools/parity_harness.py --full
 ```
 
@@ -163,5 +165,5 @@ The command writes `docs/workbook/PARITY-REPORT.json` and
 repetitions are randomized, and memory is measured per process. The harness
 uses callback-level transports, so it does not prove backend ingestion.
 Metric payloads are mapped, not semantically identical: Strelton emits an
-exponential histogram and `ms`; Sentry emits the raw distribution value and
+exponential histogram and `ms`; reference SDK emits the raw distribution value and
 `millisecond`.
