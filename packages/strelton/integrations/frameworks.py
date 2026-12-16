@@ -1128,6 +1128,28 @@ def cherrypy_instrument(
     )
 
 
+def _install_hug_falcon4_error_serializer(http: Any, app: Any) -> None:
+    try:
+        import falcon
+
+        major = int(str(falcon.__version__).split(".", 1)[0])
+    except (ImportError, AttributeError, ValueError):
+        return
+    if major < 4 or not hasattr(app, "set_error_serializer"):
+        return
+    output_format = getattr(http, "output_format", None)
+    if output_format is None:
+        return
+
+    def error_serializer(request: Any, response: Any, error: Any) -> None:
+        response.content_type = output_format.content_type
+        response.text = output_format(
+            {"errors": {error.title: error.description}}, request, response
+        )
+
+    app.set_error_serializer(error_serializer)
+
+
 def hug_instrument(
     app: Any,
     *,
@@ -1139,6 +1161,7 @@ def hug_instrument(
     http = getattr(app, "http", None)
     if http is not None and hasattr(http, "server"):
         app = http.server()
+        _install_hug_falcon4_error_serializer(http, app)
     return WSGIMiddleware(
         app,
         handler=handler,

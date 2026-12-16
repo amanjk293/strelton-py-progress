@@ -569,8 +569,8 @@ Native error hooks are verified for Django, Flask, FastAPI, Starlette, Litestar,
 Quart, Bottle, Falcon, BlackSheep, aiohttp, Sanic and Tornado through
 `strelton.frameworks`. Pyramid, CherryPy, Robyn, Reflex and Hug have generic
 middleware adapters only and remain experimental: they do not yet report every
-framework-native exception. The Hug adapter is included; install `hug` directly
-because it pins Falcon 2.0 and conflicts with modern Falcon releases.
+framework-native exception. The Hug adapter is included and installs a
+Falcon 4-compatible error serializer when needed; install `hug` directly.
 Background work can opt into exception capture with `capture_background` from
 `strelton.web`.
 

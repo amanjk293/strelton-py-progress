@@ -7,7 +7,6 @@ import logging
 import os
 import random
 import re
-import select
 import signal
 import sys
 import threading
@@ -97,6 +96,7 @@ _KNOWN_INIT_OPTIONS = frozenset(
         "breaker_threshold",
         "compress",
         "client_reports",
+        "collect_queue_wait",
         "enqueue_timeout",
         "headers",
         "max_backoff",
@@ -295,7 +295,7 @@ def _warn_unknown_options(options: dict[str, Any], *, strict: bool = False) -> N
 _LOCK = threading.Lock()
 _EVENT_ID_RNG = threading.local()
 _YIELD_COUNTER = itertools.count()
-_YIELD_EVERY = 2
+_YIELD_EVERY = 1
 _state: Optional[_State] = None
 _INIT_ATTEMPTS = 0
 _DUPLICATE_INITS = 0
@@ -562,6 +562,7 @@ def _init_impl(
             "breaker_threshold",
             "compress",
             "client_reports",
+            "collect_queue_wait",
             "enqueue_timeout",
             "headers",
             "max_backoff",
@@ -1165,10 +1166,7 @@ def _wait_for_spans(timeout: Optional[float]) -> Optional[float]:
 
 
 def flush(timeout: Optional[float] = None) -> bool:
-    state = _state
-    if state is None:
-        return True
-    return state.transport.flush(_wait_for_spans(timeout))
+    return bool(flush_report(timeout)["flushed"])
 
 
 def stats() -> dict[str, Any]:
@@ -1189,6 +1187,8 @@ def stats() -> dict[str, Any]:
 
 
 def flush_report(timeout: Optional[float] = None) -> dict[str, Any]:
+    from .observability.tracing import active_span_count
+
     state = _state
     if state is None:
         return {
@@ -1200,16 +1200,37 @@ def flush_report(timeout: Optional[float] = None) -> dict[str, Any]:
             "dropped": 0,
             "drop_reasons": {},
             "elapsed": 0.0,
+            "spans_pending": 0,
         }
-    return state.transport.flush_report(_wait_for_spans(timeout))
+    result = state.transport.flush_report(_wait_for_spans(timeout))
+    pending_spans = active_span_count()
+    result["spans_pending"] = pending_spans
+    if pending_spans:
+        result["flushed"] = False
+        result["ok"] = False
+        result["timed_out"] = True
+    return result
 
 
 def close(timeout: Optional[float] = 5.0) -> dict[str, Any]:
     global _state
-    from .observability.tracing import configure_tracing, set_span_sink
+    from .observability.tracing import (
+        active_span_count,
+        configure_tracing,
+        set_span_sink,
+    )
 
+    deadline = None if timeout is None else time.monotonic() + max(0.0, timeout)
+    while active_span_count():
+        if deadline is not None and time.monotonic() >= deadline:
+            break
+        time.sleep(0.001)
+    pending_spans = active_span_count()
     set_span_sink(None)
     configure_tracing(False)
+    remaining_timeout = (
+        None if deadline is None else max(0.0, deadline - time.monotonic())
+    )
     result: Optional[dict[str, Any]] = None
     with _LOCK:
         state = _state
@@ -1217,10 +1238,11 @@ def close(timeout: Optional[float] = 5.0) -> dict[str, Any]:
         if state is not None:
             state.hooks.uninstall()
             uninstall_logging(state.breadcrumb_handler)
-            result = state.transport.close(timeout)
+            result = state.transport.close(remaining_timeout)
     breadcrumb_clear()
     _restore_lifecycle_handlers()
     if result is not None:
+        result["spans_pending"] = pending_spans
         return result
     return {
         "flushed": True,
@@ -1378,8 +1400,10 @@ def _record_init_attempt() -> int:
 def _yield_gil() -> None:
     if next(_YIELD_COUNTER) % _YIELD_EVERY:
         return
-    with contextlib.suppress(Exception):
-        select.select((), (), (), 0)
+    threads = threading.active_count()
+    if threads <= 2:
+        return
+    time.sleep(0.0001 if threads > 8 else 0)
 
 
 def _redact_attachment_metadata(

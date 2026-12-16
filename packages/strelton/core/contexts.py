@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import platform
 import sys
+from functools import lru_cache
 from typing import Any
 
 
@@ -53,12 +54,18 @@ def device_context() -> dict[str, Any]:
     return data
 
 
-def default_contexts() -> dict[str, Any]:
+@lru_cache(maxsize=1)
+def _default_contexts_cached() -> dict[str, dict[str, Any]]:
     return {
         "runtime": runtime_context(),
         "os": os_context(),
         "device": device_context(),
     }
+
+
+def default_contexts() -> dict[str, Any]:
+    cached = _default_contexts_cached()
+    return {key: dict(value) for key, value in cached.items()}
 
 
 __all__ = ["default_contexts", "device_context", "os_context", "runtime_context"]

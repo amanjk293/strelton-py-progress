@@ -65,6 +65,7 @@ class TransportConfig:
     queue_policy: str = "drop_newest"
     enqueue_timeout: float = 0.0
     spool_on_overflow: bool = True
+    collect_queue_wait: bool = False
 
     def __post_init__(self) -> None:
         if self.mode not in {"inline", "thread", "at_exit", "dry_run"}:
@@ -121,6 +122,15 @@ class Transport:
         self._rejected = 0
         self._never_attempted = 0
         self._http_attempts = 0
+        self._http_accepted = 0
+        self._http_bytes = 0
+        self._enqueue_times: dict[int, float] = {}
+        self._queue_wait_total = 0.0
+        self._queue_wait_max = 0.0
+        self._queue_wait_count = 0
+        self._queue_wait_samples: Optional[list[float]] = (
+            [] if config.collect_queue_wait else None
+        )
         self._last_status: Optional[int] = None
         self._last_error = ""
         self._last_retry_after: Optional[float] = None
@@ -205,10 +215,17 @@ class Transport:
                 self._never_attempted += 1
             self._record_drop("backpressure")
             return False
-        item = (int(priority), next(self._sequence), event)
+        if self._config.collect_queue_wait:
+            with self._lock:
+                sequence = next(self._sequence)
+                self._enqueue_times[sequence] = time.monotonic()
+        else:
+            sequence = next(self._sequence)
+        item = (int(priority), sequence, event)
         if self._enqueue(item, self._config.enqueue_timeout):
             self._idle.clear()
             return True
+        self._forget_enqueue_time(sequence)
         if self._spool_event(event):
             return True
         if self._config.queue_policy == "drop_oldest":
@@ -237,9 +254,10 @@ class Transport:
 
     def _drop_oldest(self) -> None:
         try:
-            _, _, _ = self._queue.get_nowait()
+            _, sequence, _ = self._queue.get_nowait()
         except queue.Empty:
             return
+        self._forget_enqueue_time(sequence)
         self._queue.task_done()
         with self._lock:
             self._never_attempted += 1
@@ -284,8 +302,9 @@ class Transport:
             wait = None if deadline is None else max(0.0, deadline - time.monotonic())
             self._idle.wait(wait)
             queued = self._queue.qsize()
+            unfinished = self._queue.unfinished_tasks
             spool_events = self._spool_stats()["events"]
-            remaining = queued + spool_events
+            remaining = max(queued, unfinished) + spool_events
             with self._lock:
                 active = self._active
             flushed = remaining == 0 and active == 0
@@ -370,7 +389,9 @@ class Transport:
             self._threads.clear()
         else:
             self._stop.set()
-        remaining = self._queue.qsize() + self._spool_stats()["events"]
+        remaining = max(
+            self._queue.qsize(), self._queue.unfinished_tasks
+        ) + self._spool_stats()["events"]
         with self._lock:
             remaining += len(self._at_exit)
         if remaining:
@@ -425,6 +446,8 @@ class Transport:
         self._rejected = 0
         self._never_attempted = 0
         self._http_attempts = 0
+        self._http_accepted = 0
+        self._http_bytes = 0
         self._last_status = None
         self._last_error = ""
         self._last_retry_after = None
@@ -454,10 +477,16 @@ class Transport:
         spool = self._spool_stats()
         with self._lock:
             queue_depth = self._queue.qsize()
+            unfinished = self._queue.unfinished_tasks
             at_exit = len(self._at_exit)
             spool_events = max(0, spool["events"] - self._spool_in_flight)
             queued = queue_depth + at_exit + spool_events
-            in_flight = self._active
+            queue_wait_samples = (
+                list(self._queue_wait_samples)
+                if self._queue_wait_samples is not None
+                else None
+            )
+            in_flight = max(self._active, unfinished - queue_depth)
             accounted = (
                 self._sent + self._dropped + self._rejected + queued + in_flight
             )
@@ -488,6 +517,15 @@ class Transport:
                 "rejected": self._rejected,
                 "never_attempted": self._never_attempted,
                 "http_attempts": self._http_attempts,
+                "http_accepted": self._http_accepted,
+                "http_bytes": self._http_bytes,
+                "queue_wait_count": self._queue_wait_count,
+                "queue_wait_avg_ms": (
+                    round(self._queue_wait_total / self._queue_wait_count, 4)
+                    if self._queue_wait_count
+                    else 0.0
+                ),
+                "queue_wait_max_ms": round(self._queue_wait_max, 4),
                 "last_status": self._last_status,
                 "last_error": self._last_error,
                 "last_retry_after": self._last_retry_after,
@@ -506,14 +544,15 @@ class Transport:
                 "rate_limit_reason": self._rate_limit_reason,
                 "queue_policy": self._config.queue_policy,
             }
-            if not result["balanced"] and not self._invariant_warned:
-                self._invariant_warned = True
-                _LOGGER.warning(
-                    "transport counter invariant broken: generated=%s accounted=%s",
-                    result["generated"],
-                    result["accounted"],
-                )
-            return result
+        result["queue_wait_p99_ms"] = _percentile_ms(queue_wait_samples, 0.99)
+        if not result["balanced"] and not self._invariant_warned:
+            self._invariant_warned = True
+            _LOGGER.warning(
+                "transport counter invariant broken: generated=%s accounted=%s",
+                result["generated"],
+                result["accounted"],
+            )
+        return result
 
     def purge(self) -> int:
         purged = 0
@@ -528,8 +567,9 @@ class Transport:
         with self._lock:
             purged += len(self._at_exit)
             self._at_exit.clear()
+            self._enqueue_times.clear()
             self._purged += purged
-            if self._queue.empty():
+            if self._queue.unfinished_tasks == 0 and self._active == 0:
                 self._idle.set()
         if self._spool is not None:
             purged += self._spool.purge()
@@ -540,7 +580,8 @@ class Transport:
     def _worker(self) -> None:
         while not self._stop.is_set():
             try:
-                _, _, event = self._queue.get(timeout=0.1)
+                _, sequence, event = self._queue.get(timeout=0.1)
+                self._record_queue_wait(sequence)
             except queue.Empty:
                 if self._drain_spool():
                     continue
@@ -565,15 +606,21 @@ class Transport:
                         remaining = deadline - time.monotonic()
                         if remaining <= 0:
                             break
-                        _, _, following = self._queue.get(timeout=remaining)
+                        _, following_sequence, following = self._queue.get(
+                            timeout=remaining
+                        )
+                        self._record_queue_wait(following_sequence)
                     else:
-                        _, _, following = self._queue.get_nowait()
+                        _, following_sequence, following = self._queue.get_nowait()
+                        self._record_queue_wait(following_sequence)
                 except queue.Empty:
                     break
                 if following.get("__stop__"):
                     self._queue.task_done()
                     break
                 batch.append(following)
+                with self._lock:
+                    self._active += 1
             self._acquire_delivery_slot()
             try:
                 ok = self._deliver_batch(batch)[0]
@@ -583,7 +630,7 @@ class Transport:
                 for _ in batch:
                     self._queue.task_done()
                 with self._lock:
-                    self._active -= 1
+                    self._active -= len(batch)
                 self._maybe_idle()
 
     def _acquire_delivery_slot(self) -> None:
@@ -661,10 +708,35 @@ class Transport:
         with contextlib.suppress(Exception):
             self._spool.ack(item)
 
+    def _forget_enqueue_time(self, sequence: int) -> None:
+        if not self._config.collect_queue_wait:
+            return
+        with self._lock:
+            self._enqueue_times.pop(sequence, None)
+
+    def _record_queue_wait(self, sequence: int) -> None:
+        if not self._config.collect_queue_wait:
+            return
+        now = time.monotonic()
+        with self._lock:
+            started = self._enqueue_times.pop(sequence, None)
+            if started is None:
+                return
+            wait_ms = (now - started) * 1000.0
+            self._queue_wait_total += wait_ms
+            self._queue_wait_count += 1
+            if wait_ms > self._queue_wait_max:
+                self._queue_wait_max = wait_ms
+            if (
+                self._queue_wait_samples is not None
+                and len(self._queue_wait_samples) < 100_000
+            ):
+                self._queue_wait_samples.append(wait_ms)
+
     def _maybe_idle(self) -> None:
         with self._lock:
             if (
-                self._queue.empty()
+                self._queue.unfinished_tasks == 0
                 and self._active == 0
                 and not self._spool_pending()
             ):
@@ -944,6 +1016,7 @@ class Transport:
         )
         with self._lock:
             self._http_attempts += 1
+            self._http_bytes += len(payload)
         try:
             with _suppress_http_requests(), urllib.request.urlopen(
                 request,
@@ -951,11 +1024,14 @@ class Transport:
             ) as response:
                 self._negotiate_wire(response.headers.get("X-Strelton-Wire"))
                 status = int(response.status)
+                accepted = 200 <= status < 300
                 with self._lock:
+                    if accepted:
+                        self._http_accepted += 1
                     self._last_status = status
                     self._last_error = ""
                     self._last_retry_after = None
-                return 200 <= status < 300, None, False, status
+                return accepted, None, False, status
         except urllib.error.HTTPError as exc:
             retry_after = _retry_after(exc.headers.get("Retry-After"))
             header = None
@@ -1278,6 +1354,14 @@ def _rate_limit_seconds(value: Optional[str]) -> Optional[float]:
     if not windows:
         return None
     return max(0.0, min(max(windows), 3600.0))
+
+
+def _percentile_ms(values: Optional[list[float]], fraction: float) -> float:
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    index = min(len(ordered) - 1, max(0, round(fraction * (len(ordered) - 1))))
+    return round(ordered[index], 4)
 
 
 def _retry_after(value: Optional[str]) -> Optional[float]:

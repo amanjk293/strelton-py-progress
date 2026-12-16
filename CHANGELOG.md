@@ -8,10 +8,27 @@ Entries are newest first and describe work landed in this repository.
 
 ## Unreleased
 
+## [1.5.1] - 2026-12-13
+
+### Added
+
+- Queue-wait observability for the transport: count, average, p99 and maximum
+  wait time, collected separately from capture latency.
+- An isolated benchmark harness with fresh-process repeats, randomized order,
+  confidence intervals, CPU utilization, GC collections and network bytes.
+
 ### Changed
 
+- High-concurrency capture now uses an adaptive GIL hand-off instead of a
+  zero-timeout `select`, reducing median and mean capture latency.
+- Runtime, OS and device contexts are cached and copied per event.
 - Envelope requests now use the `application/x-strelton-envelope` media type.
 - Generic ingest keys are accepted without a vendor-specific warning.
+
+### Fixed
+
+- Hug error handling works with Falcon 4 by installing a compatible error
+  serializer, avoiding duplicate framework-internal exception reports.
 
 ### Removed
 
