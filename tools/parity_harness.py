@@ -1,0 +1,1592 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import inspect
+import json
+import os
+import platform
+import random
+import resource
+import statistics
+import subprocess
+import sys
+import threading
+import time
+import traceback
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+REPO = Path(__file__).resolve().parents[1]
+for entry in (REPO / "packages", REPO / "tools"):
+    if str(entry) not in sys.path:
+        sys.path.insert(0, str(entry))
+
+DSN = "https://bra_pub_parity@localhost/1"
+SENTRY_DSN = "https://public@example.com/1"
+PREFIX = "parity"
+
+
+def _rss_mb() -> float:
+    try:
+        with open("/proc/self/statm", encoding="ascii") as handle:
+            resident = int(handle.read().split()[1])
+        return resident * os.sysconf("SC_PAGE_SIZE") / (1024.0 * 1024.0)
+    except Exception:
+        return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
+
+
+def _percentile(values: list[float], fraction: float) -> float:
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    return ordered[min(len(ordered) - 1, max(0, round(fraction * (len(ordered) - 1))))]
+
+
+def _latency(values: list[float]) -> dict[str, float]:
+    if not values:
+        return dict.fromkeys(("count", "min", "p50", "p95", "p99", "max", "mean"), 0.0)
+    return {
+        "count": float(len(values)),
+        "min": min(values),
+        "p50": _percentile(values, 0.50),
+        "p95": _percentile(values, 0.95),
+        "p99": _percentile(values, 0.99),
+        "max": max(values),
+        "mean": statistics.fmean(values),
+    }
+
+
+class StreltonSink:
+    def __init__(self, *, normalize: bool = False) -> None:
+        self.events: list[dict[str, Any]] = []
+        self.lock = threading.Lock()
+        self.normalize = normalize
+
+    def __call__(self, event: dict[str, Any]) -> None:
+        if self.normalize:
+            event = json.loads(json.dumps(event, default=str))
+        with self.lock:
+            self.events.append(event)
+
+    def snapshot(self) -> list[dict[str, Any]]:
+        with self.lock:
+            return list(self.events)
+
+    def clear(self) -> None:
+        with self.lock:
+            self.events.clear()
+
+    def count(self) -> int:
+        with self.lock:
+            return len(self.events)
+
+
+class SentrySink:
+    def __init__(self, *, normalize: bool = False) -> None:
+        from sentry_sdk.transport import Transport
+
+        self.normalize = normalize
+        _normalize = normalize
+
+        class _Sink(Transport):
+            def __init__(self) -> None:
+                super().__init__()
+                self.items: list[dict[str, Any]] = []
+                self.lock = threading.Lock()
+                self.errors: list[dict[str, Any]] = []
+
+            def capture_envelope(self, envelope: Any) -> None:
+                try:
+                    for item in envelope.items:
+                        try:
+                            payload = item.payload.json
+                        except Exception:
+                            payload = item.payload.get_bytes().decode("utf-8", "replace")
+                        if _normalize:
+                            payload = json.loads(json.dumps(payload, default=str))
+                        with self.lock:
+                            self.items.append(
+                                {
+                                    "type": item.type,
+                                    "headers": dict(item.headers),
+                                    "payload": payload,
+                                }
+                            )
+                except Exception as exc:
+                    with self.lock:
+                        self.errors.append(
+                            {
+                                "type": type(exc).__name__,
+                                "message": str(exc),
+                                "traceback": traceback.format_exc(),
+                            }
+                        )
+
+            def flush(self, timeout: float | None = None, callback: Any = None) -> bool:
+                if callback is not None:
+                    callback(True)
+                return True
+
+            def kill(self) -> None:
+                return None
+
+        self._transport = _Sink()
+        self.items = self._transport.items
+        self.lock = self._transport.lock
+        self.errors = self._transport.errors
+
+    def transport(self) -> Any:
+        return self._transport
+
+    def snapshot(self) -> list[dict[str, Any]]:
+        with self.lock:
+            return list(self.items)
+
+    def clear(self) -> None:
+        with self.lock:
+            self.items.clear()
+            self.errors.clear()
+
+    def count(self) -> int:
+        with self.lock:
+            return len(self.items)
+
+
+@dataclass
+class Result:
+    name: str
+    status: str
+    details: dict[str, Any] = field(default_factory=dict)
+    errors: list[dict[str, Any]] = field(default_factory=list)
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "status": self.status,
+            "details": self.details,
+            "errors": self.errors,
+        }
+
+
+def _status(ok: bool) -> str:
+    return "PASS" if ok else "FAIL"
+
+
+def _capture_error(worker: int, phase: str, exc: BaseException) -> dict[str, Any]:
+    return {
+        "worker": worker,
+        "phase": phase,
+        "type": type(exc).__name__,
+        "message": str(exc),
+        "traceback": "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)),
+    }
+
+
+def _init_strelton(sink: StreltonSink, *, traces_sample_rate: float = 1.0, **options: Any) -> None:
+    import strelton
+
+    strelton.init(
+        dsn=DSN,
+        dry_run=True,
+        handler=sink,
+        tracing=True,
+        traces_sample_rate=traces_sample_rate,
+        integrations=[],
+        default_integrations=False,
+        **options,
+    )
+
+
+def _close_strelton() -> None:
+    import strelton
+
+    strelton.flush(5.0)
+    strelton.close(2.0)
+
+
+def _init_sentry(
+    sink: SentrySink, *, traces_sample_rate: float = 1.0, integrations: list[Any] | None = None
+) -> Any:
+    import sentry_sdk
+
+    sentry_sdk.init(
+        dsn=SENTRY_DSN,
+        transport=sink.transport(),
+        traces_sample_rate=traces_sample_rate,
+        integrations=integrations or [],
+        default_integrations=False,
+        auto_enabling_integrations=False,
+        environment="parity",
+        release="parity",
+    )
+    return sentry_sdk
+
+
+def _close_sentry() -> None:
+    import sentry_sdk
+
+    sentry_sdk.flush(5.0)
+    client = sentry_sdk.get_client()
+    close = getattr(client, "close", None)
+    if close is not None:
+        close()
+    sentry_sdk.init(dsn=None)
+
+
+def _strelton_messages(sink: StreltonSink) -> list[dict[str, Any]]:
+    return [event for event in sink.snapshot() if event.get("event_type") == "message"]
+
+
+def _sentry_events(sink: SentrySink) -> list[dict[str, Any]]:
+    return [
+        item["payload"]
+        for item in sink.snapshot()
+        if item["type"] == "event" and isinstance(item["payload"], dict)
+    ]
+
+
+def _sentry_messages(sink: SentrySink) -> list[dict[str, Any]]:
+    return [
+        event
+        for event in _sentry_events(sink)
+        if event.get("message") is not None and not event.get("exception")
+    ]
+
+
+def _strelton_spans(sink: StreltonSink) -> list[dict[str, Any]]:
+    return [event for event in sink.snapshot() if event.get("event_type") == "span"]
+
+
+def _sentry_spans(sink: SentrySink) -> list[dict[str, Any]]:
+    spans: list[dict[str, Any]] = []
+    for item in sink.snapshot():
+        if item["type"] == "span" and isinstance(item["payload"], dict):
+            spans.extend(item["payload"].get("items", []))
+    return spans
+
+
+def _strelton_metrics(sink: StreltonSink) -> list[dict[str, Any]]:
+    return [event for event in sink.snapshot() if event.get("event_type") == "metric"]
+
+
+def _sentry_metrics(sink: SentrySink) -> list[dict[str, Any]]:
+    metrics: list[dict[str, Any]] = []
+    for item in sink.snapshot():
+        if item["type"] == "trace_metric" and isinstance(item["payload"], dict):
+            metrics.extend(item["payload"].get("items", []))
+    return metrics
+
+
+def _message_text(event: dict[str, Any]) -> str:
+    message = event.get("message")
+    if isinstance(message, dict):
+        return str(message.get("formatted") or message.get("message") or "")
+    return str(message or "")
+
+
+def _telemetry_delta(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
+    before_counters = before.get("counters", {})
+    after_counters = after.get("counters", {})
+    counters = {
+        key: int(after_counters.get(key, 0)) - int(before_counters.get(key, 0))
+        for key in set(before_counters) | set(after_counters)
+    }
+    before_drops = before.get("drops", {})
+    after_drops = after.get("drops", {})
+    drops = {
+        key: int(after_drops.get(key, 0)) - int(before_drops.get(key, 0))
+        for key in set(before_drops) | set(after_drops)
+    }
+    return {
+        "counters": {key: value for key, value in counters.items() if value},
+        "drops": {key: value for key, value in drops.items() if value},
+    }
+
+
+def scenario_exception(sdk: str) -> Result:
+    sink: Any = StreltonSink() if sdk == "strelton" else SentrySink()
+    try:
+        if sdk == "strelton":
+            _init_strelton(sink)
+            import strelton
+
+            try:
+                raise RuntimeError("strelton-parity-exception")
+            except RuntimeError as exc:
+                strelton.capture_exception(exc)
+            strelton.flush(2.0)
+            events = [event for event in sink.snapshot() if event.get("event_type") == "exception"]
+            event = events[-1] if events else {}
+            values = event.get("exception", {}).get("values", [])
+            actual_type = event.get("type")
+            actual_message = values[0].get("value") if values else event.get("message")
+        else:
+            sentry_sdk = _init_sentry(sink)
+            try:
+                raise RuntimeError("strelton-parity-exception")
+            except RuntimeError as exc:
+                sentry_sdk.capture_exception(exc)
+            sentry_sdk.flush(2.0)
+            events = [event for event in _sentry_events(sink) if event.get("exception")]
+            event = events[-1] if events else {}
+            values = event.get("exception", {}).get("values", [])
+            actual_type = values[0].get("type") if values else None
+            actual_message = values[0].get("value") if values else event.get("message")
+        passed = actual_type == "RuntimeError" and actual_message == "strelton-parity-exception"
+        details = {
+            "event_type": event.get("event_type") or event.get("type"),
+            "exception_type": actual_type,
+            "exception_message": actual_message,
+            "matching_events": len(events),
+        }
+        if not passed:
+            details["diagnostic_event"] = event
+        return Result("exception_classification", _status(passed), details)
+    except Exception:
+        return Result(
+            "exception_classification",
+            "ERROR",
+            {},
+            [{"type": "harness", "message": traceback.format_exc()}],
+        )
+    finally:
+        _close_strelton() if sdk == "strelton" else _close_sentry()
+
+
+def scenario_tracing(sdk: str) -> Result:
+    sink: Any = StreltonSink() if sdk == "strelton" else SentrySink()
+    try:
+        if sdk == "strelton":
+            _init_strelton(sink)
+            import strelton
+
+            with (
+                strelton.start_transaction("parity-parent", op="parity") as parent,
+                strelton.start_span("parity-child", op="parity") as child,
+            ):
+                live = {
+                    "trace_id": parent.trace_id,
+                    "parent_span_id": parent.span_id,
+                    "child_span_id": child.span_id,
+                    "child_parent_span_id": child.parent_span_id,
+                }
+            strelton.flush(2.0)
+            spans = _strelton_spans(sink)
+            signature = "strelton.start_transaction/start_span"
+        else:
+            sentry_sdk = _init_sentry(sink)
+            with (
+                sentry_sdk.start_span(name="parity-parent") as parent,
+                sentry_sdk.start_span(name="parity-child") as child,
+            ):
+                live = {
+                    "trace_id": parent.trace_id,
+                    "parent_span_id": parent.span_id,
+                    "child_span_id": child.span_id,
+                    "child_parent_span_id": getattr(child, "_parent_span_id", None),
+                }
+            sentry_sdk.flush(2.0)
+            spans = _sentry_spans(sink)
+            signature = str(inspect.signature(sentry_sdk.start_span))
+        by_name = {span.get("name"): span for span in spans}
+        parent_payload = by_name.get("parity-parent", {})
+        child_payload = by_name.get("parity-child", {})
+        parent_id = parent_payload.get("span_id")
+        child_parent = child_payload.get("parent_span_id")
+        trace_id = parent_payload.get("trace_id")
+        child_trace = child_payload.get("trace_id")
+        passed = (
+            bool(parent_id)
+            and parent_id == child_parent
+            and bool(trace_id)
+            and trace_id == child_trace
+            and bool(spans)
+        )
+        return Result(
+            "tracing",
+            _status(passed),
+            {
+                "api_signature": signature,
+                "span_item_types": sorted({item["type"] for item in sink.snapshot()}),
+                "span_count": len(spans),
+                "trace_id": trace_id,
+                "child_trace_id": child_trace,
+                "parent_span_id": parent_id,
+                "child_parent_span_id": child_parent,
+                "payload_names": sorted(by_name),
+                "live_context": live,
+            },
+        )
+    except Exception:
+        return Result(
+            "tracing", "ERROR", {}, [{"type": "harness", "message": traceback.format_exc()}]
+        )
+    finally:
+        _close_strelton() if sdk == "strelton" else _close_sentry()
+
+
+def scenario_metrics(sdk: str) -> Result:
+    sink: Any = StreltonSink() if sdk == "strelton" else SentrySink()
+    try:
+        if sdk == "strelton":
+            _init_strelton(sink)
+            import strelton
+
+            strelton.metrics.count("parity.requests", 1, attributes={"route": "/"})
+            strelton.metrics.gauge("parity.queue", 3, attributes={"worker": "a"})
+            strelton.metrics.distribution(
+                "parity.latency", 12.5, unit="ms", attributes={"route": "/"}
+            )
+            strelton.flush(2.0)
+            metrics = _strelton_metrics(sink)
+            normalized = []
+            for metric in metrics:
+                value = metric.get("value")
+                if isinstance(value, dict):
+                    value = {
+                        "count": value.get("count"),
+                        "sum": value.get("sum"),
+                        "min": value.get("min"),
+                        "max": value.get("max"),
+                        "buckets": len(value.get("buckets", [])),
+                        "exemplars": len(value.get("exemplars", [])),
+                    }
+                normalized.append(
+                    {
+                        "name": metric.get("name"),
+                        "type": metric.get("metric_type"),
+                        "value": value,
+                        "unit": metric.get("unit"),
+                        "attributes": metric.get("tags"),
+                    }
+                )
+            unit_name = "ms"
+        else:
+            sentry_sdk = _init_sentry(sink, traces_sample_rate=0.0)
+            sentry_sdk.metrics.count("parity.requests", 1, attributes={"route": "/"})
+            sentry_sdk.metrics.gauge("parity.queue", 3, attributes={"worker": "a"})
+            sentry_sdk.metrics.distribution(
+                "parity.latency", 12.5, unit="millisecond", attributes={"route": "/"}
+            )
+            sentry_sdk.flush(2.0)
+            metrics = _sentry_metrics(sink)
+            normalized = []
+            for metric in metrics:
+                attributes = {
+                    key: value.get("value")
+                    for key, value in metric.get("attributes", {}).items()
+                    if not key.startswith("sentry.") and not key.startswith("process.")
+                }
+                normalized.append(
+                    {
+                        "name": metric.get("name"),
+                        "type": metric.get("type"),
+                        "value": metric.get("value"),
+                        "unit": metric.get("unit"),
+                        "attributes": attributes,
+                    }
+                )
+            unit_name = "millisecond"
+        by_name = {metric["name"]: metric for metric in normalized}
+        passed = (
+            set(by_name) == {"parity.requests", "parity.queue", "parity.latency"}
+            and by_name["parity.requests"]["type"] in {"counter", "count"}
+            and by_name["parity.queue"]["type"] == "gauge"
+            and by_name["parity.latency"]["type"] == "distribution"
+        )
+        return Result(
+            "metrics",
+            _status(passed),
+            {
+                "metrics": normalized,
+                "unit": unit_name,
+                "differences": [
+                    "Strelton emits one event per metric; Sentry batches trace_metric items.",
+                    "Strelton distribution value is an exponential histogram; "
+                    "Sentry emits the raw value.",
+                    "Strelton unit is 'ms'; Sentry's equivalent unit is 'millisecond'.",
+                    "Strelton attributes are under tags; Sentry uses typed attributes.",
+                ],
+            },
+        )
+    except Exception:
+        return Result(
+            "metrics", "ERROR", {}, [{"type": "harness", "message": traceback.format_exc()}]
+        )
+    finally:
+        _close_strelton() if sdk == "strelton" else _close_sentry()
+
+
+def _sample_span_count(sdk: str, rate: float) -> int:
+    sink: Any = StreltonSink() if sdk == "strelton" else SentrySink()
+    try:
+        if sdk == "strelton":
+            _init_strelton(sink, traces_sample_rate=rate)
+            import strelton
+
+            with (
+                strelton.start_transaction("sampled", op="parity"),
+                strelton.start_span("sampled-child", op="parity"),
+            ):
+                pass
+            strelton.flush(2.0)
+            return len(_strelton_spans(sink))
+        sentry_sdk = _init_sentry(sink, traces_sample_rate=rate)
+        with sentry_sdk.start_span(name="sampled"), sentry_sdk.start_span(name="sampled-child"):
+            pass
+        sentry_sdk.flush(2.0)
+        return len(_sentry_spans(sink))
+    finally:
+        _close_strelton() if sdk == "strelton" else _close_sentry()
+
+
+def scenario_sampling(sdk: str) -> Result:
+    try:
+        zero = _sample_span_count(sdk, 0.0)
+        full = _sample_span_count(sdk, 1.0)
+        return Result(
+            "sampling",
+            _status(zero == 0 and full > 0),
+            {"zero_sample_spans": zero, "full_sample_spans": full},
+        )
+    except Exception:
+        return Result(
+            "sampling", "ERROR", {}, [{"type": "harness", "message": traceback.format_exc()}]
+        )
+
+
+def scenario_fastapi(sdk: str) -> Result:
+    sink: Any = StreltonSink() if sdk == "strelton" else SentrySink()
+    try:
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+
+        app = FastAPI()
+
+        @app.get("/ok")
+        def ok() -> dict[str, str]:
+            return {"status": "ok"}
+
+        @app.get("/boom")
+        def boom() -> None:
+            raise RuntimeError("fastapi-parity-exception")
+
+        if sdk == "strelton":
+            _init_strelton(sink)
+            from strelton.integrations.frameworks import fastapi_instrument
+
+            app = fastapi_instrument(app, handler=sink, tracing=True)
+            client = TestClient(app, raise_server_exceptions=False)
+            ok_response = client.get("/ok")
+            boom_response = client.get("/boom")
+            import strelton
+
+            strelton.flush(2.0)
+            events = sink.snapshot()
+            errors = [event for event in events if event.get("event_type") == "exception"]
+            spans = [
+                event
+                for event in events
+                if event.get("event_type") == "span" and event.get("op") == "http.server"
+            ]
+            request_context = any(
+                (event.get("contexts") or {}).get("request") or event.get("request")
+                for event in events
+            )
+        else:
+            from sentry_sdk.integrations.fastapi import FastApiIntegration
+            from sentry_sdk.integrations.starlette import StarletteIntegration
+
+            sentry_sdk = _init_sentry(
+                sink,
+                integrations=[StarletteIntegration(), FastApiIntegration()],
+            )
+            client = TestClient(app, raise_server_exceptions=False)
+            ok_response = client.get("/ok")
+            boom_response = client.get("/boom")
+            sentry_sdk.flush(2.0)
+            events = _sentry_events(sink)
+            errors = [event for event in events if event.get("exception")]
+            spans = _sentry_spans(sink)
+            request_context = any(
+                (event.get("contexts") or {}).get("request") or event.get("request")
+                for event in events
+            )
+        passed = (
+            ok_response.status_code == 200
+            and boom_response.status_code == 500
+            and bool(errors)
+            and bool(spans)
+            and request_context
+        )
+        return Result(
+            "fastapi",
+            _status(passed),
+            {
+                "ok_status": ok_response.status_code,
+                "boom_status": boom_response.status_code,
+                "error_events": len(errors),
+                "server_spans": len(spans),
+                "request_context": request_context,
+            },
+        )
+    except Exception:
+        return Result(
+            "fastapi", "ERROR", {}, [{"type": "harness", "message": traceback.format_exc()}]
+        )
+    finally:
+        _close_strelton() if sdk == "strelton" else _close_sentry()
+
+
+def scenario_retention(sdk: str, *, workers: int, events: int) -> Result:
+    sink: Any = StreltonSink() if sdk == "strelton" else SentrySink()
+    worker_errors: list[dict[str, Any]] = []
+    latencies: list[float] = []
+    accepted: list[str] = []
+    lock = threading.Lock()
+    try:
+        if sdk == "strelton":
+            _init_strelton(sink)
+            import strelton
+
+            capture = strelton.capture_message
+            flush = strelton.flush
+        else:
+            sentry_sdk = _init_sentry(sink, traces_sample_rate=0.0)
+            capture = sentry_sdk.capture_message
+            flush = sentry_sdk.flush
+        per_worker = events // workers
+        remainder = events - per_worker * workers
+        ids = [
+            f"{PREFIX}-{worker}-{index}"
+            for worker in range(workers)
+            for index in range(per_worker + (1 if worker < remainder else 0))
+        ]
+
+        def run(worker: int, worker_ids: list[str]) -> None:
+            local_latencies: list[float] = []
+            local_errors: list[dict[str, Any]] = []
+            local_accepted: list[str] = []
+            for message_id in worker_ids:
+                started = time.perf_counter()
+                try:
+                    capture(f"{message_id} x")
+                    local_accepted.append(message_id)
+                    local_latencies.append((time.perf_counter() - started) * 1000.0)
+                except BaseException as exc:
+                    local_errors.append(_capture_error(worker, "capture", exc))
+            with lock:
+                latencies.extend(local_latencies)
+                accepted.extend(local_accepted)
+                worker_errors.extend(local_errors)
+
+        threads = []
+        for worker in range(workers):
+            worker_ids = [
+                message_id for message_id in ids if message_id.startswith(f"{PREFIX}-{worker}-")
+            ]
+            thread = threading.Thread(target=run, args=(worker, worker_ids))
+            threads.append(thread)
+            thread.start()
+        for thread in threads:
+            thread.join()
+        started = time.perf_counter()
+        flush(30.0)
+        flush_seconds = time.perf_counter() - started
+        messages = _strelton_messages(sink) if sdk == "strelton" else _sentry_messages(sink)
+        expected = set(ids)
+        observed: set[str] = set()
+        duplicates = 0
+        unexpected = 0
+        for event in messages:
+            message_id = _message_text(event).split(" x", 1)[0].strip()
+            if message_id in expected:
+                if message_id in observed:
+                    duplicates += 1
+                observed.add(message_id)
+            elif message_id:
+                unexpected += 1
+        counts = {
+            "submitted": len(ids),
+            "accepted": len(accepted),
+            "emitted": len(messages),
+            "observed": len(observed),
+            "missing": len(expected - observed),
+            "duplicates": duplicates,
+            "unexpected": unexpected,
+        }
+        passed = (
+            counts["missing"] == 0
+            and duplicates == 0
+            and unexpected == 0
+            and len(accepted) == len(ids)
+            and not worker_errors
+        )
+        return Result(
+            "concurrent_retention",
+            _status(passed),
+            {
+                "workers": workers,
+                "counts": counts,
+                "capture_latency_ms": _latency(latencies),
+                "flush_seconds": flush_seconds,
+                "events_per_second": len(observed) / flush_seconds if flush_seconds else 0.0,
+                "worker_errors": worker_errors,
+            },
+            worker_errors,
+        )
+    except Exception:
+        return Result(
+            "concurrent_retention",
+            "ERROR",
+            {},
+            [{"type": "harness", "message": traceback.format_exc()}],
+        )
+    finally:
+        _close_strelton() if sdk == "strelton" else _close_sentry()
+
+
+def scenario_soak(sdk: str, *, seconds: float, workers: int) -> Result:
+    sink: Any = StreltonSink() if sdk == "strelton" else SentrySink()
+    worker_errors: list[dict[str, Any]] = []
+    latencies: list[float] = []
+    submitted: list[str] = []
+    lock = threading.Lock()
+    stop = threading.Event()
+    try:
+        if sdk == "strelton":
+            _init_strelton(sink)
+            import strelton
+
+            capture = strelton.capture_message
+            flush = strelton.flush
+        else:
+            sentry_sdk = _init_sentry(sink, traces_sample_rate=0.0)
+            capture = sentry_sdk.capture_message
+            flush = sentry_sdk.flush
+        before = sink.count()
+        telemetry_before = strelton.get_telemetry() if sdk == "strelton" else {}
+        started = time.perf_counter()
+
+        def run(worker: int) -> None:
+            index = 0
+            local_latencies: list[float] = []
+            local_submitted: list[str] = []
+            local_errors: list[dict[str, Any]] = []
+            while not stop.is_set():
+                message_id = f"soak-{worker}-{index}"
+                index += 1
+                begin = time.perf_counter()
+                try:
+                    capture(f"{message_id} x")
+                    local_submitted.append(message_id)
+                    local_latencies.append((time.perf_counter() - begin) * 1000.0)
+                except BaseException as exc:
+                    local_errors.append(_capture_error(worker, "soak", exc))
+            with lock:
+                submitted.extend(local_submitted)
+                latencies.extend(local_latencies)
+                worker_errors.extend(local_errors)
+
+        threads = [threading.Thread(target=run, args=(worker,)) for worker in range(workers)]
+        for thread in threads:
+            thread.start()
+        time.sleep(seconds)
+        stop.set()
+        for thread in threads:
+            thread.join()
+        elapsed = time.perf_counter() - started
+        flush_started = time.perf_counter()
+        flush(30.0)
+        flush_seconds = time.perf_counter() - flush_started
+        after = sink.count()
+        messages = _strelton_messages(sink) if sdk == "strelton" else _sentry_messages(sink)
+        telemetry_after = strelton.get_telemetry() if sdk == "strelton" else {}
+        telemetry = _telemetry_delta(telemetry_before, telemetry_after) if sdk == "strelton" else {}
+        emitted_ids = {_message_text(event).split(" x", 1)[0].strip() for event in messages}
+        expected = set(submitted)
+        observed = expected & emitted_ids
+        missing = expected - emitted_ids
+        soak_observed = len(observed)
+        passed = not missing and not worker_errors and bool(submitted)
+        return Result(
+            "soak",
+            _status(passed),
+            {
+                "workers": workers,
+                "duration_seconds": seconds,
+                "before_count": before,
+                "after_count": after,
+                "submitted": len(submitted),
+                "soak_observed": soak_observed,
+                "missing": len(missing),
+                "missing_sample": sorted(missing)[:5],
+                "soak_only_events_per_second": soak_observed / elapsed if elapsed else 0.0,
+                "flush_seconds": flush_seconds,
+                "capture_latency_ms": _latency(latencies),
+                "worker_errors": worker_errors,
+                "telemetry": telemetry,
+            },
+            worker_errors,
+        )
+    except Exception:
+        return Result("soak", "ERROR", {}, [{"type": "harness", "message": traceback.format_exc()}])
+    finally:
+        _close_strelton() if sdk == "strelton" else _close_sentry()
+
+
+def scenario_backpressure() -> Result:
+    import strelton
+
+    raised: list[str] = []
+
+    def raising_handler(event: dict[str, Any]) -> None:
+        raised.append(str(event.get("message", "")))
+        raise RuntimeError("consumer failed")
+
+    telemetry: dict[str, Any] = {}
+    try:
+        strelton.init(
+            dsn=DSN,
+            dry_run=True,
+            handler=raising_handler,
+            tracing=False,
+            integrations=[],
+            default_integrations=False,
+            auto_enabling_integrations=False,
+        )
+        strelton.capture_message("raising consumer")
+        raising_flush = strelton.flush(2.0)
+        telemetry = strelton.get_telemetry()
+    finally:
+        _close_strelton()
+
+    slow_sink = StreltonSink()
+    slow_latencies: list[float] = []
+    try:
+        strelton.init(
+            dsn=DSN,
+            dry_run=True,
+            handler=lambda event: (time.sleep(0.002), slow_sink(event)),
+            tracing=False,
+            integrations=[],
+            default_integrations=False,
+            auto_enabling_integrations=False,
+        )
+        for index in range(100):
+            started = time.perf_counter()
+            strelton.capture_message(f"slow-{index}")
+            slow_latencies.append((time.perf_counter() - started) * 1000.0)
+        slow_flush = strelton.flush(5.0)
+    finally:
+        _close_strelton()
+    passed = (
+        len(raised) == 1
+        and raising_flush is True
+        and slow_sink.count() == 100
+        and slow_flush is True
+    )
+    return Result(
+        "backpressure",
+        _status(passed),
+        {
+            "raising_consumer_calls": len(raised),
+            "raising_flush": raising_flush,
+            "raising_dropped": telemetry.get("dropped"),
+            "slow_consumer_events": slow_sink.count(),
+            "slow_capture_latency_ms": _latency(slow_latencies),
+            "slow_flush": slow_flush,
+            "behavior": "handler runs inline; exceptions are counted and dropped; "
+            "slow handlers block capture",
+        },
+    )
+
+
+class _HttpSink:
+    def __init__(self, fail_first: int = 0) -> None:
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        outer = self
+        self.bodies: list[bytes] = []
+        self.statuses: list[int] = []
+        self.lock = threading.Lock()
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, fmt: str, *args: object) -> None:
+                return None
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                body = self.rfile.read(length)
+                with outer.lock:
+                    outer.bodies.append(body)
+                    count = len(outer.bodies)
+                    status = 500 if count <= fail_first else 200
+                    outer.statuses.append(status)
+                response = b"{}"
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(response)))
+                self.end_headers()
+                self.wfile.write(response)
+
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+
+    @property
+    def endpoint(self) -> str:
+        return f"http://127.0.0.1:{self.httpd.server_address[1]}/api/demo/envelope/"
+
+    def __enter__(self) -> _HttpSink:
+        self.thread.start()
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.thread.join(timeout=5)
+
+
+def scenario_retries() -> Result:
+    from strelton.observability.transport import Transport, TransportConfig
+
+    with _HttpSink(fail_first=2) as server:
+        transport = Transport(
+            TransportConfig(
+                endpoint=server.endpoint,
+                mode="thread",
+                workers=1,
+                batch_size=1,
+                wire_format="event",
+                max_retries=3,
+                base_backoff=0.001,
+                max_backoff=0.005,
+            )
+        )
+        try:
+            for index in range(10):
+                transport.send({"event_id": f"retry-{index}", "message": f"retry-{index}"})
+            flushed = transport.flush(10.0)
+            stats = transport.stats()
+        finally:
+            transport.close()
+        event_ids: list[str] = []
+        for status, body in zip(server.statuses, server.bodies):
+            if status != 200:
+                continue
+            try:
+                payload = json.loads(body)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(payload, dict) and payload.get("event_id"):
+                event_ids.append(str(payload["event_id"]))
+        duplicates = len(event_ids) - len(set(event_ids))
+        passed = (
+            flushed is True
+            and stats.get("sent") == 10
+            and stats.get("retries", 0) >= 2
+            and len(set(event_ids)) == 10
+            and duplicates == 0
+        )
+        return Result(
+            "retries_and_duplicates",
+            _status(passed),
+            {
+                "http_attempts": len(server.bodies),
+                "sent": stats.get("sent"),
+                "retries": stats.get("retries"),
+                "failed": stats.get("failed"),
+                "delivered_unique_ids": len(set(event_ids)),
+                "duplicates": duplicates,
+            },
+        )
+
+
+def scenario_lifecycle() -> Result:
+    import strelton
+
+    sink = StreltonSink()
+    stop = threading.Event()
+    errors: list[dict[str, Any]] = []
+    try:
+        strelton.init(
+            dsn=DSN,
+            dry_run=True,
+            handler=lambda event: (time.sleep(0.001), sink(event)),
+            tracing=False,
+            integrations=[],
+            default_integrations=False,
+            auto_enabling_integrations=False,
+            max_queue=500,
+        )
+
+        def producer(worker: int) -> None:
+            index = 0
+            while not stop.is_set():
+                try:
+                    strelton.capture_message(f"lifecycle-{worker}-{index}")
+                    index += 1
+                except BaseException as exc:
+                    errors.append(_capture_error(worker, "lifecycle", exc))
+                    return
+
+        threads = [threading.Thread(target=producer, args=(worker,)) for worker in range(8)]
+        for thread in threads:
+            thread.start()
+        time.sleep(0.15)
+        first_flush_started = time.perf_counter()
+        first_flush = strelton.flush(5.0)
+        first_flush_seconds = time.perf_counter() - first_flush_started
+        stop.set()
+        for thread in threads:
+            thread.join()
+        second_flush = strelton.flush(5.0)
+        close_started = time.perf_counter()
+        close_result = strelton.close(5.0)
+        close_seconds = time.perf_counter() - close_started
+        repeated_flush = strelton.flush(1.0)
+        passed = (
+            first_flush is True
+            and second_flush is True
+            and repeated_flush is True
+            and close_result.get("stopped") is True
+            and close_result.get("shutdown_remaining", 0) == 0
+            and not errors
+        )
+        return Result(
+            "flush_shutdown_under_load",
+            _status(passed),
+            {
+                "events_observed": sink.count(),
+                "first_flush": first_flush,
+                "first_flush_seconds": first_flush_seconds,
+                "second_flush": second_flush,
+                "close": close_result,
+                "close_seconds": close_seconds,
+                "repeated_flush": repeated_flush,
+                "worker_errors": errors,
+            },
+            errors,
+        )
+    except Exception:
+        return Result(
+            "flush_shutdown_under_load",
+            "ERROR",
+            {},
+            [{"type": "harness", "message": traceback.format_exc()}],
+        )
+    finally:
+        _close_strelton()
+
+
+def scenario_event_ids() -> Result:
+    import strelton
+
+    sink = StreltonSink()
+    try:
+        _init_strelton(sink, traces_sample_rate=0.0)
+        for index in range(5000):
+            strelton.capture_message(f"event-id-{index}")
+        strelton.flush(10.0)
+        ids = [str(event.get("event_id")) for event in sink.snapshot() if event.get("event_id")]
+        duplicates = len(ids) - len(set(ids))
+        return Result(
+            "event_id_uniqueness",
+            _status(len(ids) == 5000 and duplicates == 0),
+            {"events": len(ids), "unique": len(set(ids)), "duplicates": duplicates},
+        )
+    finally:
+        _close_strelton()
+
+
+def scenario_scaling(*, events: int) -> Result:
+    import strelton
+
+    rows: list[dict[str, Any]] = []
+    passed = True
+    for workers in (1, 8, 32, 64):
+        sink = StreltonSink()
+        latencies: list[float] = []
+        lock = threading.Lock()
+        errors: list[dict[str, Any]] = []
+        try:
+            _init_strelton(sink, traces_sample_rate=0.0)
+            per_worker = events // workers
+            remainder = events - per_worker * workers
+
+            def run(
+                worker: int,
+                *,
+                per_worker: int = per_worker,
+                remainder: int = remainder,
+                workers: int = workers,
+                lock: threading.Lock = lock,
+                latencies: list[float] = latencies,
+                errors: list[dict[str, Any]] = errors,
+            ) -> None:
+                local: list[float] = []
+                local_errors: list[dict[str, Any]] = []
+                count = per_worker + (1 if worker < remainder else 0)
+                for index in range(count):
+                    started = time.perf_counter()
+                    try:
+                        strelton.capture_message(f"scale-{workers}-{worker}-{index} x")
+                        local.append((time.perf_counter() - started) * 1000.0)
+                    except BaseException as exc:
+                        local_errors.append(_capture_error(worker, "scaling", exc))
+                with lock:
+                    latencies.extend(local)
+                    errors.extend(local_errors)
+
+            threads = [threading.Thread(target=run, args=(worker,)) for worker in range(workers)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+            strelton.flush(30.0)
+            observed = len(
+                [event for event in sink.snapshot() if event.get("event_type") == "message"]
+            )
+            row = {
+                "workers": workers,
+                "submitted": events,
+                "observed": observed,
+                "missing": max(0, events - observed),
+                "capture_latency_ms": _latency(latencies),
+                "worker_errors": errors,
+            }
+            rows.append(row)
+            passed = passed and observed == events and not errors
+        finally:
+            _close_strelton()
+    return Result("strelton_scaling", _status(passed), {"events": events, "rows": rows})
+
+
+def run_checks(sdk: str, *, quick: bool, soak_seconds: float) -> dict[str, Any]:
+    workers = 64 if quick else 100
+    events = 2500 if quick else 10000
+    results = [
+        scenario_exception(sdk),
+        scenario_tracing(sdk),
+        scenario_metrics(sdk),
+        scenario_sampling(sdk),
+        scenario_fastapi(sdk),
+        scenario_retention(sdk, workers=workers, events=events),
+        scenario_soak(sdk, seconds=soak_seconds, workers=8),
+    ]
+    if sdk == "strelton":
+        results.extend(
+            [
+                scenario_backpressure(),
+                scenario_retries(),
+                scenario_lifecycle(),
+                scenario_event_ids(),
+                scenario_scaling(events=2500 if quick else 5000),
+            ]
+        )
+    return {
+        "sdk": sdk,
+        "version": _sdk_version(sdk),
+        "results": [result.as_dict() for result in results],
+    }
+
+
+def _sdk_version(sdk: str) -> str:
+    if sdk == "strelton":
+        import strelton
+
+        return str(getattr(strelton, "__version__", "unknown"))
+    import sentry_sdk
+
+    return str(sentry_sdk.VERSION)
+
+
+def run_bench(sdk: str, *, workers: int, events: int, rep: int) -> dict[str, Any]:
+    sink: Any = StreltonSink(normalize=True) if sdk == "strelton" else SentrySink(normalize=True)
+    latencies: list[float] = []
+    lock = threading.Lock()
+    try:
+        if sdk == "strelton":
+            _init_strelton(sink, traces_sample_rate=0.0)
+            import strelton
+
+            capture = strelton.capture_message
+            flush = strelton.flush
+        else:
+            sentry_sdk = _init_sentry(sink, traces_sample_rate=0.0)
+            capture = sentry_sdk.capture_message
+            flush = sentry_sdk.flush
+        for index in range(100):
+            capture(f"warmup-{index}")
+        flush(10.0)
+        sink.clear()
+        submitted = 0
+        started = time.perf_counter()
+
+        def run(worker: int) -> None:
+            nonlocal submitted
+            local: list[float] = []
+            for index in range(events // workers):
+                begin = time.perf_counter()
+                capture(f"bench-{rep}-{worker}-{index} x")
+                local.append((time.perf_counter() - begin) * 1000.0)
+            with lock:
+                latencies.extend(local)
+                submitted += len(local)
+
+        threads = [threading.Thread(target=run, args=(worker,)) for worker in range(workers)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        api_seconds = time.perf_counter() - started
+        flush_started = time.perf_counter()
+        flushed = flush(30.0)
+        flush_seconds = time.perf_counter() - flush_started
+        emitted = (
+            len(_strelton_messages(sink)) if sdk == "strelton" else len(_sentry_messages(sink))
+        )
+        return {
+            "sdk": sdk,
+            "rep": rep,
+            "workers": workers,
+            "events": submitted,
+            "emitted": emitted,
+            "api_seconds": api_seconds,
+            "api_events_per_second": submitted / api_seconds if api_seconds else 0.0,
+            "flush_seconds": flush_seconds,
+            "end_to_end_seconds": api_seconds + flush_seconds,
+            "end_to_end_events_per_second": emitted / (api_seconds + flush_seconds)
+            if api_seconds + flush_seconds
+            else 0.0,
+            "capture_latency_ms": _latency(latencies),
+            "flushed": flushed,
+        }
+    finally:
+        _close_strelton() if sdk == "strelton" else _close_sentry()
+
+
+def run_memory(sdk: str, *, workers: int, events: int) -> dict[str, Any]:
+    import tracemalloc
+
+    sink: Any = StreltonSink() if sdk == "strelton" else SentrySink()
+    tracemalloc.start()
+    baseline = _rss_mb()
+    try:
+        if sdk == "strelton":
+            _init_strelton(sink, traces_sample_rate=0.0)
+            import strelton
+
+            capture = strelton.capture_message
+            flush = strelton.flush
+        else:
+            sentry_sdk = _init_sentry(sink, traces_sample_rate=0.0)
+            capture = sentry_sdk.capture_message
+            flush = sentry_sdk.flush
+
+        def run(worker: int) -> None:
+            for index in range(events // workers):
+                capture(f"memory-{worker}-{index}")
+
+        threads = [threading.Thread(target=run, args=(worker,)) for worker in range(workers)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        flush(30.0)
+        current, peak = tracemalloc.get_traced_memory()
+        return {
+            "sdk": sdk,
+            "baseline_rss_mb": baseline,
+            "peak_rss_mb": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0,
+            "final_rss_mb": _rss_mb(),
+            "tracemalloc_current_mb": current / (1024.0 * 1024.0),
+            "tracemalloc_peak_mb": peak / (1024.0 * 1024.0),
+            "events": events,
+        }
+    finally:
+        tracemalloc.stop()
+        _close_strelton() if sdk == "strelton" else _close_sentry()
+
+
+def _worker(args: argparse.Namespace) -> int:
+    if args.mode == "checks":
+        payload = run_checks(args.sdk, quick=args.quick, soak_seconds=args.soak)
+    elif args.mode == "bench":
+        payload = run_bench(args.sdk, workers=args.workers, events=args.events, rep=args.rep)
+    elif args.mode == "memory":
+        payload = run_memory(args.sdk, workers=args.workers, events=args.events)
+    else:
+        raise SystemExit(f"unknown worker mode {args.mode}")
+    print(json.dumps(payload, sort_keys=True))
+    return 0
+
+
+def _run_worker(args: list[str]) -> dict[str, Any]:
+    command = [sys.executable, str(Path(__file__).resolve()), *args]
+    environment = os.environ.copy()
+    packages = str(REPO / "packages")
+    tools = str(REPO / "tools")
+    existing = environment.get("PYTHONPATH", "")
+    environment["PYTHONPATH"] = os.pathsep.join(
+        [packages, tools] + ([existing] if existing else [])
+    )
+    completed = subprocess.run(
+        command, capture_output=True, text=True, env=environment, timeout=900
+    )
+    if completed.returncode != 0:
+        raise RuntimeError(f"worker failed: {' '.join(command)}\n{completed.stderr[-4000:]}")
+    lines = [line for line in completed.stdout.splitlines() if line.strip()]
+    return json.loads(lines[-1])
+
+
+def _summarize_bench(runs: list[dict[str, Any]]) -> dict[str, Any]:
+    by_sdk: dict[str, list[dict[str, Any]]] = {}
+    for run in runs:
+        by_sdk.setdefault(run["sdk"], []).append(run)
+    summary: dict[str, Any] = {}
+    for sdk, items in by_sdk.items():
+        summary[sdk] = {
+            "reps": len(items),
+            "api_events_per_second": _latency([item["api_events_per_second"] for item in items]),
+            "end_to_end_events_per_second": _latency(
+                [item["end_to_end_events_per_second"] for item in items]
+            ),
+            "api_seconds": _latency([item["api_seconds"] for item in items]),
+            "flush_seconds": _latency([item["flush_seconds"] for item in items]),
+            "emitted": [item["emitted"] for item in items],
+            "outliers": [
+                item
+                for item in items
+                if item["api_seconds"]
+                > 2 * statistics.fmean([other["api_seconds"] for other in items])
+            ],
+        }
+    return summary
+
+
+def run_parent(args: argparse.Namespace) -> dict[str, Any]:
+    random.seed(args.seed)
+    checks = {
+        sdk: _run_worker(
+            [
+                "--worker",
+                "--mode",
+                "checks",
+                "--sdk",
+                sdk,
+                "--quick" if args.quick else "--full",
+                "--soak",
+                str(args.soak),
+            ]
+        )
+        for sdk in ("strelton", "sentry")
+    }
+    order = [sdk for sdk in ("strelton", "sentry") for _ in range(args.reps)]
+    random.shuffle(order)
+    reps = [
+        _run_worker(
+            [
+                "--worker",
+                "--mode",
+                "bench",
+                "--sdk",
+                sdk,
+                "--rep",
+                str(rep),
+                "--workers",
+                str(args.bench_workers),
+                "--events",
+                str(args.bench_events),
+            ]
+        )
+        for rep, sdk in enumerate(order)
+    ]
+    memory = {
+        sdk: _run_worker(
+            [
+                "--worker",
+                "--mode",
+                "memory",
+                "--sdk",
+                sdk,
+                "--workers",
+                str(args.bench_workers),
+                "--events",
+                str(args.memory_events),
+            ]
+        )
+        for sdk in ("strelton", "sentry")
+    }
+    return {
+        "environment": {
+            "python": sys.version,
+            "platform": platform.platform(),
+            "cpu_count": os.cpu_count(),
+            "cwd": str(REPO),
+        },
+        "checks": checks,
+        "bench": {"order": order, "runs": reps, "summary": _summarize_bench(reps)},
+        "memory": memory,
+    }
+
+
+def render_markdown(report: dict[str, Any]) -> str:
+    lines = [
+        "# Strelton / Sentry parity report",
+        "",
+        "Generated by `tools/parity_harness.py`.",
+        "",
+        "## Environment",
+        "",
+    ]
+    env = report["environment"]
+    lines.extend(
+        [
+            f"- Python: `{env['python'].splitlines()[0]}`",
+            f"- Platform: `{env['platform']}`",
+            f"- CPU count: {env['cpu_count']}",
+            f"- Command: `{env.get('command', '')}`",
+            "",
+            "## Per-SDK status",
+            "",
+            "| SDK | Version | Check | Status |",
+            "|---|---|---|---|",
+        ]
+    )
+    for sdk, data in report["checks"].items():
+        for result in data["results"]:
+            lines.append(f"| {sdk} | {data['version']} | {result['name']} | {result['status']} |")
+    lines.extend(["", "## Counts and worker diagnostics", ""])
+    for sdk, data in report["checks"].items():
+        for result in data["results"]:
+            if result["name"] in {"concurrent_retention", "soak", "flush_shutdown_under_load"}:
+                lines.extend(
+                    [
+                        f"### {sdk} / {result['name']}",
+                        "",
+                        "```json",
+                        json.dumps(result["details"], indent=2, sort_keys=True),
+                        "```",
+                        "",
+                    ]
+                )
+    lines.extend(
+        [
+            "",
+            "## Strelton scaling",
+            "",
+            "| Workers | Submitted | Observed | Missing | p50 ms | p95 ms | p99 ms |",
+            "|---:|---:|---:|---:|---:|---:|---:|",
+        ]
+    )
+    for _sdk, data in report["checks"].items():
+        for result in data["results"]:
+            if result["name"] != "strelton_scaling":
+                continue
+            for row in result["details"]["rows"]:
+                latency = row["capture_latency_ms"]
+                lines.append(
+                    f"| {row['workers']} | {row['submitted']} | {row['observed']} | "
+                    f"{row['missing']} | {latency['p50']:.4f} | {latency['p95']:.4f} | "
+                    f"{latency['p99']:.4f} |"
+                )
+    lines.extend(
+        [
+            "",
+            "## Benchmark",
+            "",
+            "| SDK | Reps | API events/s p50 | API events/s p95 | "
+            "E2E events/s p50 | API seconds p50 | Flush seconds p50 |",
+            "|---|---:|---:|---:|---:|---:|---:|",
+        ]
+    )
+    for sdk, summary in report["bench"]["summary"].items():
+        lines.append(
+            f"| {sdk} | {summary['reps']} | {summary['api_events_per_second']['p50']:.1f} | "
+            f"{summary['api_events_per_second']['p95']:.1f} | "
+            f"{summary['end_to_end_events_per_second']['p50']:.1f} | "
+            f"{summary['api_seconds']['p50']:.3f} | "
+            f"{summary['flush_seconds']['p50']:.3f} |"
+        )
+    lines.extend(
+        [
+            "",
+            f"Execution order: `{', '.join(report['bench']['order'])}`.",
+            "",
+            "## Memory",
+            "",
+            "| SDK | Baseline RSS MB | Peak RSS MB | Final RSS MB | tracemalloc peak MB |",
+            "|---|---:|---:|---:|---:|",
+        ]
+    )
+    for sdk, memory in report["memory"].items():
+        lines.append(
+            f"| {sdk} | {memory['baseline_rss_mb']:.1f} | {memory['peak_rss_mb']:.1f} | "
+            f"{memory['final_rss_mb']:.1f} | {memory['tracemalloc_peak_mb']:.1f} |"
+        )
+    lines.extend(
+        [
+            "",
+            "## Tracing and metrics evidence",
+            "",
+            "The JSON report contains the emitted span parent/child linkage, the",
+            "Sentry 3.1.0 `start_span` signature, FastAPI integration status, and",
+            "normalized metric names, types, values and units for both SDKs.",
+            "",
+            "## Known limitations",
+            "",
+            "- Callback-level capture does not prove backend ingestion.",
+            "- Sentry and Strelton payload formats differ; metric semantics are mapped, "
+            "not identical.",
+            "- Worker failures are reported with full tracebacks and fail the affected check.",
+            "- Disabled-capture allocation overhead was not measured separately from "
+            "normal capture.",
+            "- The benchmark uses one local capture adapter per SDK; "
+            "network and backend costs are excluded.",
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--worker", action="store_true")
+    parser.add_argument("--mode", choices=("checks", "bench", "memory"))
+    parser.add_argument("--sdk", choices=("strelton", "sentry"))
+    parser.add_argument("--quick", action="store_true")
+    parser.add_argument("--full", action="store_true")
+    parser.add_argument("--soak", type=float, default=10.0)
+    parser.add_argument("--reps", type=int, default=5)
+    parser.add_argument("--bench-workers", type=int, default=8)
+    parser.add_argument("--bench-events", type=int, default=2500)
+    parser.add_argument("--memory-events", type=int, default=5000)
+    parser.add_argument("--workers", type=int, default=8)
+    parser.add_argument("--events", type=int, default=2500)
+    parser.add_argument("--rep", type=int, default=0)
+    parser.add_argument("--seed", type=int, default=7)
+    parser.add_argument("--output", default="docs/workbook/PARITY-REPORT.json")
+    parser.add_argument("--markdown", default="docs/workbook/PARITY-REPORT.md")
+    args = parser.parse_args(argv)
+    if args.worker:
+        return _worker(args)
+    if not args.full and not args.quick:
+        args.quick = True
+    report = run_parent(args)
+    report["environment"]["command"] = " ".join(sys.argv)
+    output = Path(args.output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(report, indent=2, sort_keys=True), encoding="utf-8")
+    markdown = Path(args.markdown)
+    markdown.parent.mkdir(parents=True, exist_ok=True)
+    markdown.write_text(render_markdown(report), encoding="utf-8")
+    print(output)
+    print(markdown)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

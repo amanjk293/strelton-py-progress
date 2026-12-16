@@ -141,3 +141,27 @@ profiling, sessions, trace propagation, list fingerprints, cron check-ins,
 HTTP server span attributes and rate-limit parsing. The existing facade,
 filter, attachment, metric, log, trace, session, profiling, scope, jobs,
 schedulers and transport drills remain green.
+
+## Corrected parity harness
+
+`tools/parity_harness.py` runs Strelton and Sentry 3.1.0 in separate
+processes. It classifies exceptions by the emitted `event_type`, uses nested
+`sentry_sdk.start_span()` calls for Sentry tracing, isolates soak counters,
+retains full worker tracebacks, and reports submitted, accepted, emitted,
+observed, missing and duplicate event counts.
+
+Run it with both SDKs available:
+
+```bash
+PYTHONPATH=packages:tools uv run --python 3.13 \
+  --with 'sentry-sdk==3.1.0' --with fastapi --with httpx \
+  python tools/parity_harness.py --full
+```
+
+The command writes `docs/workbook/PARITY-REPORT.json` and
+`docs/workbook/PARITY-REPORT.md`. Each SDK runs in a fresh process, benchmark
+repetitions are randomized, and memory is measured per process. The harness
+uses callback-level transports, so it does not prove backend ingestion.
+Metric payloads are mapped, not semantically identical: Strelton emits an
+exponential histogram and `ms`; Sentry emits the raw distribution value and
+`millisecond`.

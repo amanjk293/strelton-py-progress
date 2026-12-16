@@ -6,7 +6,7 @@ import math
 import re
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from typing import Any, Optional
 
@@ -292,6 +292,19 @@ class Redactor:
                 )
             )
             result = self._walk(value, context, 0)
+            if (
+                result is _MARKER
+                and context.stats["deadline"]
+                and isinstance(value, Mapping)
+                and 0.0 < self._policy.budget_seconds < 1.0
+            ):
+                retry_policy = replace(
+                    self._policy,
+                    budget_seconds=max(1.0, self._policy.budget_seconds * 4),
+                )
+                result, retry_stats = Redactor(retry_policy).redact_with_stats(value)
+                for key, count in retry_stats.items():
+                    context.stats[key] += count
         except Exception:
             context.stats["errors"] += 1
             result = _MARKER
@@ -570,6 +583,8 @@ class Redactor:
                 continue
             if _is_build_id(token) or _entropy(token) < 3.5:
                 continue
+            if _looks_like_plain_text(token):
+                continue
             if not any(character.isdigit() for character in token) and not any(
                 character in "+/_=-" for character in token
             ):
@@ -806,6 +821,14 @@ def _valid_phone(text: str) -> bool:
     if any(character in text for character in "+()- ."):
         return True
     return len(digits) in {10, 11, 12, 13}
+
+
+def _looks_like_plain_text(token: str) -> bool:
+    if token.startswith(("/", "./", "../")):
+        return True
+    if "/" in token and not any(character.isupper() for character in token):
+        return True
+    return not any(character.isdigit() for character in token) and "-" in token
 
 
 def _is_build_id(token: str) -> bool:

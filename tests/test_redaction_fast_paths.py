@@ -30,8 +30,26 @@ def test_zero_budget_fails_closed():
 def test_repeated_long_string_uses_same_redacted_value():
     redactor = Redactor(RedactionPolicy())
     text = "card 4111 1111 1111 1111 " + "x" * 128
-    result = redactor.redact(
-        {"message": text, "exception": {"values": [{"value": text}]}}
-    )
+    result = redactor.redact({"message": text, "exception": {"values": [{"value": text}]}})
     assert result["message"] == result["exception"]["values"][0]["value"]
     assert "4111 1111 1111 1111" not in result["message"]
+
+
+def test_plain_hyphenated_text_and_paths_are_preserved():
+    redactor = Redactor(RedactionPolicy())
+    assert redactor.redact("strelton-parity-exception") == "strelton-parity-exception"
+    path = "/workspace/strelton-stage1/<stdin>"
+    assert redactor.redact(path) == path
+
+
+def test_deadline_retry_preserves_top_level_event_mapping() -> None:
+    from strelton.core.redaction import RedactionPolicy, redact_with_stats
+
+    result, stats = redact_with_stats(
+        {"message": "soak-1-11286 x", "password": "secret-value"},
+        RedactionPolicy(budget_seconds=1e-12),
+    )
+    assert isinstance(result, dict)
+    assert result["message"] == "soak-1-11286 x"
+    assert result["password"] == "[Filtered]"
+    assert stats["deadline"] >= 1

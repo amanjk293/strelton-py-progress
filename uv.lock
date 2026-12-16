@@ -39261,7 +39261,7 @@ provides-extras = ["django", "fastapi", "flask", "starlette", "aiohttp", "sanic"
 
 [[package]]
 name = "strelton-workspace"
-version = "1.5.1"
+version = "1.5.2"
 source = { virtual = "." }
 
 [[package]]

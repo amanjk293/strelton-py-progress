@@ -8,6 +8,19 @@ Entries are newest first and describe work landed in this repository.
 
 ## Unreleased
 
+### Added
+
+- A fresh-process Strelton/Sentry parity harness with corrected exception
+  classification, Sentry 3.1 nested spans, isolated soak counters, full worker
+  tracebacks, per-phase event accounting, repeated fair benchmarks and
+  separate-process memory measurements.
+
+### Fixed
+
+- Entropy redaction preserves ordinary hyphenated text and source paths while
+  still removing credential-shaped values. A deadline hit during redaction
+  retries once instead of dropping the whole event under load.
+
 ## [1.5.2] - 2026-12-13
 
 ### Added

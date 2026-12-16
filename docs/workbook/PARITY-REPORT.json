@@ -1,0 +1,857 @@
+{
+  "bench": {
+    "order": [
+      "sentry",
+      "strelton",
+      "strelton",
+      "strelton",
+      "sentry",
+      "strelton",
+      "sentry",
+      "sentry",
+      "strelton",
+      "sentry"
+    ],
+    "runs": [
+      {
+        "api_events_per_second": 633.4239049235617,
+        "api_seconds": 3.9404891110025346,
+        "capture_latency_ms": {
+          "count": 2496.0,
+          "max": 29.257861999212764,
+          "mean": 12.492745198735578,
+          "min": 1.708320007310249,
+          "p50": 12.229681000462733,
+          "p95": 18.531761001213454,
+          "p99": 21.396740994532593
+        },
+        "emitted": 2496,
+        "end_to_end_events_per_second": 633.4144193520805,
+        "end_to_end_seconds": 3.940548121012398,
+        "events": 2496,
+        "flush_seconds": 5.901000986341387e-05,
+        "flushed": null,
+        "rep": 0,
+        "sdk": "sentry",
+        "workers": 8
+      },
+      {
+        "api_events_per_second": 15131.245275807172,
+        "api_seconds": 0.16495668099378236,
+        "capture_latency_ms": {
+          "count": 2496.0,
+          "max": 37.596002002828754,
+          "mean": 0.19641678416822592,
+          "min": 0.05156001134309918,
+          "p50": 0.06040999141987413,
+          "p95": 0.09203000809065998,
+          "p99": 4.277810003259219
+        },
+        "emitted": 2496,
+        "end_to_end_events_per_second": 15113.975086388422,
+        "end_to_end_seconds": 0.165145170991309,
+        "events": 2496,
+        "flush_seconds": 0.00018848999752663076,
+        "flushed": true,
+        "rep": 1,
+        "sdk": "strelton",
+        "workers": 8
+      },
+      {
+        "api_events_per_second": 14262.77555977645,
+        "api_seconds": 0.1750010010000551,
+        "capture_latency_ms": {
+          "count": 2496.0,
+          "max": 18.569751002360135,
+          "mean": 0.14197939256705583,
+          "min": 0.05258999590296298,
+          "p50": 0.06266999116633087,
+          "p95": 0.10102000669576228,
+          "p99": 4.404260005685501
+        },
+        "emitted": 2496,
+        "end_to_end_events_per_second": 14248.535247389022,
+        "end_to_end_seconds": 0.17517590100760572,
+        "events": 2496,
+        "flush_seconds": 0.00017490000755060464,
+        "flushed": true,
+        "rep": 2,
+        "sdk": "strelton",
+        "workers": 8
+      },
+      {
+        "api_events_per_second": 14636.791879887223,
+        "api_seconds": 0.17052917199907824,
+        "capture_latency_ms": {
+          "count": 2496.0,
+          "max": 30.095032008830458,
+          "mean": 0.16557593251794364,
+          "min": 0.0514699931954965,
+          "p50": 0.060999998822808266,
+          "p95": 0.10162999387830496,
+          "p99": 4.325329995481297
+        },
+        "emitted": 2496,
+        "end_to_end_events_per_second": 14620.247677679998,
+        "end_to_end_seconds": 0.17072214199288283,
+        "events": 2496,
+        "flush_seconds": 0.00019296999380458146,
+        "flushed": true,
+        "rep": 3,
+        "sdk": "strelton",
+        "workers": 8
+      },
+      {
+        "api_events_per_second": 648.308775973831,
+        "api_seconds": 3.8500172950007254,
+        "capture_latency_ms": {
+          "count": 2496.0,
+          "max": 25.421772006666288,
+          "mean": 12.25925413383522,
+          "min": 1.4463200059253722,
+          "p50": 12.059051005053334,
+          "p95": 18.05145099933725,
+          "p99": 20.980770990718156
+        },
+        "emitted": 2496,
+        "end_to_end_events_per_second": 648.2992266521524,
+        "end_to_end_seconds": 3.8500740050076274,
+        "events": 2496,
+        "flush_seconds": 5.671000690199435e-05,
+        "flushed": null,
+        "rep": 4,
+        "sdk": "sentry",
+        "workers": 8
+      },
+      {
+        "api_events_per_second": 14825.16365615699,
+        "api_seconds": 0.16836239099211525,
+        "capture_latency_ms": {
+          "count": 2496.0,
+          "max": 29.35518200683873,
+          "mean": 0.13406482840321424,
+          "min": 0.051520008128136396,
+          "p50": 0.0617199984844774,
+          "p95": 0.0921700120670721,
+          "p99": 4.123859995161183
+        },
+        "emitted": 2496,
+        "end_to_end_events_per_second": 14807.910872591667,
+        "end_to_end_seconds": 0.16855855099856853,
+        "events": 2496,
+        "flush_seconds": 0.00019616000645328313,
+        "flushed": true,
+        "rep": 5,
+        "sdk": "strelton",
+        "workers": 8
+      },
+      {
+        "api_events_per_second": 623.6541970009704,
+        "api_seconds": 4.002217914996436,
+        "capture_latency_ms": {
+          "count": 2496.0,
+          "max": 33.40938201290555,
+          "mean": 12.679443396237753,
+          "min": 1.1216900020372123,
+          "p50": 12.373121004202403,
+          "p95": 19.3465210031718,
+          "p99": 23.663742002099752
+        },
+        "emitted": 2496,
+        "end_to_end_events_per_second": 623.6423637121461,
+        "end_to_end_seconds": 4.002293854995514,
+        "events": 2496,
+        "flush_seconds": 7.593999907840043e-05,
+        "flushed": null,
+        "rep": 6,
+        "sdk": "sentry",
+        "workers": 8
+      },
+      {
+        "api_events_per_second": 639.2261922708652,
+        "api_seconds": 3.904721099010203,
+        "capture_latency_ms": {
+          "count": 2496.0,
+          "max": 29.41750199533999,
+          "mean": 12.402400053279285,
+          "min": 1.0789499938255176,
+          "p50": 12.042810005368665,
+          "p95": 18.871881999075413,
+          "p99": 22.34761099680327
+        },
+        "emitted": 2496,
+        "end_to_end_events_per_second": 639.2161883555528,
+        "end_to_end_seconds": 3.904782209006953,
+        "events": 2496,
+        "flush_seconds": 6.110999675001949e-05,
+        "flushed": null,
+        "rep": 7,
+        "sdk": "sentry",
+        "workers": 8
+      },
+      {
+        "api_events_per_second": 14683.131061196395,
+        "api_seconds": 0.16999099099484738,
+        "capture_latency_ms": {
+          "count": 2496.0,
+          "max": 29.90254199539777,
+          "mean": 0.19502547791442992,
+          "min": 0.05132000660523772,
+          "p50": 0.06123000639490783,
+          "p95": 0.09823001164477319,
+          "p99": 4.35577001189813
+        },
+        "emitted": 2496,
+        "end_to_end_events_per_second": 14668.025645077969,
+        "end_to_end_seconds": 0.17016605100070592,
+        "events": 2496,
+        "flush_seconds": 0.00017506000585854053,
+        "flushed": true,
+        "rep": 8,
+        "sdk": "strelton",
+        "workers": 8
+      },
+      {
+        "api_events_per_second": 621.0854515544638,
+        "api_seconds": 4.018770676004351,
+        "capture_latency_ms": {
+          "count": 2496.0,
+          "max": 35.49008199479431,
+          "mean": 12.779795754107536,
+          "min": 1.101879999623634,
+          "p50": 12.494630995206535,
+          "p95": 19.20768100535497,
+          "p99": 22.385350996046327
+        },
+        "emitted": 2496,
+        "end_to_end_events_per_second": 621.0753722201158,
+        "end_to_end_seconds": 4.0188358960003825,
+        "events": 2496,
+        "flush_seconds": 6.521999603137374e-05,
+        "flushed": null,
+        "rep": 9,
+        "sdk": "sentry",
+        "workers": 8
+      }
+    ],
+    "summary": {
+      "sentry": {
+        "api_events_per_second": {
+          "count": 5.0,
+          "max": 648.308775973831,
+          "mean": 633.1397043447384,
+          "min": 621.0854515544638,
+          "p50": 633.4239049235617,
+          "p95": 648.308775973831,
+          "p99": 648.308775973831
+        },
+        "api_seconds": {
+          "count": 5.0,
+          "max": 4.018770676004351,
+          "mean": 3.94324321920285,
+          "min": 3.8500172950007254,
+          "p50": 3.9404891110025346,
+          "p95": 4.018770676004351,
+          "p99": 4.018770676004351
+        },
+        "emitted": [
+          2496,
+          2496,
+          2496,
+          2496,
+          2496
+        ],
+        "end_to_end_events_per_second": {
+          "count": 5.0,
+          "max": 648.2992266521524,
+          "mean": 633.1295140584095,
+          "min": 621.0753722201158,
+          "p50": 633.4144193520805,
+          "p95": 648.2992266521524,
+          "p99": 648.2992266521524
+        },
+        "flush_seconds": {
+          "count": 5.0,
+          "max": 7.593999907840043e-05,
+          "mean": 6.359800172504038e-05,
+          "min": 5.671000690199435e-05,
+          "p50": 6.110999675001949e-05,
+          "p95": 7.593999907840043e-05,
+          "p99": 7.593999907840043e-05
+        },
+        "outliers": [],
+        "reps": 5
+      },
+      "strelton": {
+        "api_events_per_second": {
+          "count": 5.0,
+          "max": 15131.245275807172,
+          "mean": 14707.821486564844,
+          "min": 14262.77555977645,
+          "p50": 14683.131061196395,
+          "p95": 15131.245275807172,
+          "p99": 15131.245275807172
+        },
+        "api_seconds": {
+          "count": 5.0,
+          "max": 0.1750010010000551,
+          "mean": 0.16976804719597566,
+          "min": 0.16495668099378236,
+          "p50": 0.16999099099484738,
+          "p95": 0.1750010010000551,
+          "p99": 0.1750010010000551
+        },
+        "emitted": [
+          2496,
+          2496,
+          2496,
+          2496,
+          2496
+        ],
+        "end_to_end_events_per_second": {
+          "count": 5.0,
+          "max": 15113.975086388422,
+          "mean": 14691.738905825416,
+          "min": 14248.535247389022,
+          "p50": 14668.025645077969,
+          "p95": 15113.975086388422,
+          "p99": 15113.975086388422
+        },
+        "flush_seconds": {
+          "count": 5.0,
+          "max": 0.00019616000645328313,
+          "mean": 0.0001855160022387281,
+          "min": 0.00017490000755060464,
+          "p50": 0.00018848999752663076,
+          "p95": 0.00019616000645328313,
+          "p99": 0.00019616000645328313
+        },
+        "outliers": [],
+        "reps": 5
+      }
+    }
+  },
+  "checks": {
+    "sentry": {
+      "results": [
+        {
+          "details": {
+            "event_type": null,
+            "exception_message": "strelton-parity-exception",
+            "exception_type": "RuntimeError",
+            "matching_events": 1
+          },
+          "errors": [],
+          "name": "exception_classification",
+          "status": "PASS"
+        },
+        {
+          "details": {
+            "api_signature": "(**kwargs: 'Any') -> 'Span'",
+            "child_parent_span_id": "8c30824a404cd8d4",
+            "child_trace_id": "12cab40642824b0c9ba19b6023ae8666",
+            "live_context": {
+              "child_parent_span_id": "8c30824a404cd8d4",
+              "child_span_id": "945c1d811e0fd106",
+              "parent_span_id": "8c30824a404cd8d4",
+              "trace_id": "12cab40642824b0c9ba19b6023ae8666"
+            },
+            "parent_span_id": "8c30824a404cd8d4",
+            "payload_names": [
+              "parity-child",
+              "parity-parent"
+            ],
+            "span_count": 2,
+            "span_item_types": [
+              "span"
+            ],
+            "trace_id": "12cab40642824b0c9ba19b6023ae8666"
+          },
+          "errors": [],
+          "name": "tracing",
+          "status": "PASS"
+        },
+        {
+          "details": {
+            "differences": [
+              "Strelton emits one event per metric; Sentry batches trace_metric items.",
+              "Strelton distribution value is an exponential histogram; Sentry emits the raw value.",
+              "Strelton unit is 'ms'; Sentry's equivalent unit is 'millisecond'.",
+              "Strelton attributes are under tags; Sentry uses typed attributes."
+            ],
+            "metrics": [
+              {
+                "attributes": {
+                  "route": "/",
+                  "server.address": "runtime-nbcjyfaztbbygxjc-79b44b9c8c-kb7c8"
+                },
+                "name": "parity.requests",
+                "type": "counter",
+                "unit": null,
+                "value": 1.0
+              },
+              {
+                "attributes": {
+                  "server.address": "runtime-nbcjyfaztbbygxjc-79b44b9c8c-kb7c8",
+                  "worker": "a"
+                },
+                "name": "parity.queue",
+                "type": "gauge",
+                "unit": null,
+                "value": 3.0
+              },
+              {
+                "attributes": {
+                  "route": "/",
+                  "server.address": "runtime-nbcjyfaztbbygxjc-79b44b9c8c-kb7c8"
+                },
+                "name": "parity.latency",
+                "type": "distribution",
+                "unit": "millisecond",
+                "value": 12.5
+              }
+            ],
+            "unit": "millisecond"
+          },
+          "errors": [],
+          "name": "metrics",
+          "status": "PASS"
+        },
+        {
+          "details": {
+            "full_sample_spans": 2,
+            "zero_sample_spans": 0
+          },
+          "errors": [],
+          "name": "sampling",
+          "status": "PASS"
+        },
+        {
+          "details": {
+            "boom_status": 500,
+            "error_events": 1,
+            "ok_status": 200,
+            "request_context": true,
+            "server_spans": 2
+          },
+          "errors": [],
+          "name": "fastapi",
+          "status": "PASS"
+        },
+        {
+          "details": {
+            "capture_latency_ms": {
+              "count": 10000.0,
+              "max": 448.43861999106593,
+              "mean": 166.616834506586,
+              "min": 4.647459994885139,
+              "p50": 162.4949109973386,
+              "p95": 261.21115700516384,
+              "p99": 312.63615100760944
+            },
+            "counts": {
+              "accepted": 10000,
+              "duplicates": 0,
+              "emitted": 10000,
+              "missing": 0,
+              "observed": 10000,
+              "submitted": 10000,
+              "unexpected": 0
+            },
+            "events_per_second": 179372189.25789413,
+            "flush_seconds": 5.575000250246376e-05,
+            "worker_errors": [],
+            "workers": 100
+          },
+          "errors": [],
+          "name": "concurrent_retention",
+          "status": "PASS"
+        },
+        {
+          "details": {
+            "after_count": 37466,
+            "before_count": 0,
+            "capture_latency_ms": {
+              "count": 37466.0,
+              "max": 562.6516570046078,
+              "mean": 12.8120744603433,
+              "min": 1.0751000081654638,
+              "p50": 12.053220998495817,
+              "p95": 18.42753100208938,
+              "p99": 22.020652002538554
+            },
+            "duration_seconds": 60.0,
+            "flush_seconds": 6.516999565064907e-05,
+            "missing": 0,
+            "missing_sample": [],
+            "soak_observed": 37466,
+            "soak_only_events_per_second": 624.2905930765063,
+            "submitted": 37466,
+            "telemetry": {},
+            "worker_errors": [],
+            "workers": 8
+          },
+          "errors": [],
+          "name": "soak",
+          "status": "PASS"
+        }
+      ],
+      "sdk": "sentry",
+      "version": "3.1.0"
+    },
+    "strelton": {
+      "results": [
+        {
+          "details": {
+            "event_type": "exception",
+            "exception_message": "strelton-parity-exception",
+            "exception_type": "RuntimeError",
+            "matching_events": 1
+          },
+          "errors": [],
+          "name": "exception_classification",
+          "status": "PASS"
+        },
+        {
+          "details": {
+            "api_signature": "strelton.start_transaction/start_span",
+            "child_parent_span_id": "07061658e89d4ba0",
+            "child_trace_id": "0e2a3948887e3958bbb17a90a4165446",
+            "live_context": {
+              "child_parent_span_id": "07061658e89d4ba0",
+              "child_span_id": "4b2ac0ec12d2bf53",
+              "parent_span_id": "07061658e89d4ba0",
+              "trace_id": "0e2a3948887e3958bbb17a90a4165446"
+            },
+            "parent_span_id": "07061658e89d4ba0",
+            "payload_names": [
+              "parity-child",
+              "parity-parent"
+            ],
+            "span_count": 2,
+            "span_item_types": [
+              "span"
+            ],
+            "trace_id": "0e2a3948887e3958bbb17a90a4165446"
+          },
+          "errors": [],
+          "name": "tracing",
+          "status": "PASS"
+        },
+        {
+          "details": {
+            "differences": [
+              "Strelton emits one event per metric; Sentry batches trace_metric items.",
+              "Strelton distribution value is an exponential histogram; Sentry emits the raw value.",
+              "Strelton unit is 'ms'; Sentry's equivalent unit is 'millisecond'.",
+              "Strelton attributes are under tags; Sentry uses typed attributes."
+            ],
+            "metrics": [
+              {
+                "attributes": {
+                  "route": "/"
+                },
+                "name": "parity.requests",
+                "type": "counter",
+                "unit": null,
+                "value": 1.0
+              },
+              {
+                "attributes": {
+                  "worker": "a"
+                },
+                "name": "parity.queue",
+                "type": "gauge",
+                "unit": null,
+                "value": 3.0
+              },
+              {
+                "attributes": {
+                  "route": "/"
+                },
+                "name": "parity.latency",
+                "type": "distribution",
+                "unit": "ms",
+                "value": {
+                  "buckets": 1,
+                  "count": 1,
+                  "exemplars": 1,
+                  "max": 12.5,
+                  "min": 12.5,
+                  "sum": 12.5
+                }
+              }
+            ],
+            "unit": "ms"
+          },
+          "errors": [],
+          "name": "metrics",
+          "status": "PASS"
+        },
+        {
+          "details": {
+            "full_sample_spans": 2,
+            "zero_sample_spans": 0
+          },
+          "errors": [],
+          "name": "sampling",
+          "status": "PASS"
+        },
+        {
+          "details": {
+            "boom_status": 500,
+            "error_events": 1,
+            "ok_status": 200,
+            "request_context": true,
+            "server_spans": 2
+          },
+          "errors": [],
+          "name": "fastapi",
+          "status": "PASS"
+        },
+        {
+          "details": {
+            "capture_latency_ms": {
+              "count": 10000.0,
+              "max": 8.91766999848187,
+              "mean": 0.05976206168561475,
+              "min": 0.034590004361234605,
+              "p50": 0.03903999458998442,
+              "p95": 0.06133998977020383,
+              "p99": 0.10371999815106392
+            },
+            "counts": {
+              "accepted": 10000,
+              "duplicates": 0,
+              "emitted": 10000,
+              "missing": 0,
+              "observed": 10000,
+              "submitted": 10000,
+              "unexpected": 0
+            },
+            "events_per_second": 66255877.80595345,
+            "flush_seconds": 0.0001509300054749474,
+            "worker_errors": [],
+            "workers": 100
+          },
+          "errors": [],
+          "name": "concurrent_retention",
+          "status": "PASS"
+        },
+        {
+          "details": {
+            "after_count": 1242274,
+            "before_count": 0,
+            "capture_latency_ms": {
+              "count": 1242274.0,
+              "max": 923.1974910071585,
+              "mean": 0.3871070005731575,
+              "min": 0.034290002076886594,
+              "p50": 0.03955001011490822,
+              "p95": 0.0664100080030039,
+              "p99": 18.982171997777186
+            },
+            "duration_seconds": 60.0,
+            "flush_seconds": 0.00019269000040367246,
+            "missing": 0,
+            "missing_sample": [],
+            "soak_observed": 1242274,
+            "soak_only_events_per_second": 20608.452097412304,
+            "submitted": 1242274,
+            "telemetry": {
+              "counters": {
+                "events_enqueued": 1242274
+              },
+              "drops": {}
+            },
+            "worker_errors": [],
+            "workers": 8
+          },
+          "errors": [],
+          "name": "soak",
+          "status": "PASS"
+        },
+        {
+          "details": {
+            "behavior": "handler runs inline; exceptions are counted and dropped; slow handlers block capture",
+            "raising_consumer_calls": 1,
+            "raising_dropped": null,
+            "raising_flush": true,
+            "slow_capture_latency_ms": {
+              "count": 100.0,
+              "max": 2.1842099959030747,
+              "mean": 2.1391675499035046,
+              "min": 2.1217600005911663,
+              "p50": 2.136619994416833,
+              "p95": 2.162959994166158,
+              "p99": 2.173360000597313
+            },
+            "slow_consumer_events": 100,
+            "slow_flush": true
+          },
+          "errors": [],
+          "name": "backpressure",
+          "status": "PASS"
+        },
+        {
+          "details": {
+            "delivered_unique_ids": 10,
+            "duplicates": 0,
+            "failed": 0,
+            "http_attempts": 12,
+            "retries": 2,
+            "sent": 10
+          },
+          "errors": [],
+          "name": "retries_and_duplicates",
+          "status": "PASS"
+        },
+        {
+          "details": {
+            "close": {
+              "delivered": 1065,
+              "drop_reasons": {},
+              "dropped": 0,
+              "elapsed": 0.0001,
+              "flushed": true,
+              "lossless": true,
+              "ok": true,
+              "pending": 0,
+              "queued": 0,
+              "rejected": 0,
+              "remaining": 0,
+              "shutdown_remaining": 0,
+              "spans_pending": 0,
+              "spool_preserved": 0,
+              "stopped": true,
+              "timed_out": false
+            },
+            "close_seconds": 0.00013394000416155905,
+            "events_observed": 1065,
+            "first_flush": true,
+            "first_flush_seconds": 0.00044451998837757856,
+            "repeated_flush": true,
+            "second_flush": true,
+            "worker_errors": []
+          },
+          "errors": [],
+          "name": "flush_shutdown_under_load",
+          "status": "PASS"
+        },
+        {
+          "details": {
+            "duplicates": 0,
+            "events": 5000,
+            "unique": 5000
+          },
+          "errors": [],
+          "name": "event_id_uniqueness",
+          "status": "PASS"
+        },
+        {
+          "details": {
+            "events": 5000,
+            "rows": [
+              {
+                "capture_latency_ms": {
+                  "count": 5000.0,
+                  "max": 1.0639599931892008,
+                  "mean": 0.03889269061328378,
+                  "min": 0.035859993658959866,
+                  "p50": 0.03714000922627747,
+                  "p95": 0.04797999281436205,
+                  "p99": 0.06398999539669603
+                },
+                "missing": 0,
+                "observed": 5000,
+                "submitted": 5000,
+                "worker_errors": [],
+                "workers": 1
+              },
+              {
+                "capture_latency_ms": {
+                  "count": 5000.0,
+                  "max": 38.734141999157146,
+                  "mean": 0.22004443847108632,
+                  "min": 0.035200006095692515,
+                  "p50": 0.03823000588454306,
+                  "p95": 0.061220009229145944,
+                  "p99": 8.051140990573913
+                },
+                "missing": 0,
+                "observed": 5000,
+                "submitted": 5000,
+                "worker_errors": [],
+                "workers": 8
+              },
+              {
+                "capture_latency_ms": {
+                  "count": 5000.0,
+                  "max": 12.217669995152391,
+                  "mean": 0.10521673279290553,
+                  "min": 0.035590011975727975,
+                  "p50": 0.03925000783056021,
+                  "p95": 0.07036000897642225,
+                  "p99": 2.886460002628155
+                },
+                "missing": 0,
+                "observed": 5000,
+                "submitted": 5000,
+                "worker_errors": [],
+                "workers": 32
+              },
+              {
+                "capture_latency_ms": {
+                  "count": 5000.0,
+                  "max": 0.8058200037339702,
+                  "mean": 0.041384018849930725,
+                  "min": 0.035289995139464736,
+                  "p50": 0.037730002077296376,
+                  "p95": 0.06141999620012939,
+                  "p99": 0.08359999628737569
+                },
+                "missing": 0,
+                "observed": 5000,
+                "submitted": 5000,
+                "worker_errors": [],
+                "workers": 64
+              }
+            ]
+          },
+          "errors": [],
+          "name": "strelton_scaling",
+          "status": "PASS"
+        }
+      ],
+      "sdk": "strelton",
+      "version": "1.5.2"
+    }
+  },
+  "environment": {
+    "command": "tools/parity_harness.py --full --soak 60 --reps 5 --bench-events 2500 --memory-events 5000 --output docs/workbook/PARITY-REPORT.json --markdown docs/workbook/PARITY-REPORT.md",
+    "cpu_count": 4,
+    "cwd": "/workspace/strelton-stage1",
+    "platform": "Linux-6.8.0-1055-gke-x86_64-with-glibc2.41",
+    "python": "3.13.15 (main, Sep 19 2026, 01:05:27) [GCC 14.2.0]"
+  },
+  "memory": {
+    "sentry": {
+      "baseline_rss_mb": 35.9921875,
+      "events": 5000,
+      "final_rss_mb": 153.7890625,
+      "peak_rss_mb": 153.5078125,
+      "sdk": "sentry",
+      "tracemalloc_current_mb": 47.505873680114746,
+      "tracemalloc_peak_mb": 47.85647392272949
+    },
+    "strelton": {
+      "baseline_rss_mb": 21.0390625,
+      "events": 5000,
+      "final_rss_mb": 60.484375,
+      "peak_rss_mb": 60.31640625,
+      "sdk": "strelton",
+      "tracemalloc_current_mb": 16.374564170837402,
+      "tracemalloc_peak_mb": 16.37925434112549
+    }
+  }
+}
