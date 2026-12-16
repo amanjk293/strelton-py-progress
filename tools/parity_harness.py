@@ -750,6 +750,7 @@ def scenario_retention(sdk: str, *, workers: int, events: int) -> Result:
                 accepted.extend(local_accepted)
                 worker_errors.extend(local_errors)
 
+        started = time.perf_counter()
         threads = []
         for worker in range(workers):
             worker_ids = [
@@ -760,9 +761,10 @@ def scenario_retention(sdk: str, *, workers: int, events: int) -> Result:
             thread.start()
         for thread in threads:
             thread.join()
-        started = time.perf_counter()
+        flush_started = time.perf_counter()
         flush(30.0)
-        flush_seconds = time.perf_counter() - started
+        flush_seconds = time.perf_counter() - flush_started
+        elapsed = time.perf_counter() - started
         messages = _strelton_messages(sink) if sdk == "strelton" else _reference_messages(sink)
         expected = set(ids)
         observed: set[str] = set()
@@ -800,7 +802,8 @@ def scenario_retention(sdk: str, *, workers: int, events: int) -> Result:
                 "counts": counts,
                 "capture_latency_ms": _latency(latencies),
                 "flush_seconds": flush_seconds,
-                "events_per_second": len(observed) / flush_seconds if flush_seconds else 0.0,
+                "elapsed_seconds": elapsed,
+                "events_per_second": len(observed) / elapsed if elapsed else 0.0,
                 "worker_errors": worker_errors,
             },
             worker_errors,
