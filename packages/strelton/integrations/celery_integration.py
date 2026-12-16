@@ -125,6 +125,50 @@ def instrument_celery_task(
     return _wrap_task(task, CeleryInstrumentation(handler=handler, tracing=tracing))
 
 
+def install_celery(
+    *,
+    handler: Optional[Callable[[dict[str, Any]], None]] = None,
+    tracing: Optional[bool] = None,
+) -> None:
+    from celery.app.task import Task
+
+    if getattr(Task, "_strelton_auto", False):
+        return
+    instrumentation = CeleryInstrumentation(handler=handler, tracing=tracing)
+    original = Task.__call__
+
+    def call(self: Any, *args: Any, **kwargs: Any) -> Any:
+        task_id = str(getattr(self.request, "id", "") or "local")
+        state = instrumentation.before(
+            self,
+            task_id,
+            attempts=int(getattr(self.request, "retries", 0) or 0),
+        )
+        try:
+            result = original(self, *args, **kwargs)
+        except BaseException as exc:
+            instrumentation.after(self, task_id, error=exc)
+            from .web import report_exception
+
+            report_exception(
+                exc,
+                framework="celery",
+                mechanism="task",
+                transaction=f"celery {state.name}",
+                task_name=state.name,
+                task_id=task_id,
+            )
+            raise
+        instrumentation.after(self, task_id, state_name="success")
+        return result
+
+    Task.__call__ = call
+    Task._strelton_auto = True
+    from .registry import mark_integration
+
+    mark_integration("celery", "INSTRUMENTED")
+
+
 def instrument_celery(
     app: Any,
     *,
@@ -184,6 +228,7 @@ __all__ = [
     "CeleryError",
     "CeleryInstrumentation",
     "CeleryTaskState",
+    "install_celery",
     "instrument_celery",
     "instrument_celery_task",
 ]

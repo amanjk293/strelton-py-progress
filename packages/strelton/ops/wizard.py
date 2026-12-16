@@ -12,45 +12,10 @@ FRAMEWORKS = ("django", "flask", "fastapi", "celery", "lambda")
 _MARKER = "# strelton:wizard"
 _GENERIC_SNIPPET = "import strelton\n\nstrelton.init()\n"
 _SNIPPETS = {
-    "django": (
-        "import strelton\n"
-        "from strelton.web import wsgi_middleware\n\n"
-        "strelton.init()\n"
-        "application = wsgi_middleware(\n"
-        "    application,\n"
-        "    handler=strelton.capture_event,\n"
-        "    framework=\"django\",\n"
-        ")\n"
-    ),
-    "flask": (
-        "import strelton\n"
-        "from strelton.web import wsgi_middleware\n\n"
-        "strelton.init()\n"
-        "app.wsgi_app = wsgi_middleware(\n"
-        "    app.wsgi_app,\n"
-        "    handler=strelton.capture_event,\n"
-        "    framework=\"flask\",\n"
-        ")\n"
-    ),
-    "fastapi": (
-        "import strelton\n"
-        "from strelton.web import asgi_middleware\n\n"
-        "strelton.init()\n"
-        "app = asgi_middleware(\n"
-        "    app,\n"
-        "    handler=strelton.capture_event,\n"
-        "    framework=\"fastapi\",\n"
-        ")\n"
-    ),
-    "celery": (
-        "import strelton\n"
-        "from celery.signals import task_failure\n\n"
-        "strelton.init()\n\n"
-        "@task_failure.connect\n"
-        "def _strelton_task_failure(sender=None, exception=None, **kwargs):\n"
-        "    if exception is not None:\n"
-        "        strelton.capture_exception(exception)\n"
-    ),
+    "django": "import strelton\n\nstrelton.init()\n",
+    "flask": "import strelton\n\nstrelton.init()\n",
+    "fastapi": "import strelton\n\nstrelton.init()\n",
+    "celery": "import strelton\n\nstrelton.init()\n",
     "lambda": (
         "import strelton\n"
         "from strelton.serverless import lambda_handler as _strelton_lambda_handler\n\n"
@@ -58,6 +23,7 @@ _SNIPPETS = {
         "lambda_handler = _strelton_lambda_handler(lambda_handler)\n"
     ),
 }
+
 _JS_MARKERS = {
     "package.json",
     "vite.config.js",

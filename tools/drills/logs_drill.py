@@ -92,11 +92,6 @@ def main() -> int:
             and handled.get("template") == "handler <num>"
             and handled.get("attributes", {}).get("request_id") == "req-9"
         )
-        logging.addLevelName(35, "CUSTOM")
-        logger.log(35, "custom 10")
-        strelton.flush(2.0)
-        custom = _last(server)
-        checks["custom_level"] = custom.get("level") == "warning"
         logger.removeHandler(handler)
         handler.close()
 

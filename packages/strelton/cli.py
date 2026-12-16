@@ -3,6 +3,7 @@ import json
 import os
 import re
 import sys
+import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Optional
@@ -123,7 +124,32 @@ def _init(args: argparse.Namespace) -> dict[str, Any]:
             "release": args.release or connection.release,
         },
     )
-    return {"ok": True, "initialized": True, "connection": connection.redacted()}
+    result: dict[str, Any] = {
+        "ok": True,
+        "initialized": True,
+        "connection": connection.redacted(),
+    }
+    framework = getattr(args, "framework", None)
+    if framework:
+        from .ops.wizard import WizardError, plan_wizard
+
+        try:
+            plan = plan_wizard(
+                framework,
+                getattr(args, "root", "."),
+                relay=bool(getattr(args, "relay", False)),
+            )
+        except WizardError as exc:
+            raise _CLIError(str(exc), "inspect the project and retry") from exc
+        result["framework"] = plan.framework
+        result["backup_id"] = plan.backup_id
+        result["files"] = [change.path for change in plan.changes]
+        if getattr(args, "plan", False):
+            result["preview"] = plan.preview()
+        else:
+            result["applied"] = plan.apply()
+            result["verify"] = plan.verify()
+    return result
 
 
 def _doctor(_args: argparse.Namespace) -> dict[str, Any]:
@@ -251,6 +277,21 @@ def _config_show(_args: argparse.Namespace) -> dict[str, Any]:
     return {"ok": True, "config": config.redacted()}
 
 
+def _dev(args: argparse.Namespace) -> dict[str, Any]:
+    from .ops.dev_viewer import run_dev_server
+
+    server = run_dev_server(port=args.port)
+    print(f"Strelton dev viewer: {server.url}")
+    print(f"DSN: {server.dsn}")
+    try:
+        while True:
+            time.sleep(1.0)
+    except KeyboardInterrupt:
+        return {"ok": True, "events": len(server.store.snapshot())}
+    finally:
+        server.close()
+
+
 def _manifest(_args: argparse.Namespace) -> dict[str, Any]:
     from .core.manifest import data_manifest
 
@@ -260,6 +301,23 @@ def _manifest(_args: argparse.Namespace) -> dict[str, Any]:
 def _explain(args: argparse.Namespace) -> dict[str, Any]:
     from .ops.explain import event_url, explain_event, explain_text, fetch_event
 
+    if (
+        args.event_id
+        and not args.remote
+        and not args.file
+        and args.event_id.upper().startswith("STR-")
+    ):
+        from .ops.error_codes import explain_code
+
+        try:
+            code = explain_code(args.event_id)
+        except KeyError as exc:
+            raise _CLIError(str(exc), "run `strelton explain STR-1001`") from exc
+        return {
+            "ok": True,
+            "explanation": code,
+            "text": f"{code['code']}: {code['title']}\nFix: {code['fix']}\nDocs: {code['docs']}",
+        }
     if args.remote:
         base = args.url or os.environ.get("STRELTON_API_URL", "")
         token = args.token or os.environ.get("STRELTON_API_TOKEN", "")
@@ -427,14 +485,26 @@ def _dispatch(args: argparse.Namespace) -> dict[str, Any]:
         return _init(args)
     if args.command == "doctor":
         return _doctor(args)
+    if args.command == "verify":
+        return _verify(args)
+    if args.command == "privacy-test":
+        return _privacy_test(args)
     if args.command == "send-event":
         return _send_event(args)
     if args.command == "run":
         return _run(args)
     if args.command == "config" and args.config_command == "show":
         return _config_show(args)
+    if args.command == "config" and args.config_command == "lint":
+        return _config_lint(args)
     if args.command == "sourcebundle":
         return _sourcebundle(args)
+    if args.command == "template":
+        return _template(args)
+    if args.command == "sourcemaps" and args.sourcemaps_command == "upload":
+        return _sourcemaps_upload(args)
+    if args.command == "dev":
+        return _dev(args)
     if args.command == "manifest":
         return _manifest(args)
     if args.command == "explain":
@@ -448,6 +518,44 @@ def _dispatch(args: argparse.Namespace) -> dict[str, Any]:
     if args.command == "coldstart":
         return _coldstart(args)
     raise _CLIError("unknown command", "run strelton --help")
+
+
+def _privacy_test(args: argparse.Namespace) -> dict[str, Any]:
+    from .ops.privacy import run_privacy_test
+
+    return run_privacy_test(key=args.key)
+
+
+def _sourcemaps_upload(args: argparse.Namespace) -> dict[str, Any]:
+    from .ops.sourcemaps import upload_sourcemaps
+
+    token = args.token or os.environ.get("STRELTON_API_TOKEN", "")
+    try:
+        return upload_sourcemaps(Path(args.path), args.url, token)
+    except ValueError as exc:
+        raise _CLIError(str(exc), "pass --token and --url") from exc
+
+
+def _config_lint(args: argparse.Namespace) -> dict[str, Any]:
+    from .ops.config_lint import lint_file
+
+    return lint_file(args.file or None)
+
+
+def _template(args: argparse.Namespace) -> dict[str, Any]:
+    from .ops.templates import write_template
+
+    try:
+        return write_template(args.framework, Path(args.output))
+    except ValueError as exc:
+        raise _CLIError(str(exc), "choose plain, flask, fastapi or django") from exc
+
+
+def _verify(args: argparse.Namespace) -> dict[str, Any]:
+    from .ops.verify import run_verify
+
+    dsn = args.dsn or os.environ.get("STRELTON_DSN", "")
+    return run_verify(dsn or None, framework=args.framework, timeout=args.timeout)
 
 
 def _human(result: dict[str, Any]) -> str:
@@ -466,7 +574,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     init.add_argument("--dsn")
     init.add_argument("--environment")
     init.add_argument("--release")
+    init.add_argument("--framework")
+    init.add_argument("--root", default=".")
+    init.add_argument("--relay", action="store_true")
+    init.add_argument("--plan", action="store_true")
     subparsers.add_parser("doctor")
+    privacy = subparsers.add_parser("privacy-test")
+    privacy.add_argument("--key", default="")
+    verify = subparsers.add_parser("verify")
+    verify.add_argument("--dsn")
+    verify.add_argument("--framework")
+    verify.add_argument("--timeout", type=float, default=2.0)
     send = subparsers.add_parser("send-event")
     send.add_argument("--dsn")
     send.add_argument("--message", default="strelton cli test")
@@ -494,6 +612,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     config_parser = subparsers.add_parser("config")
     config_sub = config_parser.add_subparsers(dest="config_command", required=True)
     config_sub.add_parser("show")
+    config_lint = config_sub.add_parser("lint")
+    config_lint.add_argument("--file", default="")
+    template = subparsers.add_parser("template")
+    template.add_argument("--framework", required=True)
+    template.add_argument("--output", required=True)
+    sourcemaps = subparsers.add_parser("sourcemaps")
+    sourcemaps_sub = sourcemaps.add_subparsers(dest="sourcemaps_command", required=True)
+    sourcemaps_upload = sourcemaps_sub.add_parser("upload")
+    sourcemaps_upload.add_argument("--path", required=True)
+    sourcemaps_upload.add_argument("--url", required=True)
+    sourcemaps_upload.add_argument("--token", default="")
+    dev = subparsers.add_parser("dev")
+    dev.add_argument("--port", type=int, default=0)
     subparsers.add_parser("manifest")
     explain = subparsers.add_parser("explain")
     explain.add_argument("event_id", nargs="?")

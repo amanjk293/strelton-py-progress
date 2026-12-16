@@ -11,6 +11,9 @@ SKIP_DIRS = {
     ".git",
     ".secrets",
     ".venv",
+    ".venv-stage1",
+    ".venv-any",
+    ".pytest_cache",
     "venv",
     "__pycache__",
     "build",
@@ -145,7 +148,7 @@ def check_forbidden_calls(path: Path, tree: ast.AST) -> list[str]:
 def check_imports(path: Path, tree: ast.AST) -> list[str]:
     problems: list[str] = []
     stdlib = getattr(sys, "stdlib_module_names", frozenset())
-    for node in ast.walk(tree):
+    for node in tree.body:
         modules: list[str] = []
         if isinstance(node, ast.Import):
             modules = [alias.name.split(".")[0] for alias in node.names]

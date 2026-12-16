@@ -3,7 +3,7 @@ import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-EVIDENCE_ROOT = Path(__file__).resolve().parents[2] / "dist" / "evidence" / "drills"
+EVIDENCE_ROOT = Path(__file__).resolve().parents[2] / "docs" / "workbook" / "EVIDENCE" / "drills"
 
 
 @dataclass

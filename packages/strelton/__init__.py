@@ -2,7 +2,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Optional
 
-__version__ = "1.4.7"
+__version__ = "1.5.2"
 
 __path__.append(str(Path(__file__).with_name("_compat")))
 
@@ -41,8 +41,10 @@ _LAZY = {
     "set_context": ("_facade", "set_context"),
     "set_extra": ("_facade", "set_extra"),
     "set_level": ("_facade", "set_level"),
+    "set_organization": ("_facade", "set_organization"),
     "set_tag": ("_facade", "set_tag"),
     "set_tags": ("_facade", "set_tags"),
+    "set_tenant": ("_facade", "set_tenant"),
     "set_transaction_name": ("_facade", "set_transaction_name"),
     "set_user": ("_facade", "set_user"),
     "start_session": ("_facade", "start_session"),
@@ -66,6 +68,7 @@ def init(
     allowed_hosts: Optional[Sequence[str]] = None,
     handler: Optional[Callable[[dict[str, Any]], None]] = None,
     remote_config: Any = None,
+    strict: bool = False,
     **options: Any,
 ) -> bool:
     from ._facade import init as _init
@@ -83,6 +86,7 @@ def init(
         allowed_hosts=allowed_hosts,
         handler=handler,
         remote_config=remote_config,
+        strict=strict,
         **options,
     )
 
@@ -113,6 +117,18 @@ def get_telemetry() -> dict[str, Any]:
     from ._facade import get_telemetry as _get_telemetry
 
     return _get_telemetry()
+
+
+def stats() -> dict[str, Any]:
+    from ._facade import stats as _stats
+
+    return _stats()
+
+
+def active_span_count() -> int:
+    from .observability.tracing import active_span_count as _active_span_count
+
+    return _active_span_count()
 
 
 def capture_event(
@@ -300,6 +316,12 @@ def get_init_diagnostics() -> dict[str, Any]:
     return _get_init_diagnostics()
 
 
+def init_option_sources() -> dict[str, Any]:
+    from ._facade import init_option_sources as _init_option_sources
+
+    return _init_option_sources()
+
+
 def get_dedupe_stats() -> dict[str, dict[str, Any]]:
     from ._facade import get_dedupe_stats as _get_dedupe_stats
 
@@ -473,6 +495,7 @@ __all__ = [
     "Transport",
     "TransportConfig",
     "__version__",
+    "active_span_count",
     "add_attachment",
     "add_breadcrumb",
     "apply_remote_config",
@@ -507,6 +530,7 @@ __all__ = [
     "get_telemetry",
     "get_traceparent",
     "init",
+    "init_option_sources",
     "instrument_http",
     "is_initialized",
     "isolation",
@@ -532,13 +556,16 @@ __all__ = [
     "set_context",
     "set_extra",
     "set_level",
+    "set_organization",
     "set_tag",
     "set_tags",
+    "set_tenant",
     "set_transaction_name",
     "set_user",
     "start_session",
     "start_span",
     "start_transaction",
+    "stats",
     "trace",
     "withdraw_consent",
 ]

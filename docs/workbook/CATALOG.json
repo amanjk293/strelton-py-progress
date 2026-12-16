@@ -1,0 +1,22 @@
+{
+  "capabilities_by_category": {
+    "ai_ml_gpu": 17,
+    "context": 14,
+    "data_stores": 15,
+    "errors": 34,
+    "feature_flags": 4,
+    "jobs": 12,
+    "logs": 8,
+    "metrics": 7,
+    "privacy": 8,
+    "profiling": 10,
+    "runtime_health": 15,
+    "security_posture": 21,
+    "sessions": 5,
+    "tracing": 24,
+    "transport_persistence": 10
+  },
+  "capabilities_total": 204,
+  "drills_total": 108,
+  "plan_items_total": 70
+}

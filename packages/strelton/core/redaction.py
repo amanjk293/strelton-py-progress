@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import math
 import re
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from typing import Any, Optional
 
@@ -79,8 +80,6 @@ _DEFAULT_DENY_KEYS = frozenset(
         "token",
         "upi",
         "iban",
-        "xapikey",
-        "xauthtoken",
     }
 )
 
@@ -102,6 +101,23 @@ _KEY_VALUE = re.compile(
     r"access[_-]?token|refresh[_-]?token|client[_-]?secret|"
     r"private[_-]?key|authorization|cookie|set-cookie)\b"
     r"\s*[:=]\s*[\"']?([^\s,;&\"']+)",
+    re.I,
+)
+_SENSITIVE_SOURCES = (
+    "frames",
+    "exception",
+    "extra",
+    "breadcrumbs",
+    "request",
+    "contexts",
+    "tags",
+    "user",
+    "scope",
+    "attachments",
+)
+_SENSITIVE_HINT = re.compile(
+    r"(pass|pwd|secret|token|apikey|authorization|cookie|session|"
+    r"privatekey|card|ssn|pin|otp|credential)",
     re.I,
 )
 _CARD = re.compile(r"(?<![0-9A-Za-z])(?:\d[ -]?){12,18}\d(?![0-9A-Za-z])")
@@ -194,13 +210,14 @@ class RedactionPolicy:
 
 
 class _Context:
-    __slots__ = ("deadline", "ops", "seen", "stats", "strings")
+    __slots__ = ("deadline", "ops", "seen", "sensitive", "stats", "strings")
 
     def __init__(self, budget: float) -> None:
         self.deadline = time.thread_time() + max(0.0, budget)
         self.ops = 0
         self.seen: set[int] = set()
         self.strings: dict[str, str] = {}
+        self.sensitive: tuple[str, ...] = ()
         self.stats = {
             "deadline": 0,
             "entropy": 0,
@@ -209,6 +226,7 @@ class _Context:
             "keys": 0,
             "patterns": 0,
             "truncated": 0,
+            "values": 0,
         }
 
 
@@ -250,11 +268,75 @@ class Redactor:
     def redact_with_stats(self, value: Any) -> tuple[Any, dict[str, int]]:
         context = _Context(self._policy.budget_seconds)
         try:
+            sensitive: set[str] = set()
+            if isinstance(value, Mapping):
+                for key, item in value.items():
+                    if (
+                        isinstance(item, str)
+                        and item
+                        and isinstance(key, str)
+                        and key in self._deny
+                    ):
+                        sensitive.add(item)
+                for key in _SENSITIVE_SOURCES:
+                    item = value.get(key)
+                    if item:
+                        self._collect_sensitive(item, sensitive, 0)
+            elif value:
+                self._collect_sensitive(value, sensitive, 0)
+            context.sensitive = tuple(
+                sorted(
+                    (item for item in sensitive if len(item) >= 4),
+                    key=len,
+                    reverse=True,
+                )
+            )
             result = self._walk(value, context, 0)
+            if (
+                result is _MARKER
+                and context.stats["deadline"]
+                and isinstance(value, Mapping)
+                and 0.0 < self._policy.budget_seconds < 1.0
+            ):
+                retry_policy = replace(
+                    self._policy,
+                    budget_seconds=max(1.0, self._policy.budget_seconds * 4),
+                )
+                result, retry_stats = Redactor(retry_policy).redact_with_stats(value)
+                for key, count in retry_stats.items():
+                    context.stats[key] += count
         except Exception:
             context.stats["errors"] += 1
             result = _MARKER
         return result, dict(context.stats)
+
+    def _collect_sensitive(
+        self,
+        value: Any,
+        found: set[str],
+        depth: int,
+    ) -> set[str]:
+        if depth > self._policy.max_depth:
+            return found
+        if isinstance(value, Mapping):
+            for key, item in value.items():
+                normalized = _normalize_key(_key_text(key))
+                if (
+                    normalized not in self._allow
+                    and (
+                        normalized in self._deny
+                        or _SENSITIVE_HINT.search(normalized)
+                    )
+                    and isinstance(item, str)
+                    and item
+                    and item not in {_MARKER, _TRUNCATED}
+                ):
+                    found.add(item)
+                self._collect_sensitive(item, found, depth + 1)
+        elif isinstance(value, (list, tuple, set, frozenset)):
+            for item in value:
+                self._collect_sensitive(item, found, depth + 1)
+        return found
 
     def _walk(
         self,
@@ -274,10 +356,6 @@ class Redactor:
             return self._string(value, context)
         if isinstance(value, (bytes, bytearray)):
             return {"__type__": type(value).__name__, "length": len(value)}
-        if safe and isinstance(value, Mapping):
-            return dict(value)
-        if safe and isinstance(value, (list, tuple, set, frozenset)):
-            return list(value)
         if depth > self._policy.max_depth:
             context.stats["truncated"] += 1
             return _MARKER
@@ -299,7 +377,11 @@ class Redactor:
                         result[text_key] = _MARKER
                         context.stats["keys"] += 1
                     else:
-                        child_safe = safe or normalized in _SAFE_STRUCTURAL_KEYS
+                        child_safe = (
+                            safe or normalized in _SAFE_STRUCTURAL_KEYS
+                        ) and not isinstance(
+                            item, (Mapping, list, tuple, set, frozenset)
+                        )
                         result[text_key] = self._walk(
                             item, context, depth + 1, child_safe
                         )
@@ -338,6 +420,13 @@ class Redactor:
     def _string_value(self, text: str, context: _Context) -> str:
         if not text or text in {_MARKER, _TRUNCATED}:
             return text
+        if context.sensitive:
+            for secret in context.sensitive:
+                if secret in text:
+                    text = text.replace(secret, _MARKER)
+                    context.stats["values"] += 1
+            if text in {_MARKER, _TRUNCATED}:
+                return text
         scan = text
         if len(scan) > self._policy.max_scan:
             scan = scan[: self._policy.max_scan]
@@ -494,6 +583,8 @@ class Redactor:
                 continue
             if _is_build_id(token) or _entropy(token) < 3.5:
                 continue
+            if _looks_like_plain_text(token):
+                continue
             if not any(character.isdigit() for character in token) and not any(
                 character in "+/_=-" for character in token
             ):
@@ -619,9 +710,20 @@ def _ip_replacement(mode: str) -> Callable[[str], str]:
     def replace(text: str) -> str:
         if mode == "remove":
             return _MARKER
+        if mode == "hash":
+            return _hash_ip(text)
         return _truncate_ip(text)
 
     return replace
+
+
+def _hash_ip(text: str) -> str:
+    try:
+        address = ipaddress.ip_address(text)
+    except ValueError:
+        return text
+    digest = hashlib.sha256(str(address).encode("utf-8")).hexdigest()[:16]
+    return f"ip-{digest}"
 
 
 def _truncate_ip(text: str) -> str:
@@ -719,6 +821,14 @@ def _valid_phone(text: str) -> bool:
     if any(character in text for character in "+()- ."):
         return True
     return len(digits) in {10, 11, 12, 13}
+
+
+def _looks_like_plain_text(token: str) -> bool:
+    if token.startswith(("/", "./", "../")):
+        return True
+    if "/" in token and not any(character.isupper() for character in token):
+        return True
+    return not any(character.isdigit() for character in token) and "-" in token
 
 
 def _is_build_id(token: str) -> bool:

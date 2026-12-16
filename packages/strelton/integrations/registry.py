@@ -2,8 +2,29 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+import threading
 from dataclasses import dataclass
 from typing import Any
+
+_STATES = frozenset({"DETECTED", "INSTRUMENTED", "VERIFIED", "FAILED"})
+_STATE_LOCK = threading.Lock()
+_STATE: dict[str, str] = {}
+_REASON: dict[str, str] = {}
+
+
+def mark_integration(name: str, state: str, reason: str = "") -> None:
+    normalized = str(state).upper()
+    if normalized not in _STATES:
+        raise ValueError(f"unknown integration state: {state}")
+    with _STATE_LOCK:
+        current = _STATE.get(name)
+        if current == "VERIFIED" and normalized != "FAILED":
+            return
+        _STATE[name] = normalized
+        if reason:
+            _REASON[name] = reason
+        else:
+            _REASON.pop(name, None)
 
 
 @dataclass(frozen=True)
@@ -71,6 +92,12 @@ INTEGRATIONS = (
     Integration("airflow", "queue", "airflow", "airflow", True),
     Integration("luigi", "queue", "luigi", "luigi", False),
     Integration("temporalio", "queue", "temporalio", "temporal", True),
+    Integration("numpy", "science", "numpy", "numpy", False),
+    Integration("pandas", "science", "pandas", "pandas", False),
+    Integration("scipy", "science", "scipy", "scipy", False),
+    Integration("sklearn", "science", "sklearn", "sklearn", False),
+    Integration("polars", "science", "polars", "polars", False),
+    Integration("xarray", "science", "xarray", "xarray", False),
     Integration("dask", "queue", "dask", "dask", False),
     Integration("ray", "queue", "ray", "ray", False),
     Integration("beam", "queue", "apache_beam", "beam", False),
@@ -158,12 +185,23 @@ def integration_health() -> dict[str, Any]:
         "loaded": loaded,
         "missing": missing,
         "auto": [row["name"] for row in rows if row["auto"]],
+        "instrumented": [
+            row["name"] for row in rows if row["state"] == "INSTRUMENTED"
+        ],
+        "verified": [row["name"] for row in rows if row["state"] == "VERIFIED"],
+        "failed": [
+            row["name"] for row in rows if row["state"] == "FAILED"
+        ],
         "rows": rows,
     }
 
 
 def detect_active_integrations() -> list[str]:
-    return [integration.name for integration in INTEGRATIONS if _loaded(integration)]
+    return [
+        integration.name
+        for integration in INTEGRATIONS
+        if _state(integration) in {"INSTRUMENTED", "VERIFIED"}
+    ]
 
 
 def missing_extras() -> list[str]:
@@ -175,6 +213,8 @@ def missing_extras() -> list[str]:
 
 
 def _status(integration: Integration) -> dict[str, Any]:
+    installed = _available(integration.module)
+    state = _state(integration)
     return {
         "name": integration.name,
         "category": integration.category,
@@ -182,9 +222,26 @@ def _status(integration: Integration) -> dict[str, Any]:
         "extra": integration.extra,
         "auto": integration.auto,
         "known": True,
-        "installed": _available(integration.module),
+        "installed": installed,
         "loaded": _loaded(integration),
+        "state": state,
+        "instrumented": state in {"INSTRUMENTED", "VERIFIED"},
+        "verified": state == "VERIFIED",
+        "reason": _reason(integration.name),
     }
+
+
+def _state(integration: Integration) -> str:
+    with _STATE_LOCK:
+        recorded = _STATE.get(integration.name)
+    if recorded is not None:
+        return recorded
+    return "DETECTED" if _available(integration.module) else "NOT_DETECTED"
+
+
+def _reason(name: str) -> str:
+    with _STATE_LOCK:
+        return _REASON.get(name, "")
 
 
 def _loaded(integration: Integration) -> bool:
@@ -201,5 +258,6 @@ __all__ = [
     "detect_active_integrations",
     "integration_health",
     "integration_status",
+    "mark_integration",
     "missing_extras",
 ]

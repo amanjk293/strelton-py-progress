@@ -1,66 +1,103 @@
 from __future__ import annotations
 
-from importlib import import_module
-from typing import Any
+from .agent_frameworks import instrument_agent_frameworks
+from .ai import (
+    ContentPolicy,
+    Price,
+    PriceTable,
+    instrument_ai_call,
+    instrument_ai_client,
+    instrument_ai_modules,
+)
+from .data_loading import (
+    DataLoadingMonitor,
+    DataLoadingObservation,
+    data_loading_event,
+)
+from .evaluations import Evaluation, EvaluationHooks
+from .gpu_health import (
+    DeviceProvider,
+    GpuHealth,
+    collect_gpu_health,
+    gpu_health_event,
+)
+from .langchain import StreltonLangChainHandler, instrument_langchain
+from .llamaindex import StreltonLlamaIndexHandler, instrument_llamaindex
+from .ml_runtime import (
+    MLRuntimeFacts,
+    MLRuntimeMonitor,
+    RuntimeAvailability,
+    detect_ml_runtimes,
+)
+from .model_resilience import ModelAttempt, ModelResilience
+from .model_serving import (
+    ModelServing,
+    ModelServingHealth,
+    ServingCall,
+    collect_model_serving_health,
+    detect_model_serving,
+    instrument_model_serving,
+    model_serving_event,
+)
+from .prompt_signals import PromptSignalCounter
+from .training_runs import (
+    TrainingRunMonitor,
+    TrainingRunSummary,
+    track_training_run,
+    training_run,
+)
+from .vector_stores import (
+    VectorStoreCall,
+    VectorStoreTelemetry,
+    detect_vector_store,
+    install_vector_store_instrumentation,
+    instrument_vector_call,
+    vector_store_span,
+)
 
-_EXPORTS = {
-    "ContentPolicy": ".ai",
-    "DataLoadingMonitor": ".data_loading",
-    "DataLoadingObservation": ".data_loading",
-    "DeviceProvider": ".gpu_health",
-    "Evaluation": ".evaluations",
-    "EvaluationHooks": ".evaluations",
-    "GpuHealth": ".gpu_health",
-    "MLRuntimeFacts": ".ml_runtime",
-    "MLRuntimeMonitor": ".ml_runtime",
-    "ModelAttempt": ".model_resilience",
-    "ModelResilience": ".model_resilience",
-    "ModelServing": ".model_serving",
-    "ModelServingHealth": ".model_serving",
-    "Price": ".ai",
-    "PriceTable": ".ai",
-    "PromptSignalCounter": ".prompt_signals",
-    "RuntimeAvailability": ".ml_runtime",
-    "ServingCall": ".model_serving",
-    "StreltonLangChainHandler": ".langchain",
-    "StreltonLlamaIndexHandler": ".llamaindex",
-    "TrainingRunMonitor": ".training_runs",
-    "TrainingRunSummary": ".training_runs",
-    "VectorStoreCall": ".vector_stores",
-    "VectorStoreTelemetry": ".vector_stores",
-    "collect_gpu_health": ".gpu_health",
-    "collect_model_serving_health": ".model_serving",
-    "data_loading_event": ".data_loading",
-    "detect_ml_runtimes": ".ml_runtime",
-    "detect_model_serving": ".model_serving",
-    "detect_vector_store": ".vector_stores",
-    "gpu_health_event": ".gpu_health",
-    "install_vector_store_instrumentation": ".vector_stores",
-    "instrument_agent_frameworks": ".agent_frameworks",
-    "instrument_ai_call": ".ai",
-    "instrument_ai_client": ".ai",
-    "instrument_ai_modules": ".ai",
-    "instrument_langchain": ".langchain",
-    "instrument_llamaindex": ".llamaindex",
-    "instrument_model_serving": ".model_serving",
-    "instrument_vector_call": ".vector_stores",
-    "model_serving_event": ".model_serving",
-    "track_training_run": ".training_runs",
-    "training_run": ".training_runs",
-    "vector_store_span": ".vector_stores",
-}
-
-__all__ = list(_EXPORTS)
-
-
-def __getattr__(name: str) -> Any:
-    module_name = _EXPORTS.get(name)
-    if module_name is None:
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    value = getattr(import_module(module_name, __name__), name)
-    globals()[name] = value
-    return value
-
-
-def __dir__() -> list[str]:
-    return sorted(__all__)
+__all__ = [
+    'ContentPolicy',
+    'DataLoadingMonitor',
+    'DataLoadingObservation',
+    'DeviceProvider',
+    'Evaluation',
+    'EvaluationHooks',
+    'GpuHealth',
+    'MLRuntimeFacts',
+    'MLRuntimeMonitor',
+    'ModelAttempt',
+    'ModelResilience',
+    'ModelServing',
+    'ModelServingHealth',
+    'Price',
+    'PriceTable',
+    'PromptSignalCounter',
+    'RuntimeAvailability',
+    'ServingCall',
+    'StreltonLangChainHandler',
+    'StreltonLlamaIndexHandler',
+    'TrainingRunMonitor',
+    'TrainingRunSummary',
+    'VectorStoreCall',
+    'VectorStoreTelemetry',
+    'collect_gpu_health',
+    'collect_model_serving_health',
+    'data_loading_event',
+    'detect_ml_runtimes',
+    'detect_model_serving',
+    'detect_vector_store',
+    'gpu_health_event',
+    'install_vector_store_instrumentation',
+    'instrument_agent_frameworks',
+    'instrument_ai_call',
+    'instrument_ai_client',
+    'instrument_ai_modules',
+    'instrument_langchain',
+    'instrument_llamaindex',
+    'instrument_model_serving',
+    'instrument_vector_call',
+    'model_serving_event',
+    'track_training_run',
+    'training_run',
+    'vector_store_span',
+]

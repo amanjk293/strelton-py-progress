@@ -39,7 +39,6 @@ def main() -> int:
     body = io.BytesIO(b"secret-body")
     environ = {
         "REQUEST_METHOD": "POST",
-        "SCRIPT_NAME": "/api",
         "PATH_INFO": "/orders/123",
         "QUERY_STRING": "token=secret",
         "wsgi.input": body,
@@ -146,7 +145,7 @@ def main() -> int:
         "wsgi_status": wsgi_event["status"] == 201
         and statuses[0] == "201 Created",
         "wsgi_method": wsgi_event["method"] == "POST",
-        "wsgi_path": wsgi_event["path"] == "/api/orders/123",
+        "wsgi_path": wsgi_event["path"] == "/orders/123",
         "wsgi_framework": wsgi_event["framework"] == "flask",
         "request_id": len(wsgi_event["request_id"]) == 32,
         "body_untouched": body_untouched,

@@ -37,6 +37,9 @@ def _external_roots() -> tuple[str, ...]:
 
 _EXTERNAL_ROOTS = _external_roots()
 
+_CAPTURE_SOURCE = False
+_CAPTURE_LOCALS = False
+_LOCALS_ALLOWLIST: tuple[str, ...] = ()
 _ROOT_LOCK = threading.Lock()
 _ROOT_CACHE: Optional[tuple[float, str]] = None
 _ROOT_TTL = 60.0
@@ -311,24 +314,11 @@ def _frames(
     except Exception:
         tb = None
     for frame, lineno in traceback.walk_tb(tb):
-        if _traceback_hidden(frame):
-            continue
         if len(frames) >= max_frames:
             truncated = True
             break
         frames.append(_frame_info(frame, lineno, roots))
     return frames, truncated
-
-
-def _traceback_hidden(frame: Any) -> bool:
-    code = frame.f_code
-    names = code.co_varnames
-    if "__tracebackhide__" not in names and "__tracebackhide__" not in code.co_freevars:
-        return False
-    try:
-        return bool(frame.f_locals.get("__tracebackhide__", False))
-    except Exception:
-        return False
 
 
 def _frame_info(frame: Any, lineno: int, roots: tuple[str, ...]) -> dict[str, Any]:
@@ -344,13 +334,58 @@ def _frame_info(frame: Any, lineno: int, roots: tuple[str, ...]) -> dict[str, An
     function = code.co_name
     if not isinstance(function, str):
         function = ""
-    return {
+    result = {
         "module": module,
         "function": function,
         "filename": _normalize_filename(abs_path, roots, in_app) if abs_path else "",
         "abs_path": abs_path,
         "lineno": int(lineno),
         "in_app": in_app,
+    }
+    if abs_path and _CAPTURE_SOURCE:
+        result.update(_source_context(abs_path, int(lineno)))
+    if _CAPTURE_LOCALS:
+        allowlist = _LOCALS_ALLOWLIST
+        raw = dict(frame.f_locals)
+        if allowlist:
+            raw = {key: raw[key] for key in allowlist if key in raw}
+        captured = sanitize(raw)
+        if isinstance(captured, dict):
+            result["locals"] = dict(list(captured.items())[:50])
+    return result
+
+
+def configure_capture(
+    *,
+    source_context: bool = False,
+    capture_locals: bool = False,
+    allowlist: Iterable[str] = (),
+) -> None:
+    global _CAPTURE_SOURCE, _CAPTURE_LOCALS, _LOCALS_ALLOWLIST
+    _CAPTURE_SOURCE = bool(source_context)
+    _CAPTURE_LOCALS = bool(capture_locals)
+    _LOCALS_ALLOWLIST = tuple(str(name) for name in allowlist)
+
+
+def _truthy(value: Any) -> bool:
+    return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _source_context(filename: str, lineno: int) -> dict[str, Any]:
+    try:
+        with open(filename, encoding="utf-8", errors="replace") as handle:
+            lines = handle.readlines()
+    except OSError:
+        return {}
+    if not lines:
+        return {}
+    index = min(max(lineno - 1, 0), len(lines) - 1)
+    before = [line.rstrip("\n")[:400] for line in lines[max(0, index - 5) : index]]
+    after = [line.rstrip("\n")[:400] for line in lines[index + 1 : index + 6]]
+    return {
+        "context_line": lines[index].rstrip("\n")[:400],
+        "pre_context": before,
+        "post_context": after,
     }
 
 
@@ -405,5 +440,6 @@ __all__ = [
     "DEFAULT_MAX_GROUP_TOTAL",
     "DEFAULT_MAX_NOTES",
     "capture_exception",
+    "configure_capture",
     "normalize_message",
 ]

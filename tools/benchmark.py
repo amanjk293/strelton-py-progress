@@ -5,9 +5,12 @@ import argparse
 import gc
 import importlib
 import json
+import math
 import os
+import random
 import resource
 import statistics
+import subprocess
 import sys
 import threading
 import time
@@ -83,6 +86,15 @@ class Run:
     rss_final_mb: float = 0.0
     rss_growth_mb: float = 0.0
     tracemalloc_peak_mb: float = 0.0
+    cpu_time_s: float = 0.0
+    cpu_utilization: float = 0.0
+    thread_count: int = 0
+    gc_collections: int = 0
+    network_bytes: int = 0
+    queue_wait_count: int = 0
+    queue_wait_avg_ms: float = 0.0
+    queue_wait_p99_ms: float = 0.0
+    queue_wait_max_ms: float = 0.0
 
 
 def percentile(values: list[float], fraction: float) -> float:
@@ -127,6 +139,27 @@ def _apply_transport_stats(result: Run, telemetry: dict[str, Any]) -> None:
     result.failed = int(transport.get("failed", 0))
     result.retries = int(transport.get("retries", 0))
     result.queued = int(transport.get("queued", 0))
+    result.network_bytes = int(transport.get("http_bytes", 0))
+    result.queue_wait_count = int(transport.get("queue_wait_count", 0))
+    result.queue_wait_avg_ms = float(transport.get("queue_wait_avg_ms", 0.0))
+    result.queue_wait_p99_ms = float(transport.get("queue_wait_p99_ms", 0.0))
+    result.queue_wait_max_ms = float(transport.get("queue_wait_max_ms", 0.0))
+
+
+def _gc_collections() -> int:
+    return sum(int(stat.get("collections", 0)) for stat in gc.get_stats())
+
+
+def _apply_process_stats(
+    result: Run,
+    *,
+    cpu_time: float,
+    elapsed: float,
+) -> None:
+    result.cpu_time_s = round(cpu_time, 4)
+    result.cpu_utilization = round(cpu_time / elapsed, 4) if elapsed else 0.0
+    result.thread_count = threading.active_count()
+    result.gc_collections = _gc_collections()
 
 
 def _init_strelton(
@@ -148,6 +181,7 @@ def _init_strelton(
             mode="thread",
             handler=lambda event: None,
             max_queue=max_queue,
+            collect_queue_wait=True,
         )
     else:
         strelton.init(
@@ -306,6 +340,7 @@ def latency_run(
             attach_stacktrace=attach_stacktrace,
         )
         try:
+            cpu_started = time.process_time()
             samples, elapsed = _run_workers(
                 workers=workers,
                 events=events,
@@ -316,6 +351,7 @@ def latency_run(
                 capture_message=capture_message,
                 capture_exception=capture_exception,
             )
+            cpu_time = time.process_time() - cpu_started
             telemetry = _snapshot_telemetry(sdk)
         finally:
             close()
@@ -331,6 +367,7 @@ def latency_run(
             **_stats(samples, elapsed),
         )
         _apply_transport_stats(result, telemetry)
+        _apply_process_stats(result, cpu_time=cpu_time, elapsed=elapsed)
         return result
     finally:
         if server is not None:
@@ -378,6 +415,7 @@ def memory_run(
                 tracemalloc.start()
                 tracemalloc.reset_peak()
             try:
+                cpu_started = time.process_time()
                 _samples, elapsed = _run_workers(
                     workers=workers,
                     events=events,
@@ -389,6 +427,7 @@ def memory_run(
                     capture_exception=capture_exception,
                     keep_samples=False,
                 )
+                cpu_time = time.process_time() - cpu_started
             finally:
                 stop.set()
                 sampler.join(timeout=1.0)
@@ -425,6 +464,7 @@ def memory_run(
             tracemalloc_peak_mb=round(traced_peak / (1024 * 1024), 3),
         )
         _apply_transport_stats(result, telemetry)
+        _apply_process_stats(result, cpu_time=cpu_time, elapsed=elapsed)
         return result
     finally:
         if server is not None:
@@ -433,6 +473,186 @@ def memory_run(
 
 def _ints(value: str) -> list[int]:
     return [int(item) for item in value.split(",") if item.strip()]
+
+
+_AGGREGATE_METRICS = (
+    "throughput",
+    "avg_ms",
+    "p50_ms",
+    "p95_ms",
+    "p99_ms",
+    "p999_ms",
+    "max_ms",
+    "cpu_time_s",
+    "cpu_utilization",
+    "rss_peak_mb",
+    "rss_growth_mb",
+    "tracemalloc_peak_mb",
+    "thread_count",
+    "gc_collections",
+    "network_bytes",
+    "queue_wait_count",
+    "queue_wait_avg_ms",
+    "queue_wait_p99_ms",
+    "queue_wait_max_ms",
+    "sent",
+    "dropped",
+    "failed",
+    "retries",
+    "queued",
+    "delivered",
+)
+
+_TRIAL_KEY = ("sdk", "kind", "workers", "payload", "think_ms", "network")
+
+
+def _trial_specs(args: argparse.Namespace) -> list[dict[str, Any]]:
+    sdks = ["strelton", "baseline"] if args.sdk == "both" else [args.sdk]
+    specs = [
+        {
+            "sdk": sdk,
+            "kind": kind,
+            "workers": workers,
+            "payload": payload,
+            "repeat": repeat,
+        }
+        for sdk in sdks
+        for kind in [item.strip() for item in args.kind.split(",") if item.strip()]
+        for payload in _ints(args.payload)
+        for workers in _ints(args.workers)
+        for repeat in range(args.repeat)
+    ]
+    random.Random(args.seed).shuffle(specs)
+    return specs
+
+
+def _run_trial(spec: dict[str, Any], args: argparse.Namespace) -> Run:
+    if args.mode == "memory":
+        return memory_run(
+            sdk=spec["sdk"],
+            workers=spec["workers"],
+            events=args.events,
+            payload=spec["payload"],
+            kind=spec["kind"],
+            network=args.network,
+            dedupe_window=args.dedupe_window,
+            max_queue=args.max_queue,
+            trace=args.trace,
+            attach_stacktrace=args.baseline_attach_stacktrace,
+        )
+    return latency_run(
+        sdk=spec["sdk"],
+        workers=spec["workers"],
+        events=args.events,
+        payload=spec["payload"],
+        kind=spec["kind"],
+        think_ms=args.think_ms,
+        warmup=args.warmup,
+        network=args.network,
+        dedupe_window=args.dedupe_window,
+        max_queue=args.max_queue,
+        attach_stacktrace=args.baseline_attach_stacktrace,
+    )
+
+
+def _worker_command(spec: dict[str, Any], args: argparse.Namespace) -> list[str]:
+    command = [
+        sys.executable,
+        str(Path(__file__).resolve()),
+        "--worker",
+        "--mode",
+        args.mode,
+        "--sdk",
+        spec["sdk"],
+        "--workers",
+        str(spec["workers"]),
+        "--events",
+        str(args.events),
+        "--payload",
+        str(spec["payload"]),
+        "--kind",
+        spec["kind"],
+        "--think-ms",
+        str(args.think_ms),
+        "--warmup",
+        str(args.warmup),
+        "--max-queue",
+        str(args.max_queue),
+        "--dedupe-window",
+        str(args.dedupe_window),
+        "--repeat",
+        "1",
+    ]
+    if args.network:
+        command.append("--network")
+    if not args.trace:
+        command.append("--no-trace")
+    if not args.baseline_attach_stacktrace:
+        command.append("--baseline-no-stacktrace")
+    return command
+
+
+def _run_isolated(spec: dict[str, Any], args: argparse.Namespace) -> dict[str, Any]:
+    completed = subprocess.run(
+        _worker_command(spec, args),
+        capture_output=True,
+        text=True,
+        timeout=max(60.0, args.events / 100.0 + 60.0),
+        check=False,
+    )
+    lines = [line for line in completed.stdout.splitlines() if line.strip()]
+    if completed.returncode != 0 or not lines:
+        detail = completed.stderr.strip() or completed.stdout.strip()
+        raise RuntimeError(
+            f"benchmark worker failed for {spec!r} (exit {completed.returncode}): "
+            f"{detail[-2000:]}"
+        )
+    try:
+        payload = json.loads(lines[-1])
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(
+            f"benchmark worker returned invalid JSON for {spec!r}: {lines[-1]!r}"
+        ) from exc
+    payload["repeat"] = spec["repeat"]
+    return payload
+
+
+def _ci95(values: list[float]) -> float:
+    if len(values) < 2:
+        return 0.0
+    return 1.96 * statistics.stdev(values) / math.sqrt(len(values))
+
+
+def _aggregate(raw: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    groups: dict[tuple[Any, ...], list[dict[str, Any]]] = {}
+    for trial in raw:
+        key = tuple(trial.get(field) for field in _TRIAL_KEY)
+        groups.setdefault(key, []).append(trial)
+    aggregates: list[dict[str, Any]] = []
+    for key, trials in sorted(groups.items()):
+        entry: dict[str, Any] = dict(zip(_TRIAL_KEY, key))
+        entry["runs"] = len(trials)
+        entry["repeats"] = [trial.get("repeat") for trial in trials]
+        for metric in _AGGREGATE_METRICS:
+            values = [
+                float(trial[metric])
+                for trial in trials
+                if isinstance(trial.get(metric), (int, float))
+            ]
+            if not values:
+                continue
+            entry[metric] = {
+                "mean": round(statistics.fmean(values), 4),
+                "median": round(statistics.median(values), 4),
+                "stdev": round(statistics.stdev(values), 4)
+                if len(values) > 1
+                else 0.0,
+                "ci95": round(_ci95(values), 4),
+                "min": round(min(values), 4),
+                "max": round(max(values), 4),
+            }
+        aggregates.append(entry)
+    return aggregates
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -447,9 +667,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--kind", default="message,exception")
     parser.add_argument("--think-ms", type=float, default=0.0)
     parser.add_argument("--warmup", type=int, default=1000)
-    parser.add_argument("--repeat", type=int, default=1)
+    parser.add_argument("--repeat", type=int, default=10)
+    parser.add_argument("--seed", type=int, default=20261213)
     parser.add_argument("--network", action="store_true")
     parser.add_argument("--max-queue", type=int, default=100000)
+    parser.add_argument("--no-isolate", dest="isolate", action="store_false")
+    parser.set_defaults(isolate=True)
+    parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--no-trace", dest="trace", action="store_false")
     parser.set_defaults(trace=True)
     parser.add_argument(
@@ -462,55 +686,61 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json-out", default=None)
     args = parser.parse_args(argv)
 
-    sdks = ["strelton", "baseline"] if args.sdk == "both" else [args.sdk]
-    workers = _ints(args.workers)
-    payloads = _ints(args.payload)
-    kinds = [item.strip() for item in args.kind.split(",") if item.strip()]
-    results: list[Run] = []
-    for sdk in sdks:
-        for kind in kinds:
-            for payload in payloads:
-                for count in workers:
-                    for repeat in range(args.repeat):
-                        if args.mode == "memory":
-                            result = memory_run(
-                                sdk=sdk,
-                                workers=count,
-                                events=args.events,
-                                payload=payload,
-                                kind=kind,
-                                network=args.network,
-                                dedupe_window=args.dedupe_window,
-                                max_queue=args.max_queue,
-                                trace=args.trace,
-                                attach_stacktrace=args.baseline_attach_stacktrace,
-                            )
-                        else:
-                            result = latency_run(
-                                sdk=sdk,
-                                workers=count,
-                                events=args.events,
-                                payload=payload,
-                                kind=kind,
-                                think_ms=args.think_ms,
-                                warmup=args.warmup,
-                                network=args.network,
-                                dedupe_window=args.dedupe_window,
-                                max_queue=args.max_queue,
-                                attach_stacktrace=args.baseline_attach_stacktrace,
-                            )
-                        result_payload = asdict(result)
-                        result_payload["repeat"] = repeat
-                        results.append(result)
-                        print(json.dumps(result_payload, sort_keys=True), flush=True)
+    if args.worker:
+        if args.sdk == "both":
+            raise SystemExit("--worker requires a single --sdk")
+        spec = {
+            "sdk": args.sdk,
+            "kind": args.kind,
+            "workers": _ints(args.workers)[0],
+            "payload": _ints(args.payload)[0],
+            "repeat": 0,
+        }
+        result = asdict(_run_trial(spec, args))
+        print(json.dumps(result, sort_keys=True), flush=True)
+        return 0
+
+    specs = _trial_specs(args)
+    raw: list[dict[str, Any]] = []
+    for spec in specs:
+        if args.isolate:
+            payload = _run_isolated(spec, args)
+        else:
+            payload = asdict(_run_trial(spec, args))
+            payload["repeat"] = spec["repeat"]
+        raw.append(payload)
+        print(json.dumps(payload, sort_keys=True), flush=True)
+
+    aggregates = _aggregate(raw)
+    report = {
+        "config": {
+            "mode": args.mode,
+            "events": args.events,
+            "repeat": args.repeat,
+            "seed": args.seed,
+            "network": args.network,
+            "isolated_processes": args.isolate,
+            "max_queue": args.max_queue,
+            "think_ms": args.think_ms,
+            "warmup": args.warmup,
+        },
+        "aggregates": aggregates,
+        "raw_trials": raw,
+    }
     if args.json_out:
         path = Path(args.json_out)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
-            json.dumps([asdict(item) for item in results], indent=2, sort_keys=True)
-            + "\n",
+            json.dumps(report, indent=2, sort_keys=True) + "\n",
             encoding="utf-8",
         )
+    print(
+        json.dumps(
+            {"summary": True, "aggregates": aggregates},
+            sort_keys=True,
+        ),
+        flush=True,
+    )
     return 0
 
 

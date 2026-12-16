@@ -147,7 +147,7 @@ class Config:
             ),
             redaction_ip=_choice(
                 values.get("STRELTON_REDACTION_IP"),
-                {"keep", "truncate", "remove"},
+                {"hash", "keep", "truncate", "remove"},
                 "truncate",
             ),
             consent_default=_csv(values.get("STRELTON_CONSENT_DEFAULT")),

@@ -51,16 +51,6 @@ class SamplingProfiler:
         init=False,
         repr=False,
     )
-    _lock: threading.Lock = field(
-        default_factory=threading.Lock,
-        init=False,
-        repr=False,
-    )
-    _lifecycle_lock: threading.Lock = field(
-        default_factory=threading.Lock,
-        init=False,
-        repr=False,
-    )
     _target: Optional[int] = field(default=None, init=False, repr=False)
     linker: Optional[ProfileLinker] = field(default=None, repr=False)
     observer: Optional[Callable[[StackSample], None]] = field(default=None, repr=False)
@@ -78,43 +68,35 @@ class SamplingProfiler:
         return self.running
 
     def start(self, target: Optional[int] = None) -> SamplingProfiler:
-        with self._lifecycle_lock:
-            if self._thread is not None and self._thread.is_alive():
-                return self
-            self._target = threading.get_ident() if target is None else int(target)
-            self._stop.clear()
-            self._thread = threading.Thread(
-                target=self._run,
-                name="strelton-sampling-profiler",
-                daemon=True,
-            )
-            self._thread.start()
+        if self._thread is not None and self._thread.is_alive():
+            return self
+        self._target = threading.get_ident() if target is None else int(target)
+        self._stop.clear()
+        self._thread = threading.Thread(
+            target=self._run,
+            name="strelton-sampling-profiler",
+            daemon=True,
+        )
+        self._thread.start()
         return self
 
     def stop(self) -> None:
-        with self._lifecycle_lock:
-            self._stop.set()
-            thread = self._thread
-            if thread is not None:
-                thread.join(max(1.0, self.interval * 4))
-                if self._thread is thread:
-                    self._thread = None
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(max(1.0, self.interval * 4))
+            self._thread = None
 
     def samples(self) -> list[StackSample]:
-        with self._lock:
-            return [sample for sample, _ in self._samples.most_common()]
+        return [sample for sample, _ in self._samples.most_common()]
 
     def summary(self) -> dict[str, Any]:
-        with self._lock:
-            total = sum(self._samples.values())
-            unique = len(self._samples)
-            top = self._samples.most_common(10)
+        total = sum(self._samples.values())
         return {
             "samples": total,
-            "unique": unique,
+            "unique": len(self._samples),
             "top": [
                 {**sample.as_dict(), "count": count}
-                for sample, count in top
+                for sample, count in self._samples.most_common(10)
             ],
         }
 
@@ -123,10 +105,9 @@ class SamplingProfiler:
             frame = sys._current_frames().get(self._target or 0)
             sample = _sample_frame(frame, self.depth)
             if sample is not None:
-                with self._lock:
-                    if len(self._samples) >= self.limit and sample not in self._samples:
-                        continue
-                    self._samples[sample] += 1
+                if len(self._samples) >= self.limit and sample not in self._samples:
+                    continue
+                self._samples[sample] += 1
                 if self.linker is not None:
                     self.linker.observe(sample)
                 if self.observer is not None:
@@ -388,6 +369,50 @@ class MonitoringCounter:
         self._count += 1
 
 
+class MixedProfiler:
+
+    def __init__(
+        self,
+        *,
+        interval: float = 0.01,
+        allocations: bool = True,
+        max_spans: int = 100,
+    ) -> None:
+        self.linker = ProfileLinker(max_spans=max_spans)
+        self.sampling = SamplingProfiler(interval=interval, linker=self.linker)
+        self.allocations = (
+            AllocationProfiler() if allocations else None
+        )
+        self.async_profiler = AsyncProfiler()
+
+    def start(self, span_id: Optional[str] = None) -> MixedProfiler:
+        if span_id:
+            self.linker.bind(span_id)
+        if self.allocations is not None:
+            self.allocations.start()
+        self.sampling.start()
+        return self
+
+    def stop(self) -> None:
+        self.sampling.stop()
+        if self.allocations is not None:
+            self.allocations.stop()
+        self.linker.unbind()
+
+    def sample_async(self) -> list[dict[str, Any]]:
+        return self.async_profiler.sample()
+
+    def snapshot(self) -> dict[str, Any]:
+        result: dict[str, Any] = {
+            "sampling": self.sampling.summary(),
+            "links": self.linker.summary(),
+            "async": self.async_profiler.summary(),
+        }
+        if self.allocations is not None:
+            result["allocations"] = self.allocations.summary()
+        return result
+
+
 def _sample_frame(frame: Optional[FrameType], depth: int) -> Optional[StackSample]:
     if frame is None:
         return None
@@ -407,6 +432,7 @@ __all__ = [
     "AllocationProfiler",
     "AsyncProfiler",
     "LockAnalyzer",
+    "MixedProfiler",
     "MonitoringCounter",
     "MonitoringProfiler",
     "ProfileLinker",

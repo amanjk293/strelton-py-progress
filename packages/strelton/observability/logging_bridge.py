@@ -5,7 +5,6 @@ import threading
 from typing import Optional, cast
 
 from strelton.core.breadcrumbs import add_breadcrumb, logging_enabled
-from strelton.observability.logs import safe_log_message
 
 _MARKER = "_strelton_breadcrumb_handler"
 _LOCAL = threading.local()
@@ -23,7 +22,7 @@ class StreltonLoggingHandler(logging.Handler):
             _LOCAL.active = True
             add_breadcrumb(
                 "log",
-                safe_log_message(record),
+                record.getMessage(),
                 level=record.levelname.lower(),
                 data={"logger": record.name},
             )

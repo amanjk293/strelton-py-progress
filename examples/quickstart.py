@@ -1,27 +1,13 @@
+
 import strelton
 
-events = []
-
-strelton.init(
-    dsn="https://bra_pub_example@localhost/1",
-    environment="development",
-    release="local",
-    dry_run=True,
-    handler=events.append,
-)
-
-def divide(a, b):
-    return a / b
-
+assert strelton.init(dsn="https://bra_test_" + "f" * 24 + "@localhost/1", dry_run=True)
 
 try:
-    divide(1, 0)
-except ZeroDivisionError as exc:
-    event_id = strelton.capture_exception(exc)
+    _ = 1 / 0
+except ZeroDivisionError:
+    event_id = strelton.capture_exception()
     print("captured", event_id)
 
-strelton.capture_message("checkout completed", severity="info")
 strelton.flush(1.0)
-
-print(events[0]["event_type"], events[0]["message"])
-strelton.close()
+print(strelton.stats()["delivered"], "event(s) delivered")

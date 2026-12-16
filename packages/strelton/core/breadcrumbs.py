@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import datetime
 import threading
 import time
 from collections import deque
@@ -56,7 +55,7 @@ def add_breadcrumb(
 ) -> bool:
     try:
         record: dict[str, Any] = {
-            "timestamp": time.time() if timestamp is None else _timestamp(timestamp),
+            "timestamp": time.time() if timestamp is None else float(timestamp),
             "category": str(category)[:64],
             "message": _message(message),
             "level": str(level)[:16],
@@ -88,16 +87,7 @@ def get_breadcrumbs() -> tuple[dict[str, Any], ...]:
     if not _BUFFER:
         return ()
     with _LOCK:
-        items = [dict(item) for item in _BUFFER]
-    items.sort(key=_breadcrumb_timestamp)
-    return tuple(items)
-
-
-def _breadcrumb_timestamp(item: dict[str, Any]) -> float:
-    try:
-        return float(item.get("timestamp", 0.0))
-    except (TypeError, ValueError):
-        return 0.0
+        return tuple(dict(item) for item in _BUFFER)
 
 
 def clear_breadcrumbs() -> None:
@@ -108,11 +98,9 @@ def clear_breadcrumbs() -> None:
 def record_http(method: str, url: str, status: int) -> None:
     if not _HTTP_ENABLED:
         return
-    level = "error" if status >= 500 else "warning" if status >= 400 else "info"
     add_breadcrumb(
         "http",
         f"{method.upper()} {url}",
-        level=level,
         data={"method": method.upper(), "url": url, "status": status},
     )
 
@@ -133,12 +121,6 @@ def record_db(operation: str, target: str, duration_ms: float) -> None:
 
 def logging_enabled() -> bool:
     return _LOGGING_ENABLED
-
-
-def _timestamp(value: Any) -> float:
-    if isinstance(value, datetime.datetime):
-        return value.timestamp()
-    return float(value)
 
 
 def _message(value: Any) -> str:

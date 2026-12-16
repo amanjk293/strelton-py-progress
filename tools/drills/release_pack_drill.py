@@ -6,10 +6,8 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-import strelton
-
 REPO = Path(__file__).resolve().parents[2]
-VERSION = strelton.__version__
+VERSION = "1.3.7"
 
 
 def main() -> int:
@@ -56,15 +54,18 @@ def main() -> int:
                 checks["readme"] = f"strelton-{VERSION}/README.md" in names
                 checks["license"] = f"strelton-{VERSION}/LICENSE" in names
                 checks["changelog"] = f"strelton-{VERSION}/CHANGELOG.md" in names
-                checks["conduct"] = f"strelton-{VERSION}/CODE_OF_CONDUCT.md" in names
-                checks["contributing"] = f"strelton-{VERSION}/CONTRIBUTING.md" in names
-                checks["security"] = f"strelton-{VERSION}/SECURITY.md" in names
+                checks["adr"] = (
+                    f"strelton-{VERSION}/docs/adr/0084-v1-release.md" in names
+                )
                 checks["artifact"] = (
                     f"strelton-{VERSION}/artifacts/{wheel.name}" in names
                 )
                 checks["release_json"] = f"strelton-{VERSION}/RELEASE.json" in names
                 checks["sums"] = f"strelton-{VERSION}/SHA256SUMS" in names
-                checks["no_docs"] = not any("/docs/" in name for name in names)
+                checks["evidence"] = (
+                    f"strelton-{VERSION}/docs/workbook/EVIDENCE/baseline/JOBS.md"
+                    in names
+                )
         if zip_path.is_file():
             with zipfile.ZipFile(zip_path) as archive:
                 checks["zip_read"] = len(archive.namelist()) == len(names)

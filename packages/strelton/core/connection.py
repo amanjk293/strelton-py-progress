@@ -39,6 +39,7 @@ class KeyKind(str, Enum):
     TEST = "test"
     PAT = "pat"
     SERVICE_ACCOUNT = "sa"
+    GENERIC = "generic"
 
 
 _KIND_BY_PREFIX = {
@@ -61,7 +62,6 @@ class Connection:
         "endpoint",
         "environment",
         "origin",
-        "path_prefix",
         "project",
         "region",
         "release",
@@ -79,7 +79,6 @@ class Connection:
         release: str = "",
         endpoint: str = "",
         warnings: tuple[str, ...] = (),
-        path_prefix: str = "",
     ) -> None:
         self._key = key
         self._kind = kind
@@ -90,7 +89,6 @@ class Connection:
         self.release = release
         self.endpoint = endpoint
         self.warnings = warnings
-        self.path_prefix = path_prefix.rstrip("/")
 
     @property
     def key(self) -> str:
@@ -102,13 +100,15 @@ class Connection:
 
     @property
     def key_prefix(self) -> str:
+        if self._kind is KeyKind.GENERIC:
+            return "generic_"
         return f"bra_{self._kind.value}_"
 
     @property
     def envelope_url(self) -> str:
         if self.endpoint:
             return self.endpoint
-        return f"{self.origin}{self.path_prefix}/api/{self.project}/envelope/"
+        return f"{self.origin}/api/{self.project}/envelope/"
 
     def redacted(self) -> dict[str, Any]:
         return {
@@ -166,9 +166,7 @@ def _replace_netloc(dsn: str, key: Optional[str], project: Optional[str]) -> str
             netloc += f":{port}"
     path = parsed.path
     if project:
-        segments = [part for part in path.strip("/").split("/") if part]
-        prefix = f"/{'/'.join(segments[:-1])}" if len(segments) > 1 else ""
-        path = f"{prefix}/{project}"
+        path = f"/{project}"
     return urllib.parse.urlunsplit(
         (parsed.scheme, netloc, path, parsed.query, parsed.fragment)
     )
@@ -194,15 +192,21 @@ def parse_connection(
     key = urllib.parse.unquote(parsed.username)
     match = _KEY_PATTERN.match(key)
     if match is None:
-        raise InvalidKeyError(
-            "key must start with bra_pub_, bra_live_, bra_test_, bra_pat_ or bra_sa_"
-        )
-    kind = _KIND_BY_PREFIX[match.group(1)]
+        if not re.fullmatch(r"[A-Za-z0-9_-]{8,}", key):
+            raise InvalidKeyError(
+                "key must start with bra_pub_, bra_live_, bra_test_, bra_pat_ "
+                "or bra_sa_, or be a generic ingest key"
+            )
+        kind = KeyKind.GENERIC
+    else:
+        kind = _KIND_BY_PREFIX[match.group(1)]
     if kind in {KeyKind.PAT, KeyKind.SERVICE_ACCOUNT}:
         raise InvalidKeyError(
             "personal and service-account tokens are not runtime ingest keys"
         )
     warnings: list[str] = []
+    if kind is KeyKind.GENERIC:
+        warnings.append("using a generic ingest key")
     if kind is KeyKind.PUBLIC:
         warnings.append(
             "public keys are for browsers; server processes should use "
@@ -215,11 +219,9 @@ def parse_connection(
         port = parsed.port
     except ValueError as exc:
         raise ConnectionConfigError("connection string has an invalid port") from exc
-    segments = [part for part in parsed.path.strip("/").split("/") if part]
-    if not segments:
+    project = parsed.path.strip("/").split("/")[0] if parsed.path.strip("/") else ""
+    if not project:
         raise MissingConfigurationError("connection string must include a project")
-    project = segments[-1]
-    path_prefix = f"/{'/'.join(segments[:-1])}" if len(segments) > 1 else ""
     query = urllib.parse.parse_qs(parsed.query)
     environment = environment or _first(query, "environment") or "production"
     region = region or _first(query, "region")
@@ -237,7 +239,6 @@ def parse_connection(
         region=region,
         release=release,
         warnings=tuple(warnings),
-        path_prefix=path_prefix,
     )
 
 

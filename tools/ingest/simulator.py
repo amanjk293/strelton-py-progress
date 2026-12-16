@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 FAULTS = ("ok", "status500", "status429", "slow", "close")
-EVIDENCE_DIR = Path(__file__).resolve().parents[2] / "dist" / "evidence" / "ingest"
+EVIDENCE_DIR = Path(__file__).resolve().parents[2] / "docs" / "workbook" / "EVIDENCE" / "ingest"
 
 
 class Recorder:
@@ -93,7 +93,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(400, {"error": "invalid gzip"})
                 return
         content_type = self.headers.get("Content-Type", "")
-        if content_type.startswith("application/x-sentry-envelope"):
+        if content_type.startswith("application/x-strelton-envelope"):
             try:
                 items = _parse_envelope(raw)
             except (UnicodeDecodeError, json.JSONDecodeError, ValueError):

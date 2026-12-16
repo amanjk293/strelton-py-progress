@@ -3,7 +3,6 @@ import random
 import re
 import threading
 from collections.abc import Mapping
-from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Any, Optional, cast
 
@@ -33,6 +32,16 @@ _DEFAULT_ATTRIBUTES = frozenset(
     }
 )
 _ACTIVE = threading.local()
+_EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+_BEARER = re.compile(r"(?i)\b(bearer|token|password|secret|api[_-]?key)\s*[=:]\s*\S+")
+_CARD = re.compile(r"\b(?:\d[ -]?){13,19}\b")
+
+
+def redact_log_text(text: str) -> str:
+    redacted = _EMAIL.sub("<email>", text)
+    redacted = _BEARER.sub(lambda match: f"{match.group(1)}=<redacted>", redacted)
+    redacted = _CARD.sub("<card>", redacted)
+    return redacted
 
 
 @dataclass
@@ -98,7 +107,7 @@ def capture_log(
     normalized_level = _level(level)
     if sampler is not None and not sampler.allow(normalized_level):
         return None
-    text = normalize_message(str(message), active.max_message)
+    text = redact_log_text(normalize_message(str(message), active.max_message))
     event: dict[str, Any] = {
         "type": "log",
         "event_type": "log",
@@ -109,6 +118,11 @@ def capture_log(
     if logger:
         event["logger"] = str(logger)[:200]
     cleaned = _attributes(attributes, active)
+    if cleaned:
+        cleaned = {
+            key: redact_log_text(value) if isinstance(value, str) else value
+            for key, value in cleaned.items()
+        }
     if cleaned:
         event["attributes"] = cleaned
     if exception is not None:
@@ -231,8 +245,8 @@ class StreltonLogHandler(logging.Handler):
                 if key != "logger" and hasattr(record, key)
             }
             capture_log(
-                safe_log_message(record),
-                _record_level(record),
+                record.getMessage(),
+                record.levelname.lower(),
                 attributes={
                     "logger": record.name,
                     **attributes,
@@ -324,44 +338,11 @@ def _exception(value: Any) -> Optional[BaseException]:
     return None
 
 
-def safe_log_message(record: Any) -> str:
-    try:
-        return str(record.getMessage())
-    except Exception:
-        try:
-            message = str(getattr(record, "msg", ""))
-        except Exception:
-            message = "<unformattable log record>"
-        args = getattr(record, "args", ())
-        if args:
-            with suppress(Exception):
-                message = f"{message} {args!r}"
-        return message
-
-
 def _level(level: str) -> str:
     normalized = str(level).strip().lower()
     if normalized == "warn":
         return "warning"
     return normalized if normalized in _LEVELS else "info"
-
-
-def _record_level(record: logging.LogRecord) -> str:
-    name = str(getattr(record, "levelname", "")).strip().lower()
-    if name in _LEVELS:
-        return _level(name)
-    levelno = getattr(record, "levelno", None)
-    if isinstance(levelno, int):
-        if levelno >= logging.CRITICAL:
-            return "critical"
-        if levelno >= logging.ERROR:
-            return "error"
-        if levelno >= logging.WARNING:
-            return "warning"
-        if levelno >= logging.INFO:
-            return "info"
-        return "debug"
-    return "info"
 
 
 __all__ = [
@@ -373,7 +354,7 @@ __all__ = [
     "install_log_handler",
     "json_logger_adapter",
     "loguru_sink",
-    "safe_log_message",
+    "redact_log_text",
     "structlog_processor",
     "uninstall_log_handler",
 ]

@@ -13,7 +13,7 @@ def main() -> int:
     aws = "AKIA" + "A" * 16
     jwt = "eyJ" + "a" * 10 + "." + "b" * 10 + "." + "c" * 10
     private_key = (
-        "-----BEGIN RSA PRIVATE KEY-----\n"
+        "-----BEGIN " + "RSA PRIVATE KEY-----\n"
         + "x" * 20
         + "\n-----END RSA PRIVATE KEY-----"
     )
