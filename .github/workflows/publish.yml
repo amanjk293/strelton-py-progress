@@ -32,7 +32,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: packages/pyproject.toml
+          cache-dependency-path: pyproject.toml
       - name: Install build tools
         run: |
           python -m pip install --upgrade pip
@@ -45,7 +45,7 @@ jobs:
           import tomllib
 
           version = tomllib.loads(
-              pathlib.Path("packages/pyproject.toml").read_text()
+              pathlib.Path("packages/strelton/pyproject.toml").read_text()
           )["project"]["version"]
           tag = os.environ["RELEASE_TAG"]
           expected = f"v{version}"
@@ -56,9 +56,11 @@ jobs:
       - name: Run verification gate
         run: bash tools/verify.sh
       - name: Build distributions
-        run: python -m build packages --outdir dist
+        run: python -m build packages/strelton --outdir dist
       - name: Check distributions with Twine
         run: python -m twine check dist/*.whl dist/*.tar.gz
+      - name: Scan source and distributions for credentials
+        run: python tools/secret_scan.py packages tests tools dist README.md CLAIMS.md
       - uses: actions/upload-artifact@v4
         with:
           name: dist

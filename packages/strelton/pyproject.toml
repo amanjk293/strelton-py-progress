@@ -1,0 +1,404 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "strelton"
+version = "1.5.2"
+description = "Pure-Python observability SDK for applications, jobs and AI/ML workloads."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Strelton" }]
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "Environment :: Web Environment",
+  "Framework :: Celery",
+  "Framework :: Django",
+  "Framework :: FastAPI",
+  "Framework :: Flask",
+  "Framework :: Matplotlib",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.9",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
+  "Programming Language :: Python :: Implementation :: CPython",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+  "Topic :: Scientific/Engineering :: Visualization",
+  "Topic :: Software Development :: Libraries :: Python Modules",
+  "Topic :: System :: Logging",
+  "Topic :: System :: Monitoring",
+  "Typing :: Typed",
+]
+keywords = [
+  "ai",
+  "application-monitoring",
+  "background-jobs",
+  "error-tracking",
+  "llm",
+  "logging",
+  "metrics",
+  "ml",
+  "observability",
+  "profiling",
+  "tracing",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/strelton/py#readme"
+Documentation = "https://github.com/strelton/py#readme"
+Repository = "https://github.com/strelton/py"
+Issues = "https://github.com/strelton/py/issues"
+Changelog = "https://github.com/strelton/py/blob/HEAD/CHANGELOG.md"
+
+[project.scripts]
+strelton = "strelton.cli:main"
+strelton-run = "strelton.run:main"
+
+[project.entry-points.pytest11]
+strelton = "strelton.qa_plugin"
+
+[project.optional-dependencies]
+django = ["django>=4.2"]
+fastapi = ["fastapi>=0.100", "uvicorn>=0.30"]
+flask = ["flask>=3.0"]
+starlette = ["starlette>=0.37"]
+aiohttp = ["aiohttp>=3.9"]
+sanic = ["sanic>=23.12"]
+tornado = ["tornado>=6.4"]
+litestar = ["litestar>=2.0"]
+falcon = ["falcon>=4.0"]
+pyramid = ["pyramid>=2.0"]
+quart = ["quart>=0.19"]
+bottle = ["bottle>=0.12"]
+cherrypy = ["cherrypy>=18.8"]
+blacksheep = ["blacksheep>=2.0"]
+robyn = ["robyn>=0.60"]
+reflex = ["reflex>=0.6"]
+requests = ["requests>=2.31"]
+httpx = ["httpx>=0.27"]
+urllib3 = ["urllib3>=1.26"]
+httpcore = ["httpcore>=1.0"]
+curl-cffi = ["curl_cffi>=0.7"]
+niquests = ["niquests>=3.0"]
+http = [
+  "requests>=2.31",
+  "httpx>=0.27",
+  "urllib3>=1.26",
+  "httpcore>=1.0",
+  "curl_cffi>=0.7",
+  "niquests>=3.0",
+]
+web = [
+  "django>=4.2",
+  "fastapi>=0.100",
+  "uvicorn>=0.30",
+  "flask>=3.0",
+  "starlette>=0.37",
+  "aiohttp>=3.9",
+  "sanic>=23.12",
+  "tornado>=6.4",
+  "litestar>=2.0",
+  "falcon>=4.0",
+  "pyramid>=2.0",
+  "quart>=0.19",
+  "bottle>=0.12",
+  "cherrypy>=18.8",
+  "blacksheep>=2.0",
+  "robyn>=0.60",
+  "reflex>=0.6",
+  "requests>=2.31",
+  "httpx>=0.27",
+]
+celery = ["celery>=5.3"]
+apscheduler = ["apscheduler>=3.10"]
+rq = ["rq>=1.16"]
+dramatiq = ["dramatiq>=1.17"]
+huey = ["huey>=2.5"]
+arq = ["arq>=0.26"]
+jobs = [
+  "celery>=5.3",
+  "apscheduler>=3.10",
+  "rq>=1.16",
+  "dramatiq>=1.17",
+  "huey>=2.5",
+  "arq>=0.26",
+]
+sqlalchemy = ["sqlalchemy>=2.0"]
+redis = ["redis>=5.0"]
+pymongo = ["pymongo>=4.6"]
+asyncpg = ["asyncpg>=0.29"]
+psycopg = ["psycopg[binary]>=3.1"]
+pymysql = ["pymysql>=1.1"]
+duckdb = ["duckdb>=1.0"]
+elasticsearch = ["elasticsearch>=8.13"]
+opensearch = ["opensearch-py>=3.1; python_version >= '3.10'"]
+cassandra = ["cassandra-driver>=3.29"]
+neo4j = ["neo4j>=5.20"]
+couchbase = ["couchbase>=4.2"]
+clickhouse = ["clickhouse-connect>=0.7"]
+snowflake = ["snowflake-connector-python>=3.6"]
+oracle = ["oracledb>=2.0"]
+mysql = ["mysql-connector-python>=8.3"]
+mariadb = ["mariadb>=1.1"]
+databases = [
+  "sqlalchemy>=2.0",
+  "redis>=5.0",
+  "pymongo>=4.6",
+  "asyncpg>=0.29",
+  "psycopg[binary]>=3.1",
+  "pymysql>=1.1",
+  "duckdb>=1.0",
+  "elasticsearch>=8.13",
+  "opensearch-py>=2.6; python_version >= '3.10'",
+  "cassandra-driver>=3.29",
+  "neo4j>=5.20",
+  "couchbase>=4.2",
+  "clickhouse-connect>=0.7",
+  "snowflake-connector-python>=3.6",
+  "oracledb>=2.0",
+  "mysql-connector-python>=8.3",
+  "mariadb>=1.1",
+]
+kafka = ["kafka-python>=2.0"]
+pika = ["pika>=1.3"]
+aio-pika = ["aio-pika>=9.4"]
+prefect = ["prefect>=2.19"]
+dagster = ["dagster>=1.7"]
+airflow = ["apache-airflow>=2.8; python_version >= '3.10'"]
+luigi = ["luigi>=3.5"]
+temporal = ["temporalio>=1.5"]
+dask = ["dask[distributed]>=2024.1"]
+ray = ["ray>=2.10"]
+beam = ["apache-beam>=2.55"]
+taskiq = ["taskiq>=0.11"]
+procrastinate = ["procrastinate>=3.0"]
+nats = ["nats-py>=2.6"]
+sqs = ["boto3>=1.34"]
+sns = ["boto3>=1.34"]
+pubsub = ["google-cloud-pubsub>=2.21"]
+servicebus = ["azure-servicebus>=7.12"]
+pulsar = ["pulsar-client>=3.4"]
+queues = [
+  "kafka-python>=2.0",
+  "pika>=1.3",
+  "aio-pika>=9.4",
+  "celery>=5.3",
+  "apscheduler>=3.10",
+  "rq>=1.16",
+  "dramatiq>=1.17",
+  "huey>=2.5",
+  "arq>=0.26",
+  "prefect>=2.19",
+  "dagster>=1.7",
+  "apache-airflow>=2.8; python_version >= '3.10'",
+  "luigi>=3.5",
+  "temporalio>=1.5",
+  "dask[distributed]>=2024.1",
+  "ray>=2.10",
+  "apache-beam>=2.55",
+  "taskiq>=0.11",
+  "procrastinate>=3.0",
+  "nats-py>=2.6",
+  "boto3>=1.34",
+  "google-cloud-pubsub>=2.21",
+  "azure-servicebus>=7.12",
+  "pulsar-client>=3.4",
+]
+grpc = ["grpcio>=1.60"]
+graphql = ["graphql-core>=3.2"]
+scrapy = ["scrapy>=2.11"]
+opentelemetry = [
+  "opentelemetry-api>=1.20",
+  "opentelemetry-sdk>=1.20",
+  "opentelemetry-exporter-otlp-proto-http>=1.20",
+  "opentelemetry-exporter-otlp-proto-grpc>=1.20",
+]
+mcp = ["mcp>=1.0; python_version >= '3.10'"]
+gpu = ["nvidia-ml-py>=12.535"]
+matplotlib = ["matplotlib>=3.8"]
+plots = ["matplotlib>=3.8"]
+plotting = ["matplotlib>=3.8"]
+torch = ["torch>=2.2"]
+pytorch = ["torch>=2.2"]
+ml = ["torch>=2.2"]
+openai = ["openai>=1.0"]
+anthropic = ["anthropic>=0.34"]
+gemini = ["google-generativeai>=0.8"]
+bedrock = ["boto3>=1.34"]
+azure-openai = ["openai>=1.0"]
+mistral = ["mistralai>=1.0"]
+cohere = ["cohere>=5.0"]
+groq = ["groq>=0.9"]
+together = ["together>=1.0"]
+fireworks = ["fireworks-ai>=0.15"]
+ollama = ["ollama>=0.3"]
+vllm = ["vllm>=0.6"]
+litellm = ["litellm>=1.40"]
+langchain = ["langchain>=0.2; python_version >= '3.10'"]
+langgraph = ["langgraph>=0.2; python_version >= '3.10'"]
+llamaindex = ["llama-index>=0.10; python_version >= '3.10'"]
+haystack = ["haystack-ai>=2.4; python_version >= '3.10'"]
+dspy = ["dspy-ai>=2.4; python_version >= '3.10'"]
+crewai = ["crewai>=0.60; python_version >= '3.10'"]
+autogen = ["autogen-agentchat>=0.4; python_version >= '3.10'"]
+pydantic-ai = ["pydantic-ai>=0.0.20; python_version >= '3.10'"]
+semantic-kernel = ["semantic-kernel>=1.0; python_version >= '3.10'"]
+agno = ["agno>=1.0; python_version >= '3.10'"]
+openai-agents = ["openai-agents>=0.2; python_version >= '3.10'"]
+llm = [
+  "openai>=1.0",
+  "anthropic>=0.34",
+  "google-generativeai>=0.8",
+  "boto3>=1.34",
+  "mistralai>=1.0",
+  "cohere>=5.0",
+  "groq>=0.9",
+  "together>=1.0",
+  "fireworks-ai>=0.15",
+  "ollama>=0.3",
+  "litellm>=1.40",
+]
+ai = [
+  "openai>=1.0",
+  "anthropic>=0.34",
+  "google-generativeai>=0.8",
+  "boto3>=1.34",
+  "mistralai>=1.0",
+  "cohere>=5.0",
+  "groq>=0.9",
+  "together>=1.0",
+  "fireworks-ai>=0.15",
+  "ollama>=0.3",
+  "vllm>=0.6",
+  "litellm>=1.40",
+  "langchain>=0.2; python_version >= '3.10'",
+  "langgraph>=0.2; python_version >= '3.10'",
+  "llama-index>=0.10; python_version >= '3.10'",
+  "haystack-ai>=2.4; python_version >= '3.10'",
+  "dspy-ai>=2.4; python_version >= '3.10'",
+  "crewai>=0.60; python_version >= '3.10'",
+  "autogen-agentchat>=0.4; python_version >= '3.10'",
+  "pydantic-ai>=0.0.20; python_version >= '3.10'",
+  "semantic-kernel>=1.0; python_version >= '3.10'",
+  "agno>=1.0; python_version >= '3.10'",
+  "openai-agents>=0.2; python_version >= '3.10'",
+]
+vector = [
+  "qdrant-client>=1.9",
+  "weaviate-client>=4.6",
+  "chromadb>=0.5",
+  "pymilvus>=2.4",
+  "pinecone>=5.0",
+  "faiss-cpu>=1.8",
+]
+cloud = [
+  "boto3>=1.34",
+  "google-cloud-pubsub>=2.21",
+  "google-cloud-bigquery>=3.23",
+  "google-cloud-aiplatform>=1.60",
+  "azure-functions>=1.19",
+  "azure-servicebus>=7.12",
+  "azure-cosmos>=4.6",
+  "modal>=0.62",
+  "huggingface-hub>=0.24",
+  "replicate>=0.32",
+]
+infra = [
+  "prometheus-client>=0.20",
+  "datadog>=0.49",
+  "newrelic>=9.10",
+  "statsd>=4.0",
+  "influxdb-client>=1.44",
+  "kubernetes>=30.1",
+  "docker>=7.1",
+  "psutil>=6.0",
+  "opentelemetry-api>=1.20",
+  "opentelemetry-sdk>=1.20",
+  "opentelemetry-exporter-otlp-proto-http>=1.20",
+  "opentelemetry-exporter-otlp-proto-grpc>=1.20",
+]
+notifications = [
+  "slack-sdk>=3.31",
+  "discord-webhook>=1.3",
+  "pagerduty>=1.2",
+  "jira>=3.8",
+  "PyGithub>=2.3",
+  "python-gitlab>=4.10",
+]
+profiling = ["pyinstrument>=5.0", "memory-profiler>=0.61", "psutil>=6.0", "yappi>=1.6"]
+test = ["pytest>=8"]
+all = [
+  "django>=4.2",
+  "fastapi>=0.100",
+  "uvicorn>=0.30",
+  "flask>=3.0",
+  "starlette>=0.37",
+  "aiohttp>=3.9",
+  "sanic>=23.12",
+  "tornado>=6.4",
+  "celery>=5.3",
+  "apscheduler>=3.10",
+  "rq>=1.16",
+  "dramatiq>=1.17",
+  "huey>=2.5",
+  "arq>=0.26",
+  "sqlalchemy>=2.0",
+  "redis>=5.0",
+  "pymongo>=4.6",
+  "asyncpg>=0.29",
+  "psycopg[binary]>=3.1",
+  "pymysql>=1.1",
+  "kafka-python>=2.0",
+  "pika>=1.3",
+  "aio-pika>=9.4",
+  "grpcio>=1.60",
+  "graphql-core>=3.2",
+  "scrapy>=2.11",
+  "opentelemetry-api>=1.20",
+  "mcp>=1.0; python_version >= '3.10'",
+  "nvidia-ml-py>=12.535",
+  "matplotlib>=3.8",
+  "torch>=2.2",
+  "openai>=1.0",
+]
+
+[tool.hatch.build.targets.wheel]
+core-metadata-version = "2.4"
+
+[tool.hatch.build.targets.wheel.force-include]
+"__init__.py" = "strelton/__init__.py"
+"__main__.py" = "strelton/__main__.py"
+"_facade.py" = "strelton/_facade.py"
+"_json.py" = "strelton/_json.py"
+"plugins.py" = "strelton/plugins.py"
+"qa_plugin.py" = "strelton/qa_plugin.py"
+"cli.py" = "strelton/cli.py"
+"crons.py" = "strelton/crons.py"
+"logger.py" = "strelton/logger.py"
+"metrics.py" = "strelton/metrics.py"
+"profiler.py" = "strelton/profiler.py"
+"py.typed" = "strelton/py.typed"
+"_compat" = "strelton/_compat"
+"_remote" = "strelton/_remote"
+"ai" = "strelton/ai"
+"core" = "strelton/core"
+"integrations" = "strelton/integrations"
+"observability" = "strelton/observability"
+"ops" = "strelton/ops"
+"runtime" = "strelton/runtime"
+"server" = "strelton/server"
+
+[tool.hatch.build.targets.sdist]
+core-metadata-version = "2.4"
+include = ["**/*.py", "**/*.typed", "README.md", "LICENSE", "pyproject.toml"]
+exclude = ["dist", "**/__pycache__", ".mypy_cache", ".ruff_cache"]

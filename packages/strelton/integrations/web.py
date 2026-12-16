@@ -1,17 +1,147 @@
 from __future__ import annotations
 
-import asyncio
 import contextlib
+import contextvars
 import functools
 import inspect
 import time
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
 from typing import Any, Optional
 
 from strelton.core.scopes import isolation
 from strelton.core.stack import capture_exception
 from strelton.observability.tracing import continue_trace, start_transaction, tracing_enabled
+
+_REQUEST_CONTEXT: contextvars.ContextVar[Optional[dict[str, Any]]] = (
+    contextvars.ContextVar("strelton_request_context", default=None)
+)
+
+
+@contextlib.contextmanager
+def request_context(**values: Any) -> Iterator[None]:
+    token = _REQUEST_CONTEXT.set(dict(values))
+    try:
+        yield
+    finally:
+        _REQUEST_CONTEXT.reset(token)
+
+
+def current_request_context() -> dict[str, Any]:
+    return dict(_REQUEST_CONTEXT.get() or {})
+
+
+_REQUEST_HEADER_ALLOW = frozenset(
+    {
+        "accept",
+        "accept-encoding",
+        "accept-language",
+        "content-type",
+        "host",
+        "referer",
+        "user-agent",
+        "x-correlation-id",
+        "x-request-id",
+    }
+)
+
+
+def _safe_request_headers(headers: Any) -> dict[str, str]:
+    if not headers:
+        return {}
+    selected: dict[str, str] = {}
+    for key, value in headers.items():
+        name = str(key).lower()
+        if name not in _REQUEST_HEADER_ALLOW:
+            continue
+        text = (
+            value.decode("latin-1", "replace")
+            if isinstance(value, bytes)
+            else str(value)
+        )
+        selected[name] = text[:512]
+    return selected
+
+
+def _scrub_query(value: Any) -> str:
+    text = (
+        value.decode("latin-1", "replace")
+        if isinstance(value, bytes)
+        else str(value or "")
+    )
+    if not text:
+        return ""
+    parts: list[str] = []
+    for pair in text.split("&"):
+        key, separator, _ = pair.partition("=")
+        parts.append(f"{key}=<redacted>" if separator else key)
+    return "&".join(parts)
+
+
+def _request_details(
+    *,
+    query: Any = "",
+    headers: Any = None,
+    client_ip: Any = "",
+    body_length: Any = 0,
+    body_type: Any = "",
+) -> dict[str, Any]:
+    details: dict[str, Any] = {}
+    scrubbed = _scrub_query(query)
+    if scrubbed:
+        details["query"] = scrubbed
+    safe_headers = _safe_request_headers(headers)
+    if safe_headers:
+        details["headers"] = safe_headers
+    if client_ip:
+        details["client_ip"] = str(client_ip)[:128]
+    length = 0
+    try:
+        length = max(0, int(body_length or 0))
+    except (TypeError, ValueError):
+        length = 0
+    content_type = str(body_type or "")[:128]
+    if length or content_type:
+        details["body"] = {"length": length, "content_type": content_type}
+    return details
+
+
+def _context_extra() -> dict[str, Any]:
+    context = current_request_context()
+    if not context:
+        return {}
+    method = str(context.get("method") or "")
+    route = str(context.get("route") or context.get("path") or "")
+    status = int(context.get("status") or 0) or 500
+    request: dict[str, Any] = {
+        "method": method,
+        "path": str(context.get("path") or route),
+        "route": route,
+        "status": status,
+    }
+    request.update(
+        _request_details(
+            query=context.get("query", ""),
+            headers=context.get("headers"),
+            client_ip=context.get("client_ip", ""),
+            body_length=context.get("body_length", 0),
+            body_type=context.get("body_type", ""),
+        )
+    )
+    extra: dict[str, Any] = {
+        "method": method,
+        "path": str(context.get("path") or route),
+        "route": route,
+        "status": status,
+        "transaction": f"{method} {route}".strip(),
+        "request": request,
+    }
+    for key in ("query", "headers", "client_ip", "body", "user"):
+        if key in request:
+            extra[key] = request[key]
+    if context.get("user") is not None:
+        extra["user"] = context["user"]
+    return extra
 
 
 def _status_code(status: str) -> int:
@@ -116,19 +246,55 @@ def _is_captured(exc: BaseException) -> bool:
     return bool(getattr(exc, _CAPTURED_ATTRIBUTE, False))
 
 
-def _control_flow(exc: BaseException) -> bool:
-    if isinstance(exc, (KeyboardInterrupt, GeneratorExit, asyncio.CancelledError)):
-        return True
-    return isinstance(exc, SystemExit) and exc.code in (None, 0)
-
-
 def _capture(exc: BaseException, event: dict[str, Any], span: Any) -> None:
-    if _control_flow(exc):
-        return
-    event["exception"] = capture_exception(exc)
+    extra = _context_extra()
+    framework = event.get("framework")
+    if framework:
+        extra["framework"] = framework
+        extra.setdefault("tags", {})["framework"] = framework
+    try:
+        import strelton
+
+        strelton.capture_exception(exc, **extra)
+    except Exception:
+        event["exception"] = capture_exception(exc)
     _mark_captured(exc)
     if span is not None:
         span.set_status("error", type(exc).__name__)
+
+
+def report_exception(
+    exc: BaseException,
+    *,
+    framework: Optional[str] = None,
+    mechanism: str = "framework",
+    **extra: Any,
+) -> Optional[str]:
+    if not isinstance(exc, BaseException) or _is_captured(exc):
+        return None
+    if framework:
+        extra.setdefault("framework", framework)
+    extra.setdefault("mechanism", mechanism)
+    for key, value in _context_extra().items():
+        extra.setdefault(key, value)
+    if "tags" not in extra:
+        extra["tags"] = {}
+    if framework and "framework" not in extra["tags"]:
+        extra["tags"]["framework"] = framework
+    try:
+        import strelton
+
+        event_id = strelton.capture_exception(exc, **extra)
+    except Exception:
+        return None
+    if event_id:
+        _mark_captured(exc)
+        if framework:
+            with contextlib.suppress(Exception):
+                from strelton.integrations.registry import mark_integration
+
+                mark_integration(framework, "VERIFIED")
+    return event_id
 
 
 def _finish(
@@ -174,22 +340,10 @@ def _emit_background(
         return
 
 
-def _wsgi_path(environ: dict[str, Any]) -> str:
-    script = str(environ.get("SCRIPT_NAME", "") or "").rstrip("/")
-    path_info = str(environ.get("PATH_INFO", "") or "/")
-    if not path_info.startswith("/"):
-        path_info = f"/{path_info}"
-    return f"{script}{path_info}" or "/"
-
-
 def _wsgi_span_attributes(environ: dict[str, Any]) -> dict[str, Any]:
     method = str(environ.get("REQUEST_METHOD", "")).upper()
-    path = _wsgi_path(environ)
-    scheme = str(
-        environ.get("HTTP_X_FORWARDED_PROTO")
-        or environ.get("wsgi.url_scheme")
-        or "http"
-    ).split(",", 1)[0].strip().lower()
+    path = str(environ.get("PATH_INFO", "") or "/")
+    scheme = str(environ.get("wsgi.url_scheme", "") or "http")
     host = str(environ.get("HTTP_HOST") or environ.get("SERVER_NAME") or "")
     attributes: dict[str, Any] = {
         "http.method": method,
@@ -242,6 +396,27 @@ def _asgi_span_attributes(scope: dict[str, Any], path: str) -> dict[str, Any]:
     return attributes
 
 
+def _wsgi_request_headers(environ: dict[str, Any]) -> dict[str, str]:
+    headers: dict[str, str] = {}
+    for key, value in environ.items():
+        if not key.startswith("HTTP_"):
+            continue
+        name = key[5:].lower().replace("_", "-")
+        headers[name] = str(value)
+    if environ.get("CONTENT_TYPE"):
+        headers["content-type"] = str(environ["CONTENT_TYPE"])
+    if environ.get("CONTENT_LENGTH"):
+        headers["content-length"] = str(environ["CONTENT_LENGTH"])
+    return headers
+
+
+def _wsgi_client_ip(environ: dict[str, Any], headers: dict[str, str]) -> str:
+    forwarded = headers.get("x-forwarded-for", "")
+    if forwarded:
+        return forwarded.split(",", 1)[0].strip()
+    return str(environ.get("REMOTE_ADDR") or "")
+
+
 def _wsgi_trace_headers(environ: dict[str, Any]) -> dict[str, str]:
     return {
         "traceparent": environ.get("HTTP_TRACEPARENT", ""),
@@ -252,6 +427,16 @@ def _wsgi_trace_headers(environ: dict[str, Any]) -> dict[str, str]:
         "x-b3-spanid": environ.get("HTTP_X_B3_SPANID", ""),
         "x-b3-sampled": environ.get("HTTP_X_B3_SAMPLED", ""),
     }
+
+
+def _asgi_client_ip(scope: dict[str, Any], headers: dict[str, str]) -> str:
+    forwarded = headers.get("x-forwarded-for", "")
+    if forwarded:
+        return forwarded.split(",", 1)[0].strip()
+    client = scope.get("client")
+    if isinstance(client, (tuple, list)) and client:
+        return str(client[0])
+    return ""
 
 
 def _asgi_trace_headers(scope: dict[str, Any]) -> dict[str, str]:
@@ -279,12 +464,16 @@ class WSGIMiddleware:
         framework: str = "wsgi",
         tracing: Optional[bool] = None,
         slow_ms: float = _DEFAULT_SLOW_MS,
+        auto: bool = False,
     ) -> None:
         self._app = app
         self._handler = handler or _noop
         self._framework = framework
         self._tracing = tracing
         self._slow_ms = max(0.0, float(slow_ms))
+        if not auto:
+            with contextlib.suppress(Exception):
+                object.__setattr__(app, "_strelton_skip_auto", True)
 
     def __call__(self, environ: dict[str, Any], start_response: Callable[..., Any]) -> Any:
         started = time.perf_counter()
@@ -308,7 +497,15 @@ class WSGIMiddleware:
                 return start_response(status, updated)
             return start_response(status, updated, exc_info)
 
-        path = _wsgi_path(environ)
+        path = str(environ.get("PATH_INFO", ""))
+        request_headers = _wsgi_request_headers(environ)
+        details = _request_details(
+            query=environ.get("QUERY_STRING", ""),
+            headers=request_headers,
+            client_ip=_wsgi_client_ip(environ, request_headers),
+            body_length=environ.get("CONTENT_LENGTH", 0),
+            body_type=environ.get("CONTENT_TYPE", ""),
+        )
         event: dict[str, Any] = {
             "type": "request",
             "framework": self._framework,
@@ -321,6 +518,7 @@ class WSGIMiddleware:
             "duration_ms": 0.0,
             "slow": False,
             "threshold_ms": self._slow_ms,
+            **details,
         }
         use_tracing = tracing_enabled() if self._tracing is None else self._tracing
         span = None
@@ -333,22 +531,31 @@ class WSGIMiddleware:
             )
             span.__enter__()
         try:
-            with isolation(
+            with request_context(
+                method=event["method"],
+                path=path,
+                route=event["route"],
+                query=details.get("query", ""),
+                headers=details.get("headers", {}),
+                client_ip=details.get("client_ip", ""),
+                body_length=(details.get("body") or {}).get("length", 0),
+                body_type=(details.get("body") or {}).get("content_type", ""),
+            ), isolation(
                 request_id=request_id,
                 http_method=event["method"],
                 http_path=path,
             ):
-                return self._app(environ, capture_start_response)
-        except BaseException as exc:
-            if not _is_captured(exc):
-                _capture(exc, event, span)
-            raise
+                try:
+                    return self._app(environ, capture_start_response)
+                except BaseException as exc:
+                    if not _is_captured(exc):
+                        _capture(exc, event, span)
+                    raise
         finally:
             event["status"] = status_holder["status"]
             event["route"] = _route_from_environ(environ, event["route"])
             if span is not None:
                 span.set_attribute("http.status_code", event["status"])
-                span.set_attribute("http.response.status_code", event["status"])
                 if event["status"] >= 500:
                     span.set_status("error", f"HTTP {event['status']}")
                 elif event["status"]:
@@ -364,12 +571,16 @@ class ASGIMiddleware:
         framework: str = "asgi",
         tracing: Optional[bool] = None,
         slow_ms: float = _DEFAULT_SLOW_MS,
+        auto: bool = False,
     ) -> None:
         self._app = app
         self._handler = handler or _noop
         self._framework = framework
         self._tracing = tracing
         self._slow_ms = max(0.0, float(slow_ms))
+        if not auto:
+            with contextlib.suppress(Exception):
+                object.__setattr__(app, "_strelton_skip_auto", True)
 
     async def __call__(
         self,
@@ -408,6 +619,13 @@ class ASGIMiddleware:
             return await send(message)
 
         path = str(scope.get("path", ""))
+        details = _request_details(
+            query=scope.get("query_string", ""),
+            headers=headers,
+            client_ip=_asgi_client_ip(scope, headers),
+            body_length=headers.get("content-length", 0),
+            body_type=headers.get("content-type", ""),
+        )
         event: dict[str, Any] = {
             "type": "request",
             "framework": self._framework,
@@ -420,6 +638,7 @@ class ASGIMiddleware:
             "duration_ms": 0.0,
             "slow": False,
             "threshold_ms": self._slow_ms,
+            **details,
         }
         use_tracing = tracing_enabled() if self._tracing is None else self._tracing
         span = None
@@ -434,22 +653,31 @@ class ASGIMiddleware:
             )
             span.__enter__()
         try:
-            with isolation(
+            with request_context(
+                method=event["method"],
+                path=path,
+                route=event["route"],
+                query=details.get("query", ""),
+                headers=details.get("headers", {}),
+                client_ip=details.get("client_ip", ""),
+                body_length=(details.get("body") or {}).get("length", 0),
+                body_type=(details.get("body") or {}).get("content_type", ""),
+            ), isolation(
                 request_id=request_id,
                 http_method=event["method"],
                 http_path=path,
             ):
-                return await self._app(scope, receive, capture_send)
-        except BaseException as exc:
-            if not _is_captured(exc):
-                _capture(exc, event, span)
-            raise
+                try:
+                    return await self._app(scope, receive, capture_send)
+                except BaseException as exc:
+                    if not _is_captured(exc):
+                        _capture(exc, event, span)
+                    raise
         finally:
             event["status"] = status_holder["status"]
             event["route"] = _route_from_scope(scope, event["route"])
             if span is not None:
                 span.set_attribute("http.status_code", event["status"])
-                span.set_attribute("http.response.status_code", event["status"])
                 if event["status"] >= 500:
                     span.set_status("error", f"HTTP {event['status']}")
                 elif event["status"]:
@@ -473,6 +701,11 @@ class ASGIMiddleware:
             return await send(message)
 
         path = str(scope.get("path", ""))
+        details = _request_details(
+            query=scope.get("query_string", ""),
+            headers=headers,
+            client_ip=_asgi_client_ip(scope, headers),
+        )
         event: dict[str, Any] = {
             "type": "websocket",
             "framework": self._framework,
@@ -485,6 +718,7 @@ class ASGIMiddleware:
             "duration_ms": 0.0,
             "slow": False,
             "threshold_ms": self._slow_ms,
+            **details,
         }
         use_tracing = tracing_enabled() if self._tracing is None else self._tracing
         span = None
@@ -497,16 +731,24 @@ class ASGIMiddleware:
             )
             span.__enter__()
         try:
-            with isolation(
+            with request_context(
+                method="WEBSOCKET",
+                path=path,
+                route=event["route"],
+                query=details.get("query", ""),
+                headers=details.get("headers", {}),
+                client_ip=details.get("client_ip", ""),
+            ), isolation(
                 request_id=request_id,
                 http_method="WEBSOCKET",
                 http_path=path,
             ):
-                return await self._app(scope, receive, capture_send)
-        except BaseException as exc:
-            if not _is_captured(exc):
-                _capture(exc, event, span)
-            raise
+                try:
+                    return await self._app(scope, receive, capture_send)
+                except BaseException as exc:
+                    if not _is_captured(exc):
+                        _capture(exc, event, span)
+                    raise
         finally:
             event["status"] = status_holder["status"]
             event["route"] = _route_from_scope(scope, event["route"])
@@ -605,7 +847,7 @@ def capture_background(
                 try:
                     return await target(*args, **kwargs)
                 except BaseException as exc:
-                    if not _is_captured(exc) and not _control_flow(exc):
+                    if not _is_captured(exc):
                         event = _background_event(exc)
                         _mark_captured(exc)
                         _emit_background(event, handler)
@@ -618,7 +860,7 @@ def capture_background(
             try:
                 return target(*args, **kwargs)
             except BaseException as exc:
-                if not _is_captured(exc) and not _control_flow(exc):
+                if not _is_captured(exc):
                     event = _background_event(exc)
                     _mark_captured(exc)
                     _emit_background(event, handler)
@@ -636,5 +878,8 @@ __all__ = [
     "WSGIMiddleware",
     "asgi_middleware",
     "capture_background",
+    "current_request_context",
+    "report_exception",
+    "request_context",
     "wsgi_middleware",
 ]

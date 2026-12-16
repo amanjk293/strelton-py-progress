@@ -1,7 +1,7 @@
 import contextvars
 import threading
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from typing import Any, Optional
 
 _global: dict[str, Any] = {}
@@ -66,9 +66,7 @@ class Scope:
         if value is None:
             self._frame.pop("user", None)
         else:
-            self._frame["user"] = {
-                key: item for key, item in value.items() if item is not None
-            }
+            self._frame["user"] = dict(value)
 
     def set_level(self, value: str) -> None:
         self._frame["level"] = str(value)[:32]
@@ -268,8 +266,7 @@ def scope(**values: Any) -> Iterator[None]:
     try:
         yield
     finally:
-        with suppress(ValueError, RuntimeError, LookupError):
-            _current.reset(token)
+        _current.reset(token)
 
 
 @contextmanager
@@ -279,8 +276,21 @@ def isolation(**values: Any) -> Iterator[None]:
     try:
         yield
     finally:
-        with suppress(ValueError, RuntimeError, LookupError):
-            _isolation.reset(token)
+        _isolation.reset(token)
+
+
+_MERGED_DICTS = frozenset({"tags", "contexts", "extra", "attributes"})
+
+
+def _merge_frame(result: dict[str, Any], frame: Mapping[str, Any]) -> None:
+    for key, value in frame.items():
+        if key in _MERGED_DICTS and isinstance(value, Mapping):
+            existing = result.get(key)
+            merged = dict(existing) if isinstance(existing, Mapping) else {}
+            merged.update(value)
+            result[key] = merged
+        else:
+            result[key] = value
 
 
 def merged() -> dict[str, Any]:
@@ -290,9 +300,9 @@ def merged() -> dict[str, Any]:
         return {}
     result = global_values()
     for frame in isolation_frames:
-        result.update(frame)
+        _merge_frame(result, frame)
     for frame in current_frames:
-        result.update(frame)
+        _merge_frame(result, frame)
     return result
 
 

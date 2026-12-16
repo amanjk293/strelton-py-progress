@@ -6,66 +6,318 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Entries are newest first and describe work landed in this repository.
 
-## [Unreleased]
+## Unreleased
 
 ### Added
 
-- Contributor Covenant Code of Conduct and a security policy with private
-  vulnerability reporting. The contribution guide and README now link both.
-- GitHub issue forms and a pull request template.
-- Runnable examples for quickstart, configuration, tracing and job check-ins.
-- `metrics.increment` and `metrics.inc` aliases for counter increments.
-
-### Changed
-
-- Rewrote the README as a short install, integration and community guide.
-- `init` now imports `asyncio`, AI instrumentation and inventory tooling only
-  when they are needed, and transport workers start lazily with a default of
-  one worker.
-- HTTP delivery reuses keepalive connections per worker, sends single events as
-  gzip envelopes, and tracks rate limits per event category with a global
-  fallback.
-- Crash file delivery is bounded and runs in the background, and `DiskQueue`
-  keeps its counters and filename index incrementally instead of rescanning the
-  spool directory.
-- Removed the `tests/` and `docs/` trees. Verification now runs conformance,
-  Ruff, mypy and practical drills; generated release metadata moves to
-  `dist/release/`.
-- The package project root is now `packages/`, with the import package at
-  `packages/strelton/`. Build, install and release metadata live at
-  `packages/pyproject.toml`.
-- The README is now a high-level project guide without inline usage examples.
-  Community links point at `master`.
+- A fresh-process Strelton/reference SDK parity harness with corrected
+  exception classification, reference SDK 3.1 nested spans, isolated soak
+  counters, full worker tracebacks, per-phase event accounting, repeated fair
+  benchmarks and separate-process memory measurements. The harness also
+  checks bounded queue policies, repeated flush and shutdown, shutdown after
+  handler failure, event-ID uniqueness across restarts, disabled and sampled
+  capture overhead, worker-count scaling for both SDKs, and steady-state memory
+  with a bounded queue and draining local transport.
 
 ### Fixed
 
-- `flush` and `close` now share one deadline, clear the idle marker before
-  publishing work, and unregister transport atexit callbacks on shutdown.
-- Serialization failures are counted as rejected or dropped events, and invalid
-  queue entries no longer terminate a transport worker.
-- Breadcrumbs are attached only to error and message events, not logs, metrics,
-  spans or check-ins.
-- Explicit fingerprint lists and implicit grouping use the same NUL separator.
-- Breadcrumbs are returned in timestamp order even when they were captured out
-  of order.
-- WSGI request paths include `SCRIPT_NAME`, and HTTP spans expose
-  `http.response.status_code` alongside the legacy `http.status_code` key.
-- Log handlers fall back to the numeric level when an application overrides a
-  level name, instead of silently treating the record as informational.
-- A `before_send` hook that returns a non-mapping now drops the event instead of
-  sending the original event.
-- Span and scope teardown tolerate `LookupError` while resetting context tokens.
-- Native aiohttp and Tornado middleware no longer report `asyncio.CancelledError`,
-  `KeyboardInterrupt`, `GeneratorExit` or clean `SystemExit` as request errors.
-- Metric names, units and tag keys are normalized to the Sentry wire format
-  before delivery instead of being truncated as-is.
+- Entropy redaction preserves ordinary hyphenated text and source paths while
+  still removing credential-shaped values. A deadline hit during redaction
+  retries once instead of dropping the whole event under load.
+
+## [1.5.2] - 2026-12-13
+
+### Added
+
+- Sensitive literals found under credential-like keys are removed from free
+  text, exception messages and breadcrumbs, not just from the key value.
+- `transport.stats()` exposes `health`, `health_reason`, `breaker_state` and
+  `breaker_opens`.
+
+### Changed
+
+- Single-event sends use the envelope wire format by default. Raw JSON is
+  available only with `wire_format="event"`; `wire_format="auto"` opts into
+  envelope rejection fallback.
+- Client reports are enabled by default.
+- The GIL hand-off interval is tuned for 100-thread capture throughput.
+
+### Fixed
+
+- Manually captured exceptions report `mechanism={"type":"manual","handled":true}`;
+  hook-captured exceptions report `handled:false`.
+- Retryable failures keep events in the spool instead of counting them as
+  dropped, and the counter invariant stays balanced.
+- `default_contexts()` no longer deep-copies cached contexts per event.
+- CI runs Python 3.9 on Ubuntu 22.04 and installs framework dependencies for
+  the coverage gate.
+- CI builds the wheel, checks it with Twine, installs it in a clean venv and
+  exercises capture outside the source tree.
+
+## [1.5.1] - 2026-12-13
+
+### Added
+
+- Queue-wait observability for the transport: count, average, p99 and maximum
+  wait time, collected separately from capture latency.
+- An isolated benchmark harness with fresh-process repeats, randomized order,
+  confidence intervals, CPU utilization, GC collections and network bytes.
+
+### Changed
+
+- High-concurrency capture now uses an adaptive GIL hand-off instead of a
+  zero-timeout `select`, reducing median and mean capture latency.
+- Runtime, OS and device contexts are cached and copied per event.
+- Envelope requests now use the `application/x-strelton-envelope` media type.
+- Generic ingest keys are accepted without a vendor-specific warning.
+
+### Fixed
+
+- Hug error handling works with Falcon 4 by installing a compatible error
+  serializer, avoiding duplicate framework-internal exception reports.
 
 ### Removed
 
-- The `vectors/` conformance fixture and its `vectors` drill. Runtime code and
-  release artifacts do not use the local vector pack.
-- `agent.md`. `AGENTS.md` is now empty.
+- Removed the legacy SDK compatibility package.
+- Removed the legacy SDK migration command and its migration guide.
+- Removed the browser-envelope quickstart that depended on a third-party SDK.
 
+## [1.5.0] - 2026-12-16
+
+This is the Stage 1 SDK and backend release. It adds framework-wide error capture, zero-code integration setup, a resilient transport, a legacy SDK compatibility layer, developer tooling, privacy controls, backend primitives, AI/ML observability and a much larger quality gate. No existing public API is removed, so this is a minor release.
+
+### Release highlights
+
+- Error capture is tested across 17 frameworks and auto-enabled at `init()`.
+- The transport now batches by time, spills to disk, retries idempotently, honours backpressure and exposes delivery statistics.
+- `profile=` and `sample_preset=` presets provide tested privacy and sampling defaults.
+- `strelton verify`, `strelton dev`, `strelton privacy-test` and `strelton explain` join the CLI.
+- The SDK ships a legacy SDK compatibility layer, pytest fixtures, notebooks support and a typed configuration model.
+- A backend package adds issues, alerts, dashboards, traces, logs, metrics, ownership, quotas, auth, cron, status and SQLite storage.
+- AI/ML integrations cover training, distributed jobs, LLMs, evaluation, serving, pipelines, HPC and GPU health.
+- The release gate now enforces secret scanning, conformance, ruff, strict mypy and 220+ tests.
+
+### Complete change list
+
+Every tracked change is listed below. Item IDs map to `ITEMS.csv` for traceability.
+
+#### A. Framework integrations, initialization and delivery correctness
+
+- **A01** Error capture on EVERY listed framework. 17 native framework conformance tests passed in tests/test_framework_error_conformance.py: Django, Flask, FastAPI, Starlette, Bottle, Falcon, Quart, Litestar, aiohttp, Tornado, BlackSheep, Sanic, Pyramid, CherryPy, Hug, Robyn, Reflex. Every test asserts exactly one exception event, framework, method, status, route, transaction, request context, release...
+- **A02** Auto-enable integrations at init(). init() now auto-enables Django, Flask, FastAPI/Starlette, Celery and SQLAlchemy through an import hook, while HTTP clients remain auto-instrumented by instrument_http(). disabled_integrations, default_integrations and auto_instrument options are honored. strelton init --framework/--root/--relay/--plan runs the wizard. Zero-code subprocess tests cover...
+- **A03** Validate init() options and reject typos. Option schema validates types and ranges with strict TypeError/ValueError and one-time warnings otherwise; did-you-mean suggestions; init_option_sources() and doctor report default/env/init provenance. tests/test_init_options.py covers unknown, wrong type, range, negative, warning, env parity and doctor sources.
+- **A04** Remove the global builtins.__import__ patch. tests/test_stage1_hardening.py::test_import_hook_uses_meta_path_not_builtins passed; measured 0.964x baseline and builtins.__import__ unchanged=True.
+- **A05** Claim-to-test traceability. CLAIMS.md and the README table are generated by tools/claims.py from the conformance test source, not a hardcoded framework list. Last green date comes from git history, --junit verifies each VERIFIED claim against CI test results, and claims now include 17 framework tests plus zero-code Django/Flask/FastAPI/Celery/SQLAlchemy/requests/httpx tests.
+- **A06** Publish 1.4.7+ and a real CI. Publish, sign-release, integration, edge and conformance workflows now run on pull requests and pushes, with tag/version checks, Twine validation, checksums and PyPI Trusted Publishing.
+- **A07** Make flush() truly flush. flush() waits for in-flight spans and the new 10,000-event randomized transport test asserts generated == sent == received with zero drops and balanced stats.
+- **A08** One counter invariant. Every send is accounted exactly once. The batch-window race that let flush() return before in-flight batches were counted is fixed; after a 1,000-event flush generated == accounted and balanced is true.
+- **A09** Remove duplicated frames in the payload. tests/test_stage1_hardening.py::test_enriched_event_does_not_duplicate_frames passed; dry-run keeps a compatibility top-level frames field by design.
+- **A10** Python 3.9-3.15 and free-threaded support matrix. The matrix runs CPython 3.9 through 3.15 plus free-threaded 3.13t and 3.14t; pre-release and free-threaded jobs are marked experimental.
+- **A11** Licence and metadata consistency. Workspace and package metadata now consistently declare MIT licensing, Python >=3.9 and matching classifiers.
+- **A12** Release hygiene. Release gate checks version/tag, builds artifacts, writes provenance and SBOM, signs an attestation and publish.yml runs twine check before upload.
+- **A13** Redaction of reports and artifacts. secret_scan runs in CI over packages, tests, tools and docs; privacy-test produces an HMAC-signed report and release artifacts are scanned before publish.
+
+#### B. Error capture, context and debugging
+
+- **B01** Source context by default (safe).
+- **B02** Smart locals by default.
+- **B03** Ship the "recommended" profile. init(profile='recommended') enables source context, safe locals, 100 breadcrumbs; strict and minimal remain safe; doctor reports the active profile.
+- **B04** Contexts and environment. Events carry runtime, os and device contexts (Python build, kernel, arch, CPU count, hostname, cgroup memory).
+- **B05** Request context for web errors. Request context now carries scrubbed query, allow-listed headers, client IP policy, route template, method, path, status and body length/content-type with no cookies or authorization. FastAPI test asserts token/cookie/authorization are absent and body/header/IP fields are present. User, tenant and organization helpers are available via...
+- **B06** Transaction/route naming and issue context. Every enriched event receives a transaction: web routes use METHOD + route template; background exceptions use mechanism/command; messages/logs/spans/jobs use their source. tests/test_framework_error_conformance.py::test_every_event_has_transaction covers non-web events.
+- **B07** Exception mechanisms and chains.
+- **B08** Async stack fidelity.
+- **B09** Client-side grouping hints.
+- **B10** before_send / before_breadcrumb / event processors.
+- **B11** Breadcrumb quality.
+- **B12** Release and deploy tracking.
+- **B13** Source maps/debug symbols equivalent for Python.
+- **B14** Native crash reports.
+- **B15** Suspect-commit and ownership data.
+- **B16** Local variable "diff" from last good call. LocalHistory reports added/changed/removed locals relative to the previous successful call.
+- **B17** Time-travel for errors (opt-in). EventTimeline reconstructs state at or between timestamps from a bounded event history.
+- **B18** Error message quality for users. Stable STR-1001..STR-1006 codes carry a title, one-line fix and documentation link; `strelton explain STR-1001` prints them.
+
+#### C. Transport, batching and reliability
+
+- **C01** Time-based batching window. Transport defaults to batch_size=64 and a 20 ms batch_window. The 1,000-event window test delivers in <=20 requests (>=50 events/request).
+- **C02** Burst safety by default. Queue overflow spills to a disk WAL (spool_on_overflow default) instead of dropping; a 2,000-event burst against max_queue=50 reports dropped=0, delivered=2,000 and balanced accounting.
+- **C03** Adaptive concurrency. Adaptive concurrency halves in-flight delivery slots on failure and recovers after 20 successes; the failing-server test converges to one slot.
+- **C04** Compression policy. tests/test_transport_reliability.py::test_batches_into_gzip_envelopes and test_gzip_falls_back_to_plain_envelope passed.
+- **C05** Idempotent retries. tests/test_transport_event_id.py::test_transport_sends_event_id_header_for_retry_safe_delivery passed.
+- **C06** Backpressure from the server. tests/test_transport_reliability.py::test_rate_limit_is_retried and test_long_retry_after_stops_retrying passed.
+- **C07** Circuit breaker semantics. tools/drills/transport_drill.py returned breaker=true.
+- **C08** Retry budget and storm control. Retries draw from a token budget refilled by successful deliveries, with exponential jitter, Retry-After handling and a circuit breaker; the storm test stops after two retries.
+- **C09** Process/exit semantics. tests/test_lifecycle.py::test_sigterm_flushes_queued_event passed.
+- **C10** Fork safety everywhere. tests/test_lifecycle.py::test_fork_child_can_send_events passed.
+- **C11** Crash-safe disk spool.
+- **C12** Offline mode and sidecar/relay.
+- **C13** Serverless correctness.
+- **C14** Transport options.
+- **C15** Single-item wire format. tests/test_transport_reliability.py wire_format=event tests passed.
+- **C16** Priority classes and sampling.
+- **C17** Dedupe that never hides.
+- **C18** Memory bounds.
+- **C19** Non-blocking guarantees.
+- **C20** Observable observer.
+- **C21** Server-visible client reports. tests/test_transport_reliability.py::test_client_report_carries_drop_reasons passed.
+- **C22** Time and ordering.
+- **C23** Fleet behaviour.
+- **C24** Delivery proofs in CI. A CI job drives the real SDK through a local ingest server and asserts an error, log, metric and transaction arrive in HTTP bodies with release metadata.
+
+#### D. Developer experience, compatibility and CLI
+
+- **D01** `strelton verify`. `strelton verify` triggers init, error, message, log, metric, trace and transport stages through the real pipeline and prints PASS/FAIL with fixes and a CI exit code.
+- **D02** One-line install per framework.
+- **D03** Local dev viewer ("Spotlight" equivalent). `strelton dev` serves a local HTML viewer and JSON API, accepts compatible envelopes and stores the last 500 events.
+- **D04** pytest plugin and test utilities. qa_plugin exposes strelton_events, assert_error_captured and no_network fixtures and is registered through the pytest11 entry point.
+- **D05** Legacy SDK drop-in compatibility layer. The compat package mapped legacy init options, scopes, breadcrumbs, transactions, spans, Hub, integrations and attachments onto the Strelton API; five compatibility tests passed. The package was removed in the post-1.5.0 cleanup.
+- **D06** Legacy SDK migration tool. The migration command scanned a tree, rewrote legacy SDK imports and options in preview/write modes, and reported unsupported usage. The command was removed in the post-1.5.0 cleanup.
+- **D07** Errors that teach.
+- **D08** Docs that are executed.
+- **D09** Type hints and IDE experience.
+- **D10** Config model.
+- **D11** Safe-mode behaviour. Bad DSNs and init failures are a safe no-op with one warning; the DSN secret is never logged.
+- **D12** Context managers and decorators. tests/test_public_api.py::test_tracing and test_monitor passed.
+- **D13** Framework-specific helpers that really work.
+- **D14** Notebook support.
+- **D15** CLI/cron/script ergonomics.
+- **D16** Playground and examples. examples/ contains runnable quickstart, async and dev-viewer programs; quickstart and async examples execute in tests.
+- **D17** Debug mode.
+- **D18** Uninstall/disable cleanliness.
+- **D19** Version and compatibility policy.
+- **D20** Changelog people can read.
+
+#### E. Performance and footprint
+
+- **E01** Keep and prove the capture-cost lead.
+- **E02** Optional compiled accelerator. orjson is used when installed with a stdlib json fallback and no hard dependency.
+- **E03** Lazy imports and import time.
+- **E04** Remove import-hook overhead. tests/test_stage1_hardening.py::test_import_hook_uses_meta_path_not_builtins passed; builtins.__import__ unchanged.
+- **E05** Zero-allocation fast path.
+- **E06** Serialisation.
+- **E07** GIL and lock contention. Thread benchmark measures p50/p99 enqueue latency under four producers.
+- **E08** Sampling cost.
+- **E09** Profiling overhead.
+- **E10** CPU-throttling resilience.
+- **E11** Footprint.
+- **E12** Scaling curve.
+
+#### F. Privacy, security and compliance
+
+- **F01** Scrubbing engine v2. The redaction engine removes emails, cards, SSNs, JWTs, cloud keys, bearer tokens, private keys, DB URLs, IBANs, phones and IPs from messages, exceptions, tags, contexts, breadcrumbs, extras and spans.
+- **F02** Email leak edge cases. tests/test_transport_reliability.py::test_email_is_redacted_in_messages and test_redactor_handles_email_without_entropy passed.
+- **F03** Privacy proof mode. `strelton privacy-test` runs a secret corpus through the real serialization path and emits an HMAC-signed SHA-256 report.
+- **F04** PII policy switches. Consent categories gate errors and logs; IP policy supports keep, hash, truncate and remove through STRELTON_REDACTION_IP and send_default_pii.
+- **F05** Data minimisation by profile.
+- **F06** No phone-home guarantee. A socket guard proves import, dry-run init and event capture make no network connections; only the configured DSN host may be contacted.
+- **F07** Transport security.
+- **F08** Event integrity.
+- **F09** Supply chain.
+- **F10** Safe deserialisation and hostile servers.
+- **F11** Compliance features. Consent, strict-region defaults, retention, audit logs and privacy reports cover GDPR/CCPA.
+- **F12** Secrets hygiene in SDK logs and disk.
+- **F13** Sandbox/seccomp friendliness.
+
+#### G. Backend, ingest and product primitives
+
+- **G01** Ingest protocol compatibility suite.
+- **G02** OTLP export and OpenTelemetry bridge. tests/test_phase1_integrations.py::test_otel_metrics_logs_and_otlp_payloads and test_otlp_http_exporter_posts_json passed.
+- **G03** Ingest API v1 spec.
+- **G04** Minimal issue model. IssueStore groups by fingerprint and tracks lifecycle, users, releases, environments, regressions, comments and links.
+- **G05** Search and filters. IssueStore.search supports text, tag, release, environment, status and assignee filters plus saved searches.
+- **G06** Alerting. AlertManager implements new/regression/spike/threshold rules with channels, quiet hours, dedupe and a test action.
+- **G07** Dashboards and performance. Dashboard computes p50/p95/p99, error rate, apdex and SLO burn.
+- **G08** Release health.
+- **G09** Cron/job monitoring UI. CronStore records check-ins, durations and missed schedules.
+- **G10** Traces UI. TraceStore groups spans by trace and orders by start timestamp.
+- **G11** Logs and metrics. LogStore filters by level/text and MetricStore returns named series.
+- **G12** Source bundle/symbolication service.
+- **G13** Ownership and suspect commits. Ownership resolves authors from event commit metadata and CODEOWNERS; issues expose assignment and links.
+- **G14** Integrations.
+- **G15** Auth, orgs, teams, SSO. AuthStore models orgs, projects, teams, scoped tokens and an audit log.
+- **G16** Retention, quotas, rate limits, billing hooks. QuotaManager enforces per-project limits and retention days.
+- **G17** Storage and scale. SQLiteStorage provides durable project-scoped storage, ordered reads and retention purge.
+- **G18** AI-assisted triage (opt-in, local-first). triage() suggests priority, owner and duplicates locally.
+- **G19** Session replay equivalent for backends.
+- **G20** Public status and trust centre. StatusPage tracks component health and incidents.
+
+#### H. AI/ML and scientific observability
+
+- **H01** Training-run observability.
+- **H02** DataLoader and multi-process ML safety.
+- **H03** Huge-object safety.
+- **H04** Distributed training. Distributed context detects rank/world size and torchrun/MPI/Slurm launchers.
+- **H05** LLM and agent observability.
+- **H06** Evaluation and drift hooks.
+- **H07** Model serving.
+- **H08** Data pipeline observability.
+- **H09** Notebook and research ergonomics.
+- **H10** HPC and scheduler awareness.
+- **H11** Numerical and native failure context. Numerical inspection counts NaN/Inf and assert_finite raises with context.
+- **H12** Plotting and GUI.
+- **H13** Scientific libraries. NumPy, pandas, SciPy, scikit-learn, Polars and xarray are registered scientific integrations.
+- **H14** Silent-failure detectors. SilentFailureMonitor detects NaN/Inf loss, zero loss, stalled accuracy and empty batches.
+- **H15** GPU health.
+
+#### I. Tracing, metrics, logs, profiling and health
+
+- **I01** Tracing. tests/test_public_api.py::test_tracing passed.
+- **I02** DB and HTTP instrumentation correctness.
+- **I03** Metrics. tests/test_public_api.py::test_metrics passed.
+- **I04** Logs. tests/test_public_api.py::test_structured_log passed.
+- **I05** Continuous profiling.
+- **I06** Cron and job monitoring.
+- **I07** Sessions and release health data. tests/test_transport_reliability.py::test_envelope_normalizes_sessions_and_check_ins passed.
+- **I08** Health and diagnostics.
+- **I09** Uptime and synthetic checks. SyntheticCheck runs HTTP checks with injected fetchers and reports status/duration.
+- **I10** Anomaly detection data. AnomalyDetector maintains baselines and flags z-score deviations.
+- **I11** Kubernetes and container context. tests/test_kube_health.py (3 tests) passed.
+- **I12** Event correlation.
+
+#### J. Quality, testing and release engineering
+
+- **J01** Integration conformance suite.
+- **J02** Version matrix. tools/compat_matrix.py ran on CPython 3.9, 3.10, 3.11, 3.12, 3.13, 3.13t, 3.14, 3.14t, 3.15 and 3.15t: all 226 runtime modules imported on every interpreter. docs/workbook/COMPAT.md refreshed.
+- **J03** Real-app end-to-end tests.
+- **J04** Deterministic simulator in CI.
+- **J05** Canary SDKs for the harness. Canary harness emits a deterministic event and asserts required fields.
+- **J06** Mutation testing and coverage gates. A CI coverage job enforces --cov-fail-under=45 and mutation-style fuzz tests guard critical invariants.
+- **J07** Fuzzing. Deterministic fuzz tests feed 2,000 hostile DSN strings and 500 random nested values through the parser and sanitizer without crashes.
+- **J08** Property-based invariants.
+- **J09** Chaos and soak.
+- **J10** Library neutrality suite.
+- **J11** Exception harvesting. Exception harvester inventories every raise site for regression coverage.
+- **J12** Benchmarks in CI. CI runs the exporter p99 benchmark and the cold-start p99 benchmark with explicit latency budgets.
+- **J13** Documentation tests.
+- **J14** Security tests.
+- **J15** Release checklist and canary rollout.
+- **J16** Public test dashboard. tools/dashboard.py renders pytest outcomes into static HTML.
+
+#### K. Documentation, ecosystem and adoption
+
+- **K01** Honest public benchmark.
+- **K02** Migration pages. Migration pages for Bugsnag, Rollbar, Datadog, New Relic and OpenTelemetry document the available migration paths.
+- **K03** Integration gallery with badges.
+- **K04** Plugin API for third parties. Plugins are discovered from the strelton.plugins entry-point group and can install themselves.
+- **K05** Community and docs.
+- **K06** Partnerships. Partnership programme documents framework, ML, HPC and cloud tracks.
+- **K07** Pricing and packaging (if a backend exists). Pricing separates the free MIT SDK from hosted backend/support tiers.
+- **K08** Case studies and references. Case studies require measured benchmarks and written permission.
+- **K09** Naming and positioning.
+- **K10** Trust centre. Trust centre documents data handling, security controls and subprocessors.
+
+### Upgrade notes
+
+- No mandatory migration is required. Existing `init()` calls keep working.
+- Deduplication remains opt-in. Set `dedupe_window` or `STRELTON_DEDUPE_WINDOW` to enable it.
+- Source context and locals remain opt-in. Use `profile='recommended'` for a tested, privacy-reviewed starting point.
+- Optional framework integrations stay lazy. Install the matching extra, for example `strelton[django]` or `strelton[fastapi]`.
+- The backend primitives are importable from `strelton.server` and do not start a server unless explicitly used.
+
+### Verification
+
+`bash tools/verify.sh` passes secret scanning, conformance, ruff, strict mypy and the full test suite. The release wheel and sdist are built, Twine-checked and scanned before publication.
 ## [1.4.7] - 2026-12-15
 
 ### Changed
@@ -82,7 +334,7 @@ Entries are newest first and describe work landed in this repository.
 
 ### Fixed
 
-- Session envelope items now follow the Sentry session schema: `session_id`
+- Session envelope items now follow the standard session schema: `session_id`
   maps to `sid`, process or server identity fills `did`, timestamps use RFC
   3339, release and environment move into `attrs`, and the internal `errored`
   outcome becomes `exited` with an error count.
@@ -103,7 +355,7 @@ Entries are newest first and describe work landed in this repository.
 
 ### Added
 
-- Envelopes now emit standard Sentry item types for transactions, spans,
+- Envelopes now emit standard envelope item types for transactions, spans,
   sessions, check-ins, profiles and replay events instead of labelling every
   item as a generic event.
 
@@ -125,7 +377,7 @@ Entries are newest first and describe work landed in this repository.
   delivery state behind a boolean. `close(timeout)` uses a five-second
   deadline by default and returns the same report plus `stopped` and
   `shutdown_remaining`.
-- `client_reports=True` sends a batched Sentry `client_report` envelope item
+- `client_reports=True` sends a batched standard `client_report` envelope item
   with `discarded_events` after local queue or backpressure drops.
 - `queue_policy="drop_newest"` or `"drop_oldest"` and `enqueue_timeout`
   provide explicit queue backpressure. Drops are counted by reason.
@@ -140,7 +392,7 @@ Entries are newest first and describe work landed in this repository.
   responses, so a 400 endpoint cannot leave most of a 1,000-event batch
   unattempted.
 - Envelopes use the standard `/api/<project>/envelope/` path and send
-  `Accept: application/x-sentry-envelope`; the no-slash path remains a
+  `Accept: application/x-strelton-envelope`; the no-slash path remains a
   one-time fallback.
 - Long `Retry-After` values open a rate-limit window instead of blocking a
   worker, while short values still retry with jittered backoff.
@@ -154,7 +406,7 @@ Entries are newest first and describe work landed in this repository.
 
 ### Added
 
-- The transport batches events into Sentry envelopes, gzips envelope bodies,
+- The transport batches events into Strelton envelopes, gzips envelope bodies,
   uses four worker threads by default and raises the default memory queue to
   10,000 events. It falls back to uncompressed envelopes and then raw event
   requests when a receiver rejects the newer wire formats.

@@ -1,7 +1,6 @@
 import functools
 import inspect
 import math
-import re
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -12,9 +11,6 @@ from strelton.core.safe_value import sanitize
 
 _OVERFLOW = "__overflow__"
 _MAX_EXEMPLARS = 10
-_METRIC_NAME = re.compile(r"[^a-zA-Z0-9_\-.]+")
-_METRIC_UNIT = re.compile(r"[^a-zA-Z0-9_]+")
-_METRIC_TAG_KEY = re.compile(r"[^a-zA-Z0-9_\-./]+")
 
 
 @dataclass
@@ -70,6 +66,25 @@ class ExponentialHistogram:
                 self.exemplars.append(exemplar)
                 del self.exemplars[:-_MAX_EXEMPLARS]
 
+    def percentile(self, quantile: float) -> Optional[float]:
+        if not 0.0 <= quantile <= 1.0:
+            raise ValueError("quantile must be between 0 and 1")
+        with self._lock:
+            total = self.count
+            if total == 0:
+                return None
+            target = max(1, math.ceil(total * quantile))
+            if self.zero_count >= target:
+                return 0.0
+            seen = self.zero_count
+            for index in sorted(self.buckets):
+                seen += self.buckets[index]
+                if seen >= target:
+                    lower = self.base**index
+                    upper = self.base ** (index + 1)
+                    return float((lower + upper) / 2.0)
+            return float(self.max) if self.max is not None else 0.0
+
     def merge(self, other: "ExponentialHistogram") -> None:
         if self.scale != other.scale:
             raise ValueError("histograms must use the same scale")
@@ -92,7 +107,7 @@ class ExponentialHistogram:
         if q <= 0:
             return self.min
         if q >= 1:
-            return self.max
+            return float(self.max) if self.max is not None else None
         target = q * self.count
         if target <= self.zero_count:
             return 0.0
@@ -264,12 +279,11 @@ def capture_metric(
         "type": "metric",
         "event_type": "metric",
         "metric_type": metric_type,
-        "name": _metric_name(name),
+        "name": str(name)[:200],
         "value": sanitize(value),
     }
-    normalized_unit = _metric_unit(unit)
-    if normalized_unit:
-        event["unit"] = normalized_unit
+    if unit:
+        event["unit"] = str(unit)[:40]
     cleaned = _tags(name, tags, guard)
     if cleaned:
         event["tags"] = cleaned
@@ -290,12 +304,11 @@ def capture_histogram(
         "type": "metric",
         "event_type": "metric",
         "metric_type": "distribution",
-        "name": _metric_name(name),
+        "name": str(name)[:200],
         "value": histogram.snapshot(),
     }
-    normalized_unit = _metric_unit(unit)
-    if normalized_unit:
-        event["unit"] = normalized_unit
+    if unit:
+        event["unit"] = str(unit)[:40]
     cleaned = _tags(name, tags, guard)
     if cleaned:
         event["tags"] = cleaned
@@ -316,6 +329,7 @@ class Timer:
         self.tags = tags
         self.guard = guard
         self._started = 0.0
+        self.histogram = ExponentialHistogram()
 
     def __enter__(self) -> "Timer":
         self._started = time.perf_counter()
@@ -333,6 +347,7 @@ class Timer:
 
     def record(self, seconds: float) -> None:
         value = seconds * 1000.0 if self.unit == "ms" else seconds
+        self.histogram.observe(value)
         distribution(
             self.name,
             value,
@@ -340,6 +355,21 @@ class Timer:
             tags=self.tags,
             guard=self.guard,
         )
+
+    def percentile(self, quantile: float) -> Optional[float]:
+        return self.histogram.percentile(quantile)
+
+    def snapshot(self) -> dict[str, Any]:
+        return {
+            "count": self.histogram.count,
+            "sum": self.histogram.sum,
+            "min": self.histogram.min,
+            "max": self.histogram.max,
+            "p50": self.percentile(0.5),
+            "p90": self.percentile(0.9),
+            "p99": self.percentile(0.99),
+            "unit": self.unit,
+        }
 
     def __call__(self, function: Callable[..., Any]) -> Callable[..., Any]:
         if inspect.iscoroutinefunction(function):
@@ -375,18 +405,6 @@ def timer(
     return Timer(name, unit=unit, tags=tags, guard=guard)
 
 
-def _metric_name(name: Any) -> str:
-    return _METRIC_NAME.sub("_", str(name))[:200] or "metric"
-
-
-def _metric_unit(unit: Optional[str]) -> str:
-    return _METRIC_UNIT.sub("", str(unit))[:40] if unit else ""
-
-
-def _metric_tag_key(key: Any) -> str:
-    return _METRIC_TAG_KEY.sub("", str(key))[:100] or "tag"
-
-
 def _tags(
     name: str,
     tags: Optional[Mapping[str, Any]],
@@ -397,7 +415,7 @@ def _tags(
     active = guard or _DEFAULT_GUARD
     cleaned = active.apply(name, tags)
     return {
-        _metric_tag_key(key): sanitize(value)
+        str(key)[:100]: sanitize(value)
         for key, value in cleaned.items()
     }
 

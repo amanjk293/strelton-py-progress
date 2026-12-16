@@ -27,8 +27,6 @@ __all__ = [
     "count",
     "distribution",
     "gauge",
-    "inc",
-    "increment",
     "set_metric",
     "timer",
     "timing",
@@ -57,20 +55,6 @@ def count(
     tags: Optional[Mapping[str, Any]] = None,
 ) -> Optional[str]:
     return counter(name, value, unit=unit, tags=_attributes(attributes, tags))
-
-
-def increment(
-    name: str,
-    value: float = 1.0,
-    unit: Optional[str] = None,
-    attributes: Optional[Mapping[str, Any]] = None,
-    *,
-    tags: Optional[Mapping[str, Any]] = None,
-) -> Optional[str]:
-    return count(name, value, unit, attributes, tags=tags)
-
-
-inc = increment
 
 
 def gauge(

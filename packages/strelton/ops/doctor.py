@@ -105,6 +105,12 @@ def run_doctor(
             "enabled": _truthy(values.get("STRELTON_ALLOW_SOURCE_CONTEXT")),
         },
         "queue_dir": {},
+        "profile": {
+            "name": values.get("STRELTON_PROFILE") or "strict",
+            "source_context": _truthy(values.get("STRELTON_ALLOW_SOURCE_CONTEXT")),
+            "locals": _truthy(values.get("STRELTON_ALLOW_LOCALS")),
+        },
+        "option_sources": _option_sources(values),
     }
     try:
         checks["config"] = active.redacted()
@@ -146,6 +152,12 @@ def run_doctor(
         "issues": issues,
         "checks": checks,
     }
+
+
+def _option_sources(values: Mapping[str, str]) -> dict[str, Any]:
+    from strelton._facade import init_option_sources
+
+    return init_option_sources(dict(values))
 
 
 def _integration_health() -> dict[str, Any]:

@@ -10,7 +10,6 @@ from .stack import normalize_message
 
 DEFAULT_WINDOW_SECONDS = 0.0
 DEFAULT_MAX_ENTRIES = 1000
-_FINGERPRINT_SEPARATOR = "\x00"
 
 
 @dataclass(frozen=True)
@@ -80,10 +79,6 @@ class Deduplicator:
         with self._lock:
             self._records.clear()
 
-    def reset(self, fingerprint: str) -> None:
-        with self._lock:
-            self._records.pop(fingerprint, None)
-
     def after_fork(self) -> None:
         self._lock = threading.Lock()
         self._records.clear()
@@ -111,11 +106,14 @@ def grouping_inputs(event: dict[str, Any]) -> dict[str, Any]:
         if not selected:
             selected = [frame for frame in frames if isinstance(frame, dict)][:3]
     message = event.get("message")
+    mechanism = event.get("mechanism")
+    if isinstance(mechanism, dict):
+        mechanism = mechanism.get("type", "")
     return {
         "type": str(event.get("type", "")),
         "exception_type": exception_type,
         "message": normalize_message(message, 2048) if isinstance(message, str) else "",
-        "mechanism": str(event.get("mechanism", "")),
+        "mechanism": str(mechanism or ""),
         "frames": [
             {
                 "module": str(frame.get("module", "")),
@@ -133,9 +131,7 @@ def event_fingerprint(event: dict[str, Any]) -> str:
     if isinstance(explicit, (list, tuple)):
         values = [str(item) for item in explicit if str(item)]
         if values:
-            return hashlib.sha256(
-                _FINGERPRINT_SEPARATOR.join(values).encode("utf-8", "replace")
-            ).hexdigest()
+            return hashlib.sha256("\\0".join(values).encode("utf-8", "replace")).hexdigest()
     inputs = grouping_inputs(event)
     parts = [
         str(inputs["type"]),
@@ -144,9 +140,7 @@ def event_fingerprint(event: dict[str, Any]) -> str:
     ]
     for frame in inputs["frames"]:
         parts.append(f"{frame['module']}.{frame['function']}")
-    return hashlib.sha256(
-        _FINGERPRINT_SEPARATOR.join(parts).encode("utf-8", "replace")
-    ).hexdigest()
+    return hashlib.sha256("\0".join(parts).encode("utf-8", "replace")).hexdigest()
 
 
 __all__ = [

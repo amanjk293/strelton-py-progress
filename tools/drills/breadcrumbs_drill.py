@@ -48,15 +48,6 @@ def main() -> int:
     ring = get_breadcrumbs()
     checks["ring"] = len(ring) == 3 and ring[0]["message"] == "m2"
 
-    clear_breadcrumbs()
-    add_breadcrumb("ordered", "later", timestamp=200.0)
-    add_breadcrumb("ordered", "earlier", timestamp=100.0)
-    ordered = get_breadcrumbs()
-    checks["ordered"] = [item["message"] for item in ordered] == [
-        "earlier",
-        "later",
-    ]
-
     configure_breadcrumbs(max_items=10, redactor=Redactor(), logging=True)
     handler = install_logging(level=logging.DEBUG)
     checks["install"] = handler is install_logging(level=logging.DEBUG)

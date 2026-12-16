@@ -36,6 +36,7 @@ from .drills import (
     diskqueue,
     doctor_manifest,
     ed25519,
+    edge_catalog,
     edge_runtime,
     endpoint_cost,
     exception_groups,
@@ -88,6 +89,7 @@ from .drills import (
     py39_compat,
     queues,
     redaction,
+    reference,
     relay,
     release_gate,
     release_pack,
@@ -99,6 +101,7 @@ from .drills import (
     safe_values,
     schedulers,
     scopes,
+    scorecard,
     sdk_parity,
     sdk_soak,
     security_signals,
@@ -117,6 +120,7 @@ from .drills import (
     training_runs,
     transport,
     vector_stores,
+    vectors,
     verification,
     web,
     wizard,
@@ -243,6 +247,11 @@ REGISTRY = {
         "Bounded randomized soak of the durable queue with fault recovery",
         soak,
     ),
+    "scorecard": Drill(
+        "scorecard",
+        "Reference SDK baseline columns and execution counts are populated",
+        scorecard,
+    ),
     "sdk-soak": Drill(
         "sdk-soak",
         "Short SDK event-pipeline soak with memory and thread bounds",
@@ -312,6 +321,11 @@ REGISTRY = {
         "concurrency",
         "Free-threaded facts and concurrent event, metric and log stress",
         concurrency,
+    ),
+    "vectors": Drill(
+        "vectors",
+        "Shared conformance vectors for redaction, fingerprints, grouping and sampling",
+        vectors,
     ),
     "queues": Drill(
         "queues",
@@ -402,6 +416,11 @@ REGISTRY = {
         "consent",
         "Category consent, request scopes, withdrawal, queue purge and identifier purge",
         consent,
+    ),
+    "edge-catalog": Drill(
+        "edge-catalog",
+        "Workbook edge-case catalog mapped to registered drills",
+        edge_catalog,
     ),
     "edge-runtime": Drill(
         "edge-runtime",
@@ -676,13 +695,18 @@ REGISTRY = {
     ),
     "release-pack": Drill(
         "release-pack",
-        "Release bundle with community docs, artifacts, RELEASE.json and SHA256SUMS",
+        "Release bundle with docs, artifacts, RELEASE.json and SHA256SUMS",
         release_pack,
     ),
     "py39-compat": Drill(
         "py39-compat",
         "Import every runtime module on the Python 3.9 floor",
         py39_compat,
+    ),
+    "reference": Drill(
+        "reference",
+        "Generated configuration, API and integration reference is current",
+        reference,
     ),
     "batch": Drill(
         "batch",

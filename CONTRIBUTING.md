@@ -10,10 +10,9 @@ are accepted under the same terms.
 - Keep the core package dependency-free. Optional integrations must remain
   lazy-loaded and must not be imported by the core runtime.
 - Never include credentials, customer data or production DSNs in issues,
-  commits or fixtures.
-- Follow the [Code of Conduct](CODE_OF_CONDUCT.md) in all project spaces.
+  commits, tests or fixtures.
 - Report security vulnerabilities through the repository's private security
-  advisory flow instead of a public issue. See [SECURITY.md](SECURITY.md).
+  advisory flow instead of a public issue.
 
 ## Development setup
 
@@ -26,7 +25,7 @@ cd py
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install --upgrade pip
-python -m pip install -e packages
+python -m pip install -e packages/strelton
 ```
 
 The core package has no runtime dependencies. Install optional integrations
@@ -40,24 +39,25 @@ Run the full gate before opening a pull request:
 bash tools/verify.sh
 ```
 
-The gate runs conformance checks, Ruff and mypy. This repository does not keep
-a test suite. Run the relevant drills when changing runtime behavior:
+The gate runs conformance checks, Ruff, mypy and the public test suite. Run the
+relevant drills when changing runtime behavior:
 
 ```bash
 PYTHONPATH=packages:tools python3 -m drillkit
 ```
 
-Do not add test files or test frameworks. Drills are the verification path for
-runtime behavior, integrations and release tooling.
+Add or update tests in `tests/` for public API, metadata, README examples and
+CLI behavior. Runtime code must not import the test suite.
 
 ## Code expectations
 
-- Keep the runtime dependency-free, leave redaction enabled and never let
-  failures escape into the host application.
+- Follow the repository rules in [`agent.md`](agent.md). In particular, the
+  runtime stays dependency-free, redaction cannot be disabled, and failures
+  must never escape into the host application.
 - Keep commits focused and use the form `area: imperative summary`.
 - Add a `CHANGELOG.md` entry for user-visible changes.
-- Update the README or CHANGELOG when a public contract, wire field or
-  operational behavior changes.
+- Update reference documentation and ADRs when a public contract, wire field
+  or operational behavior changes.
 - Disclose AI-assisted contributions in the pull request description.
 
 ## Pull requests

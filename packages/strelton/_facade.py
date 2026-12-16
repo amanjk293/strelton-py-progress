@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import contextlib
+import difflib
+import itertools
 import logging
 import os
 import random
+import re
 import signal
 import sys
 import threading
@@ -43,13 +46,256 @@ from .core.scopes import scope as _scope
 from .core.stack import capture_exception as exception_snapshot
 from .observability.logging_bridge import StreltonLoggingHandler, install_logging, uninstall_logging
 from .observability.transport import Priority, Transport, TransportConfig
+from .ops.inventory import install_exit_hook
 from .ops.remote_config import RemoteConfig
 from .runtime.process import install_fork_handler, process_identity
 from .runtime.reloader import detect_reloader
 
+_KNOWN_INIT_OPTIONS = frozenset(
+    {
+        "dsn",
+        "environment",
+        "release",
+        "debug",
+        "dry_run",
+        "sample_rate",
+        "mode",
+        "tracing",
+        "traces_sample_rate",
+        "allowed_hosts",
+        "handler",
+        "remote_config",
+        "profile",
+        "safe_mode",
+        "sample_preset",
+        "strict",
+        "attach_stacktrace",
+        "before_breadcrumb",
+        "before_send",
+        "before_send_transaction",
+        "default_integrations",
+        "disabled_integrations",
+        "auto_instrument",
+        "dist",
+        "enable_tracing",
+        "event_scrubber",
+        "integrations",
+        "max_breadcrumbs",
+        "profiles_sample_rate",
+        "profiling",
+        "send_default_pii",
+        "server_name",
+        "traces_sampler",
+        "dedupe_window",
+        "dedupe_max_entries",
+        "queue_dir",
+        "base_backoff",
+        "batch_bytes",
+        "batch_size",
+        "breaker_reset",
+        "breaker_threshold",
+        "compress",
+        "client_reports",
+        "collect_queue_wait",
+        "enqueue_timeout",
+        "headers",
+        "max_backoff",
+        "max_queue",
+        "max_retries",
+        "queue_policy",
+        "spool_fsync",
+        "spool_max_bytes",
+        "spool_max_events",
+        "timeout",
+        "wire_format",
+        "wire_version",
+        "workers",
+    }
+)
+_INIT_OPTION_ENV: dict[str, str] = {
+    "dsn": "STRELTON_DSN",
+    "environment": "STRELTON_ENVIRONMENT",
+    "release": "STRELTON_RELEASE",
+    "debug": "STRELTON_DEBUG",
+    "dry_run": "STRELTON_DRY_RUN",
+    "sample_rate": "STRELTON_SAMPLE_RATE",
+    "mode": "STRELTON_PROCESS_MODEL",
+    "tracing": "STRELTON_TRACING",
+    "traces_sample_rate": "STRELTON_TRACES_SAMPLE_RATE",
+    "profiling": "STRELTON_PROFILING",
+    "max_breadcrumbs": "STRELTON_MAX_BREADCRUMBS",
+    "dedupe_window": "STRELTON_DEDUPE_WINDOW",
+    "dedupe_max_entries": "STRELTON_DEDUPE_MAX_ENTRIES",
+    "queue_dir": "STRELTON_QUEUE_DIR",
+    "batch_window": "STRELTON_BATCH_WINDOW",
+    "sample_preset": "STRELTON_SAMPLE_PRESET",
+    "profile": "STRELTON_PROFILE",
+    "allow_source_context": "STRELTON_ALLOW_SOURCE_CONTEXT",
+    "allow_locals": "STRELTON_ALLOW_LOCALS",
+}
+_NUMERIC_OPTIONS = frozenset(
+    {
+        "sample_rate",
+        "traces_sample_rate",
+        "profiles_sample_rate",
+        "base_backoff",
+        "max_backoff",
+        "breaker_reset",
+        "timeout",
+        "enqueue_timeout",
+    }
+)
+_INTEGER_OPTIONS = frozenset(
+    {
+        "max_breadcrumbs",
+        "dedupe_max_entries",
+        "batch_size",
+        "batch_bytes",
+        "max_queue",
+        "max_retries",
+        "breaker_threshold",
+        "workers",
+        "spool_max_bytes",
+        "spool_max_events",
+        "wire_version",
+    }
+)
+_BOOLEAN_OPTIONS = frozenset(
+    {
+        "debug",
+        "dry_run",
+        "tracing",
+        "enable_tracing",
+        "profiling",
+        "send_default_pii",
+        "compress",
+        "client_reports",
+        "spool_fsync",
+        "default_integrations",
+        "auto_instrument",
+        "attach_stacktrace",
+    }
+)
+_UNIT_INTERVAL_OPTIONS = frozenset(
+    {"sample_rate", "traces_sample_rate", "profiles_sample_rate"}
+)
+_POSITIVE_OPTIONS = frozenset(
+    {
+        "batch_size",
+        "batch_bytes",
+        "max_queue",
+        "breaker_threshold",
+        "workers",
+        "spool_max_bytes",
+        "spool_max_events",
+        "timeout",
+        "enqueue_timeout",
+        "base_backoff",
+        "max_backoff",
+        "breaker_reset",
+    }
+)
+
+
+def _truthy(value: Any) -> bool:
+    return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _validate_init_options(values: dict[str, Any], *, strict: bool) -> None:
+    logger = logging.getLogger("strelton")
+    problems: list[tuple[str, str]] = []
+    for key, value in values.items():
+        if value is None:
+            continue
+        if key in _BOOLEAN_OPTIONS and not isinstance(value, bool):
+            problems.append((key, f"expected bool, got {type(value).__name__}"))
+            continue
+        if key in _NUMERIC_OPTIONS and (
+            isinstance(value, bool) or not isinstance(value, (int, float))
+        ):
+            problems.append((key, f"expected number, got {type(value).__name__}"))
+            continue
+        if key in _INTEGER_OPTIONS and (
+            isinstance(value, bool) or not isinstance(value, int)
+        ):
+            problems.append((key, f"expected int, got {type(value).__name__}"))
+            continue
+        if key in _UNIT_INTERVAL_OPTIONS and not 0.0 <= float(value) <= 1.0:
+            problems.append((key, "expected a value between 0.0 and 1.0"))
+            continue
+        if key in _POSITIVE_OPTIONS and float(value) <= 0:
+            problems.append((key, "expected a positive value"))
+            continue
+        negative_retries = key == "max_retries" and int(value) < 0
+        negative_breadcrumbs = key == "max_breadcrumbs" and int(value) < 0
+        if negative_retries or negative_breadcrumbs:
+            problems.append((key, "expected zero or more"))
+    if not problems:
+        return
+    key, detail = problems[0]
+    if strict:
+        if "expected a value between" in detail or "positive" in detail or "zero" in detail:
+            raise ValueError(f"strelton.init: invalid option {key!r}: {detail}")
+        raise TypeError(f"strelton.init: invalid option {key!r}: {detail}")
+    for key, detail in problems:
+        logger.warning("strelton.init: invalid option %r: %s", key, detail)
+
+
+def init_option_sources(env: Optional[dict[str, str]] = None) -> dict[str, Any]:
+    values = dict(os.environ if env is None else env)
+    return {
+        option: {
+            "env": variable,
+            "set": variable in values,
+        }
+        for option, variable in _INIT_OPTION_ENV.items()
+    }
+
+
+_SAMPLE_PRESETS: dict[str, dict[str, str]] = {
+    "errors-only": {
+        "STRELTON_SAMPLE_RATE": "1.0",
+        "STRELTON_TRACES_SAMPLE_RATE": "0.0",
+        "STRELTON_MAX_BREADCRUMBS": "0",
+    },
+    "balanced": {
+        "STRELTON_SAMPLE_RATE": "1.0",
+        "STRELTON_TRACES_SAMPLE_RATE": "0.1",
+        "STRELTON_MAX_BREADCRUMBS": "50",
+    },
+    "debug": {
+        "STRELTON_SAMPLE_RATE": "1.0",
+        "STRELTON_TRACES_SAMPLE_RATE": "1.0",
+        "STRELTON_MAX_BREADCRUMBS": "100",
+        "STRELTON_DEBUG": "1",
+    },
+}
+_LAST_PROFILE = "strict"
+_WARNED_OPTIONS: set[str] = set()
+_OPTION_LOCK = threading.Lock()
+
+
+def _warn_unknown_options(options: dict[str, Any], *, strict: bool = False) -> None:
+    logger = logging.getLogger("strelton")
+    with _OPTION_LOCK:
+        unknown = [key for key in options if key not in _KNOWN_INIT_OPTIONS]
+        fresh = [key for key in unknown if key not in _WARNED_OPTIONS]
+        _WARNED_OPTIONS.update(fresh)
+    if strict and unknown:
+        key = unknown[0]
+        close = difflib.get_close_matches(key, _KNOWN_INIT_OPTIONS, n=1)
+        hint = f"; did you mean {close[0]!r}?" if close else ""
+        raise TypeError(f"strelton.init: unknown option {key!r}{hint}")
+    for key in fresh:
+        close = difflib.get_close_matches(key, _KNOWN_INIT_OPTIONS, n=1)
+        hint = f"; did you mean {close[0]!r}?" if close else ""
+        logger.warning("strelton.init: unknown option %r%s", key, hint)
+
+
 _LOCK = threading.Lock()
 _EVENT_ID_RNG = threading.local()
-_DELIVERING = threading.local()
+_YIELD_COUNTER = itertools.count()
+_YIELD_EVERY = 64
 _state: Optional[_State] = None
 _INIT_ATTEMPTS = 0
 _DUPLICATE_INITS = 0
@@ -163,59 +409,7 @@ def _after_fork(identity: Any) -> None:
     state.deduplicator.after_fork()
 
 
-def _install_ai_instrumentation(
-    sink: Callable[[dict[str, Any]], None],
-) -> None:
-    with contextlib.suppress(Exception):
-        from .ai.ai import PriceTable, instrument_ai_modules
-
-        instrument_ai_modules(price_table=PriceTable.with_defaults(), handler=sink)
-    with contextlib.suppress(Exception):
-        from .ai.langchain import instrument_langchain
-
-        instrument_langchain()
-    with contextlib.suppress(Exception):
-        from .ai.agent_frameworks import instrument_agent_frameworks
-
-        instrument_agent_frameworks(handler=sink)
-    with contextlib.suppress(Exception):
-        from .ai.llamaindex import instrument_llamaindex
-
-        instrument_llamaindex()
-    with contextlib.suppress(Exception):
-        from .ai.vector_stores import install_vector_store_instrumentation
-
-        install_vector_store_instrumentation(handler=sink)
-
-
-def _install_ai_when_loaded(
-    sink: Callable[[dict[str, Any]], None],
-    *,
-    explicit: bool,
-) -> None:
-    from ._ai_roots import AI_ROOTS
-
-    loaded = any(root in sys.modules for root in AI_ROOTS)
-    if explicit or loaded:
-        _install_ai_instrumentation(sink)
-        return
-    from .core.import_hook import register_import_callback
-
-    installed = False
-
-    def _on_ai_import(name: str) -> None:
-        nonlocal installed
-        if installed or _state is None:
-            return
-        if not any(name == root or name.startswith(root + ".") for root in AI_ROOTS):
-            return
-        installed = True
-        _install_ai_instrumentation(sink)
-
-    register_import_callback(_on_ai_import)
-
-
-def init(
+def _init_impl(
     dsn: Optional[str] = None,
     *,
     environment: Optional[str] = None,
@@ -229,9 +423,32 @@ def init(
     allowed_hosts: Optional[Sequence[str]] = None,
     handler: Optional[Callable[[dict[str, Any]], None]] = None,
     remote_config: Optional[RemoteConfig] = None,
+    profile: Optional[str] = None,
+    strict: bool = False,
     **options: Any,
 ) -> bool:
     duplicate = _record_init_attempt()
+    if profile is not None and profile not in {"strict", "recommended", "minimal"}:
+        raise ValueError(
+            "strelton.init: profile must be 'strict', 'recommended' or 'minimal'"
+        )
+    _warn_unknown_options(options, strict=strict)
+    _validate_init_options(
+        {
+            "dsn": dsn,
+            "environment": environment,
+            "release": release,
+            "debug": debug,
+            "dry_run": dry_run,
+            "sample_rate": sample_rate,
+            "mode": mode,
+            "tracing": tracing,
+            "traces_sample_rate": traces_sample_rate,
+            "profile": profile,
+            **options,
+        },
+        strict=strict,
+    )
     if remote_config is not None and remote_config.expired():
         raise ValueError("remote config has expired")
     reloader = detect_reloader()
@@ -247,6 +464,21 @@ def init(
             "strelton.init called while already initialized; replacing state"
         )
     env = dict(os.environ)
+    from .ops.config_file import load_config
+
+    for key, value in load_config().items():
+        variable = _INIT_OPTION_ENV.get(key)
+        if variable and variable not in os.environ:
+            env[variable] = str(value)
+    preset = options.get("sample_preset") or env.get("STRELTON_SAMPLE_PRESET")
+    if preset is not None:
+        if preset not in _SAMPLE_PRESETS:
+            raise ValueError(
+                "sample_preset must be 'errors-only', 'balanced' or 'debug'"
+            )
+        for key, value in _SAMPLE_PRESETS[preset].items():
+            env.setdefault(key, value)
+        env["STRELTON_SAMPLE_PRESET"] = str(preset)
     if dsn is not None:
         env["STRELTON_DSN"] = dsn
     if environment is not None:
@@ -270,8 +502,23 @@ def init(
         profiling = float(options["profiles_sample_rate"]) > 0
     if profiling is not None:
         env["STRELTON_PROFILING"] = "1" if profiling else "0"
+    if options.get("batch_window") is not None:
+        env["STRELTON_BATCH_WINDOW"] = str(options["batch_window"])
     if options.get("max_breadcrumbs") is not None:
         env["STRELTON_MAX_BREADCRUMBS"] = str(options["max_breadcrumbs"])
+    if profile is not None:
+        env["STRELTON_PROFILE"] = profile
+        if profile == "recommended":
+            env.setdefault("STRELTON_ALLOW_SOURCE_CONTEXT", "1")
+            env.setdefault("STRELTON_ALLOW_LOCALS", "1")
+            env.setdefault("STRELTON_MAX_BREADCRUMBS", "100")
+        elif profile in {"strict", "minimal"}:
+            env["STRELTON_ALLOW_SOURCE_CONTEXT"] = "0"
+            env["STRELTON_ALLOW_LOCALS"] = "0"
+            if profile == "minimal":
+                env.setdefault("STRELTON_MAX_BREADCRUMBS", "0")
+        options["profile"] = profile
+        globals()["_LAST_PROFILE"] = profile
     for option, variable in (
         ("dedupe_window", "STRELTON_DEDUPE_WINDOW"),
         ("dedupe_max_entries", "STRELTON_DEDUPE_MAX_ENTRIES"),
@@ -281,6 +528,17 @@ def init(
             env[variable] = str(options[option])
     if options.get("send_default_pii"):
         env["STRELTON_REDACTION_IP"] = "keep"
+    from .core.stack import configure_capture
+
+    configure_capture(
+        source_context=_truthy(env.get("STRELTON_ALLOW_SOURCE_CONTEXT")),
+        capture_locals=_truthy(env.get("STRELTON_ALLOW_LOCALS")),
+        allowlist=tuple(
+            name.strip()
+            for name in env.get("STRELTON_LOCALS_ALLOWLIST", "").split(",")
+            if name.strip()
+        ),
+    )
     config = Config.from_environment(env, allowed_hosts=allowed_hosts)
     if not config.enabled or config.connection is None:
         return False
@@ -299,14 +557,14 @@ def init(
             "base_backoff",
             "batch_bytes",
             "batch_size",
+            "batch_window",
             "breaker_reset",
             "breaker_threshold",
             "compress",
-            "compression_level",
             "client_reports",
+            "collect_queue_wait",
             "enqueue_timeout",
             "headers",
-            "keepalive",
             "max_backoff",
             "max_queue",
             "max_retries",
@@ -321,6 +579,11 @@ def init(
         )
         if key in options
     }
+    if (
+        "batch_window" not in transport_options
+        and env.get("STRELTON_BATCH_WINDOW")
+    ):
+        transport_options["batch_window"] = float(env["STRELTON_BATCH_WINDOW"])
     transport = Transport(
         TransportConfig(
             endpoint=connection.envelope_url,
@@ -332,11 +595,9 @@ def init(
     logger = debug_logger(config)
     effective_sample_rate, effective_traces = _effective_rates(config, remote_config)
     breadcrumb_limit = _effective_breadcrumbs(config, remote_config)
-    import_snapshot = None
-    if config.importtime_path:
-        from .ops.inventory import install_exit_hook
-
-        import_snapshot = install_exit_hook(config.importtime_path)
+    import_snapshot = (
+        install_exit_hook(config.importtime_path) if config.importtime_path else None
+    )
 
     def sink(event: dict[str, Any]) -> None:
         state = _state
@@ -422,14 +683,26 @@ def init(
         from .integrations.db import instrument_sqlite3_module
 
         instrument_sqlite3_module()
-    ai_option = options.get("instrument_ai")
-    ai_enabled = (
-        bool(options.get("default_integrations", True))
-        if ai_option is None
-        else bool(ai_option)
-    )
-    if ai_enabled:
-        _install_ai_when_loaded(sink, explicit=ai_option is True)
+    with contextlib.suppress(Exception):
+        from .ai.ai import PriceTable, instrument_ai_modules
+
+        instrument_ai_modules(price_table=PriceTable.with_defaults(), handler=sink)
+    with contextlib.suppress(Exception):
+        from .ai.langchain import instrument_langchain
+
+        instrument_langchain()
+    with contextlib.suppress(Exception):
+        from .ai.agent_frameworks import instrument_agent_frameworks
+
+        instrument_agent_frameworks(handler=sink)
+    with contextlib.suppress(Exception):
+        from .ai.llamaindex import instrument_llamaindex
+
+        instrument_llamaindex()
+    with contextlib.suppress(Exception):
+        from .ai.vector_stores import install_vector_store_instrumentation
+
+        install_vector_store_instrumentation(handler=sink)
     with contextlib.suppress(Exception):
         from .integrations.messaging_auto import install_messaging_instrumentation
 
@@ -444,7 +717,17 @@ def init(
         from .ops.kube_health import install_kubernetes_instrumentation
 
         install_kubernetes_instrumentation(handler=sink)
-    instrument_http()
+    with contextlib.suppress(Exception):
+        from .integrations.frameworks_auto import install_framework_auto
+
+        install_framework_auto(
+            handler=sink,
+            tracing=config.tracing_enabled,
+            disabled=options.get("disabled_integrations") or (),
+            enabled=bool(options.get("default_integrations", True))
+            and bool(options.get("auto_instrument", True)),
+        )
+    instrument_http(disabled=options.get("disabled_integrations") or ())
     if config.profiling:
         from .profiler import start_profiler
 
@@ -452,7 +735,7 @@ def init(
     with contextlib.suppress(Exception):
         from .runtime.crashfiles import deliver_crash_files
 
-        deliver_crash_files(background=True)
+        deliver_crash_files()
     _install_lifecycle_handlers()
     return True
 
@@ -532,7 +815,7 @@ def capture_event(
     if state is None:
         return None
     priority = scope_kwargs.pop("priority", Priority.DEFAULT)
-    prepared = event.copy()
+    prepared = dict(event)
     if hint:
         prepared.setdefault("hint", dict(hint))
     prepared.update(scope_kwargs)
@@ -610,6 +893,22 @@ def set_extra(key: str, value: Any) -> None:
 
 def set_user(value: Optional[dict[str, Any]]) -> None:
     _current_scope_view().set_user(value)
+
+
+def set_tenant(tenant_id: Any, *, name: Optional[str] = None) -> None:
+    data: dict[str, Any] = {"id": tenant_id}
+    if name:
+        data["name"] = name
+    set_tag("tenant_id", tenant_id)
+    set_context("tenant", data)
+
+
+def set_organization(organization_id: Any, *, name: Optional[str] = None) -> None:
+    data: dict[str, Any] = {"id": organization_id}
+    if name:
+        data["name"] = name
+    set_tag("organization_id", organization_id)
+    set_context("organization", data)
 
 
 def set_level(value: str) -> None:
@@ -853,28 +1152,47 @@ def withdraw_consent(categories: Optional[Iterable[str]] = None) -> None:
             telemetry.TELEMETRY.drop("consent_purge", purged)
 
 
+def _wait_for_spans(timeout: Optional[float]) -> Optional[float]:
+    from .observability.tracing import active_span_count
+
+    deadline = None if timeout is None else time.monotonic() + max(0.0, timeout)
+    while active_span_count():
+        if deadline is not None and time.monotonic() >= deadline:
+            break
+        time.sleep(0.001)
+    if deadline is None:
+        return None
+    return max(0.0, deadline - time.monotonic())
+
+
 def flush(timeout: Optional[float] = None) -> bool:
-    from .runtime.crashfiles import wait_for_background
-
-    started = time.monotonic()
-    wait_for_background(timeout)
-    state = _state
-    if state is None:
-        return True
-    remaining = (
-        None if timeout is None else max(0.0, timeout - (time.monotonic() - started))
-    )
-    return state.transport.flush(remaining)
+    return bool(flush_report(timeout)["flushed"])
 
 
-def flush_report(timeout: Optional[float] = None) -> dict[str, Any]:
-    from .runtime.crashfiles import wait_for_background
-
-    started = time.monotonic()
-    wait_for_background(timeout)
+def stats() -> dict[str, Any]:
     state = _state
     if state is None:
         return {
+            "generated": 0,
+            "delivered": 0,
+            "sent": 0,
+            "dropped": 0,
+            "rejected": 0,
+            "queued": 0,
+            "in_flight": 0,
+            "accounted": 0,
+            "balanced": True,
+        }
+    return state.transport.stats()
+
+
+def flush_report(timeout: Optional[float] = None) -> dict[str, Any]:
+    from .observability.tracing import active_span_count
+
+    state = _state
+    if state is None:
+        return {
+            "ok": True,
             "flushed": True,
             "remaining": 0,
             "queued": 0,
@@ -882,25 +1200,37 @@ def flush_report(timeout: Optional[float] = None) -> dict[str, Any]:
             "dropped": 0,
             "drop_reasons": {},
             "elapsed": 0.0,
+            "spans_pending": 0,
         }
-    remaining = (
-        None if timeout is None else max(0.0, timeout - (time.monotonic() - started))
-    )
-    return state.transport.flush_report(remaining)
+    result = state.transport.flush_report(_wait_for_spans(timeout))
+    pending_spans = active_span_count()
+    result["spans_pending"] = pending_spans
+    if pending_spans:
+        result["flushed"] = False
+        result["ok"] = False
+        result["timed_out"] = True
+    return result
 
 
 def close(timeout: Optional[float] = 5.0) -> dict[str, Any]:
     global _state
-    from .observability.tracing import configure_tracing, set_span_sink
-    from .runtime.crashfiles import wait_for_background
-
-    started = time.monotonic()
-    wait_for_background(timeout)
-    remaining_timeout = (
-        None if timeout is None else max(0.0, timeout - (time.monotonic() - started))
+    from .observability.tracing import (
+        active_span_count,
+        configure_tracing,
+        set_span_sink,
     )
+
+    deadline = None if timeout is None else time.monotonic() + max(0.0, timeout)
+    while active_span_count():
+        if deadline is not None and time.monotonic() >= deadline:
+            break
+        time.sleep(0.001)
+    pending_spans = active_span_count()
     set_span_sink(None)
     configure_tracing(False)
+    remaining_timeout = (
+        None if deadline is None else max(0.0, deadline - time.monotonic())
+    )
     result: Optional[dict[str, Any]] = None
     with _LOCK:
         state = _state
@@ -912,6 +1242,7 @@ def close(timeout: Optional[float] = 5.0) -> dict[str, Any]:
     breadcrumb_clear()
     _restore_lifecycle_handlers()
     if result is not None:
+        result["spans_pending"] = pending_spans
         return result
     return {
         "flushed": True,
@@ -995,6 +1326,13 @@ def get_init_diagnostics() -> dict[str, Any]:
         "attempts": attempts,
         "duplicates": duplicates,
         "initialized": initialized,
+        "option_sources": init_option_sources(),
+        "profile": (
+            (_state.options.get("profile") if _state is not None else None)
+            or _LAST_PROFILE
+            or os.environ.get("STRELTON_PROFILE")
+            or "strict"
+        ),
         "reloader": {
             "kind": reloader.kind,
             "role": reloader.role,
@@ -1028,17 +1366,6 @@ def _remote_rate(remote: RemoteConfig, kind: str) -> Optional[float]:
     return float(value) if isinstance(value, (int, float)) else None
 
 
-def _crumb_timestamp(crumb: dict[str, Any]) -> float:
-    value = crumb.get("timestamp", 0.0)
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        try:
-            return float(value.timestamp())
-        except (AttributeError, TypeError, ValueError):
-            return 0.0
-
-
 def _effective_breadcrumbs(config: Config, remote: Optional[RemoteConfig]) -> int:
     if remote is None:
         return config.max_breadcrumbs
@@ -1070,6 +1397,14 @@ def _record_init_attempt() -> int:
         return _DUPLICATE_INITS
 
 
+def _yield_gil() -> None:
+    if next(_YIELD_COUNTER) % _YIELD_EVERY:
+        return
+    if threading.active_count() <= 2:
+        return
+    time.sleep(0)
+
+
 def _redact_attachment_metadata(
     redactor: Any,
     attachments: Any,
@@ -1094,21 +1429,8 @@ def _deliver(
     event: dict[str, Any],
     priority: Priority,
 ) -> dict[str, Any]:
-    if getattr(_DELIVERING, "active", False):
-        return _enrich(event)
-    _DELIVERING.active = True
-    try:
-        return _deliver_inner(state, event, priority)
-    finally:
-        _DELIVERING.active = False
-
-
-def _deliver_inner(
-    state: _State,
-    event: dict[str, Any],
-    priority: Priority,
-) -> dict[str, Any]:
-    enriched = _enrich(event)
+    _yield_gil()
+    enriched = _enrich(event, metadata=False)
     decision = state.error_filter.classify(enriched)
     if decision.drop:
         telemetry.TELEMETRY.drop("filter")
@@ -1118,6 +1440,17 @@ def _deliver_inner(
         telemetry.TELEMETRY.drop("filter")
         return enriched
     enriched = pruned
+    if enriched.get("event_type") == "exception":
+        fingerprint = event_fingerprint(enriched)
+        result = state.deduplicator.check(fingerprint)
+        if result.suppressed:
+            telemetry.TELEMETRY.drop("dedupe")
+            return enriched
+        if result.suppressed_count:
+            enriched["dedupe"] = {
+                "fingerprint": fingerprint,
+                "suppressed": result.suppressed_count,
+            }
     if not allows(_category(enriched)):
         telemetry.TELEMETRY.drop("consent")
         return enriched
@@ -1128,24 +1461,10 @@ def _deliver_inner(
     ):
         telemetry.TELEMETRY.drop("sample")
         return enriched
-    dedupe_fingerprint = ""
-    if enriched.get("event_type") == "exception":
-        dedupe_fingerprint = event_fingerprint(enriched)
-        result = state.deduplicator.check(dedupe_fingerprint)
-        if result.suppressed:
-            telemetry.TELEMETRY.drop("dedupe")
-            return enriched
-        if result.suppressed_count:
-            enriched["dedupe"] = {
-                "fingerprint": dedupe_fingerprint,
-                "suppressed": result.suppressed_count,
-            }
     attachments = enriched.pop("attachments", None)
     redacted = state.redactor.redact(enriched)
     if not isinstance(redacted, dict):
         telemetry.TELEMETRY.drop("redaction")
-        if dedupe_fingerprint:
-            state.deduplicator.reset(dedupe_fingerprint)
         return {
             "event_id": str(enriched.get("event_id", "")),
             "type": "redaction_error",
@@ -1156,6 +1475,7 @@ def _deliver_inner(
         enriched["attachments"] = _redact_attachment_metadata(
             state.redactor, attachments
         )
+    _apply_runtime_metadata(enriched)
     scrubber = state.event_scrubber
     if scrubber is not None:
         try:
@@ -1180,15 +1500,10 @@ def _deliver_inner(
             return enriched
         if processed is None:
             telemetry.TELEMETRY.drop("before_send")
-            if dedupe_fingerprint:
-                state.deduplicator.reset(dedupe_fingerprint)
             enriched["_dropped"] = True
             return enriched
         if not isinstance(processed, dict):
             telemetry.TELEMETRY.drop("before_send")
-            if dedupe_fingerprint:
-                state.deduplicator.reset(dedupe_fingerprint)
-            enriched["_dropped"] = True
             return enriched
         enriched = processed
     state.last_event_id = str(enriched.get("event_id", "")) or None
@@ -1199,14 +1514,57 @@ def _deliver_inner(
             telemetry.TELEMETRY.drop("handler")
     if not state.transport.send(enriched, priority):
         telemetry.TELEMETRY.drop("queue_full")
-        if dedupe_fingerprint:
-            state.deduplicator.reset(dedupe_fingerprint)
     telemetry.TELEMETRY.increment("events_enqueued")
     return enriched
 
 
-def _enrich(event: dict[str, Any]) -> dict[str, Any]:
-    enriched = event.copy()
+def _default_transaction(event: dict[str, Any]) -> str:
+    event_type = str(event.get("event_type") or "")
+    raw_mechanism = event.get("mechanism")
+    if isinstance(raw_mechanism, dict):
+        mechanism = str(raw_mechanism.get("type") or "")
+    else:
+        mechanism = str(raw_mechanism or "")
+    if mechanism and mechanism not in {"framework", "logging"}:
+        return mechanism
+    if event_type == "log":
+        return str(event.get("logger") or "log")
+    if event_type == "message":
+        return "message"
+    if event_type == "span":
+        return str(event.get("name") or event.get("op") or "span")
+    if event_type in {"job", "task"}:
+        return str(event.get("job") or event.get("task") or event_type)
+    if event_type == "asyncio":
+        return "asyncio"
+    main = sys.modules.get("__main__")
+    command = getattr(main, "__file__", None)
+    if command:
+        return os.path.basename(str(command))
+    return "background"
+
+
+def _normalize_mechanism(enriched: dict[str, Any]) -> None:
+    value = enriched.get("mechanism")
+    if "mechanism_handled" in enriched:
+        handled = enriched.pop("mechanism_handled")
+    else:
+        handled = enriched.pop("handled", True)
+    if isinstance(value, dict):
+        mechanism = dict(value)
+        mechanism.setdefault("type", "manual")
+        mechanism.setdefault("handled", bool(handled))
+    else:
+        mechanism = {
+            "type": str(value or "manual"),
+            "handled": bool(handled),
+        }
+    enriched["mechanism"] = mechanism
+
+
+def _enrich(event: dict[str, Any], *, metadata: bool = True) -> dict[str, Any]:
+    enriched = dict(event)
+    _normalize_mechanism(enriched)
     if "frames" in event and "suppressed_context" in event:
         enriched.setdefault("event_type", "exception")
     elif event.get("type") == "message":
@@ -1243,6 +1601,8 @@ def _enrich(event: dict[str, Any]) -> dict[str, Any]:
         Scope(scope_event).apply_to_event(enriched)
     else:
         enriched["scope"] = {}
+    if not enriched.get("transaction"):
+        enriched["transaction"] = _default_transaction(enriched)
     if "level" not in enriched:
         event_type = enriched.get("event_type")
         if event_type == "exception":
@@ -1263,32 +1623,40 @@ def _enrich(event: dict[str, Any]) -> dict[str, Any]:
                 }
             ]
         }
+    if "frames" in enriched:
+        state = _state
+        if state is None or not state.config.dry_run:
+            enriched.pop("frames", None)
+    enriched.setdefault("breadcrumbs", list(breadcrumb_snapshot()))
+    if metadata:
+        _apply_runtime_metadata(enriched)
+    return enriched
+
+
+def _apply_runtime_metadata(enriched: dict[str, Any]) -> None:
     enriched["sdk"] = {"name": "strelton-python", "version": __version__}
-    if enriched.get("event_type") in {"exception", "message"}:
-        crumbs = list(breadcrumb_snapshot())
-        if len(crumbs) > 1 and any(
-            _crumb_timestamp(crumbs[index])
-            > _crumb_timestamp(crumbs[index + 1])
-            for index in range(len(crumbs) - 1)
-        ):
-            crumbs.sort(key=_crumb_timestamp)
-        enriched.setdefault("breadcrumbs", crumbs)
     state = _state
     if state is not None:
         enriched["environment"] = state.config.environment
-        if state.config.release:
-            enriched["release"] = state.config.release
+        enriched["release"] = state.config.release
         if state.server_name:
             enriched.setdefault("server_name", state.server_name)
         if state.dist:
             enriched.setdefault("dist", state.dist)
+    from .core.contexts import default_contexts
+
+    contexts = enriched.get("contexts")
+    if not isinstance(contexts, dict):
+        contexts = {}
+    for key, value in default_contexts().items():
+        contexts.setdefault(key, value)
+    enriched["contexts"] = contexts
     identity = process_identity()
     enriched["process"] = {
         "pid": identity.pid,
         "process_id": identity.process_id,
         "model": identity.model,
     }
-    return enriched
 
 
 def _category(event: dict[str, Any]) -> str:
@@ -1323,6 +1691,86 @@ def _priority(event: dict[str, Any]) -> Priority:
     return Priority.DEFAULT
 
 
+
+
+def init(
+    dsn: Optional[str] = None,
+    *,
+    environment: Optional[str] = None,
+    release: Optional[str] = None,
+    debug: Optional[bool] = None,
+    dry_run: Optional[bool] = None,
+    sample_rate: Optional[float] = None,
+    mode: Optional[str] = None,
+    tracing: Optional[bool] = None,
+    traces_sample_rate: Optional[float] = None,
+    allowed_hosts: Optional[Sequence[str]] = None,
+    handler: Optional[Callable[[dict[str, Any]], None]] = None,
+    remote_config: Optional[RemoteConfig] = None,
+    profile: Optional[str] = None,
+    strict: bool = False,
+    **options: Any,
+) -> bool:
+    preset = options.get("sample_preset")
+    if preset is not None and preset not in _SAMPLE_PRESETS:
+        raise ValueError(
+            "sample_preset must be 'errors-only', 'balanced' or 'debug'"
+        )
+    if profile is not None and profile not in {"strict", "recommended", "minimal"}:
+        raise ValueError(
+            "strelton.init: profile must be 'strict', 'recommended' or 'minimal'"
+        )
+    validation = {
+        "dsn": dsn,
+        "environment": environment,
+        "release": release,
+        "debug": debug,
+        "dry_run": dry_run,
+        "sample_rate": sample_rate,
+        "mode": mode,
+        "tracing": tracing,
+        "traces_sample_rate": traces_sample_rate,
+        "profile": profile,
+        **options,
+    }
+    _validate_init_options(validation, strict=False)
+    _validate_init_options(validation, strict=True)
+    try:
+        return _init_impl(
+            dsn,
+            environment=environment,
+            release=release,
+            debug=debug,
+            dry_run=dry_run,
+            sample_rate=sample_rate,
+            mode=mode,
+            tracing=tracing,
+            traces_sample_rate=traces_sample_rate,
+            allowed_hosts=allowed_hosts,
+            handler=handler,
+            remote_config=remote_config,
+            profile=profile,
+            strict=strict,
+            **options,
+        )
+    except Exception as exc:
+        if strict or options.get("safe_mode") is False:
+            raise
+        with contextlib.suppress(Exception):
+            close(0.1)
+        logging.getLogger("strelton").warning(
+            "strelton disabled after init failure: %s", _safe_init_error(exc, dsn)
+        )
+        return False
+
+
+def _safe_init_error(exc: BaseException, dsn: Optional[str]) -> str:
+    text = str(exc)
+    if dsn:
+        text = text.replace(dsn, "<dsn>")
+    return re.sub(r"(https?://)[^@\s]+@", r"\1<redacted>@", text)
+
+
 __all__ = [
     "add_attachment",
     "add_breadcrumb",
@@ -1351,6 +1799,7 @@ __all__ = [
     "get_telemetry",
     "get_traceparent",
     "init",
+    "init_option_sources",
     "is_initialized",
     "isolation_scope",
     "last_event_id",
@@ -1363,10 +1812,13 @@ __all__ = [
     "set_context",
     "set_extra",
     "set_level",
+    "set_organization",
     "set_tag",
     "set_tags",
+    "set_tenant",
     "set_transaction_name",
     "set_user",
     "start_session",
+    "stats",
     "withdraw_consent",
 ]

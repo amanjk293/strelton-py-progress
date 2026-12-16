@@ -351,6 +351,8 @@ def instrument_asyncpg(
 
 def instrument_sqlalchemy(engine: Any, target: Optional[str] = None) -> None:
     event = importlib.import_module("sqlalchemy").event
+    if getattr(type(engine), "_strelton_auto", False):
+        return
 
     started: dict[int, tuple[float, str]] = {}
 
@@ -384,6 +386,49 @@ def instrument_sqlalchemy(engine: Any, target: Optional[str] = None) -> None:
 
     event.listen(engine, "before_cursor_execute", before)
     event.listen(engine, "after_cursor_execute", after)
+
+
+def install_sqlalchemy() -> None:
+    from sqlalchemy import event
+    from sqlalchemy.engine import Engine
+
+    if getattr(Engine, "_strelton_auto", False):
+        return
+    started: dict[int, tuple[float, str]] = {}
+
+    def before(
+        conn: Any,
+        cursor: Any,
+        statement: str,
+        parameters: Any,
+        context: Any,
+        executemany: bool,
+    ) -> None:
+        started[id(context)] = (time.perf_counter(), statement)
+
+    def after(
+        conn: Any,
+        cursor: Any,
+        statement: str,
+        parameters: Any,
+        context: Any,
+        executemany: bool,
+    ) -> None:
+        entry = started.pop(id(context), None)
+        duration = time.perf_counter() - (entry[0] if entry else time.perf_counter())
+        emit_db_span(
+            "sqlalchemy",
+            "executemany" if executemany else _operation(statement),
+            statement,
+            duration=duration,
+        )
+
+    event.listen(Engine, "before_cursor_execute", before)
+    event.listen(Engine, "after_cursor_execute", after)
+    Engine._strelton_auto = True
+    from .registry import mark_integration
+
+    mark_integration("sqlalchemy", "INSTRUMENTED")
 
 
 def django_execute_wrapper(
@@ -731,6 +776,7 @@ __all__ = [
     "db_span",
     "django_execute_wrapper",
     "emit_db_span",
+    "install_sqlalchemy",
     "instrument_async_redis",
     "instrument_asyncpg",
     "instrument_cassandra",

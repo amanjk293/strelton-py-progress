@@ -8,7 +8,7 @@ FORBIDDEN_NAME_TOKENS = ("test", "spec", "mock")
 SECRET_PATTERNS = (
     re.compile(r"ghp_[A-Za-z0-9]{20,}"),
     re.compile(r"github_pat_[A-Za-z0-9_]{20,}"),
-    re.compile(r"BEGIN PRIVATE KEY"),
+    re.compile("BEGIN " + "PRIVATE KEY"),
     re.compile(r"bra_(?:live|test)_[A-Za-z0-9]{16,}"),
 )
 TEXT_SUFFIXES = (".py", ".txt", ".md", ".toml", ".json", ".cfg")

@@ -1,0 +1,32 @@
+from __future__ import annotations
+
+import json
+
+import strelton
+
+
+def test_exception_event_schema_preserves_hyphenated_message() -> None:
+    events: list[dict] = []
+    assert strelton.init(
+        dsn="https://bra_test_" + "p" * 24 + "@localhost/1",
+        dry_run=True,
+        handler=events.append,
+        tracing=False,
+        integrations=[],
+        default_integrations=False,
+    )
+    try:
+        try:
+            raise RuntimeError("strelton-parity-exception")
+        except RuntimeError as exc:
+            strelton.capture_exception(exc)
+        strelton.flush(2.0)
+    finally:
+        strelton.close(1.0)
+    exceptions = [event for event in events if event.get("event_type") == "exception"]
+    assert exceptions
+    event = exceptions[-1]
+    assert event["type"] == "RuntimeError"
+    assert event["exception"]["values"][0]["value"] == "strelton-parity-exception"
+    dumped = json.dumps(event)
+    assert "[Filtered]<" not in dumped

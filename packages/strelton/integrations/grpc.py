@@ -5,7 +5,6 @@ import dataclasses
 import functools
 from typing import Any, Callable, Optional
 
-from strelton.core.scopes import isolation
 from strelton.observability.tracing import (
     continue_trace,
     propagation_headers,
@@ -122,7 +121,7 @@ def _wrap_behavior(
 
         @functools.wraps(behavior)
         def unary_unary(request: Any, grpc_context: Any) -> Any:
-            with isolation(), _server_span(method, context):
+            with _server_span(method, context):
                 return behavior(request, grpc_context)
 
         return unary_unary
@@ -131,7 +130,7 @@ def _wrap_behavior(
 
         @functools.wraps(behavior)
         def unary_stream(request: Any, grpc_context: Any) -> Any:
-            with isolation(), _server_span(method, context):
+            with _server_span(method, context):
                 yield from behavior(request, grpc_context)
 
         return unary_stream
@@ -140,14 +139,14 @@ def _wrap_behavior(
 
         @functools.wraps(behavior)
         def stream_unary(request_iterator: Any, grpc_context: Any) -> Any:
-            with isolation(), _server_span(method, context):
+            with _server_span(method, context):
                 return behavior(request_iterator, grpc_context)
 
         return stream_unary
 
     @functools.wraps(behavior)
     def stream_stream(request_iterator: Any, grpc_context: Any) -> Any:
-        with isolation(), _server_span(method, context):
+        with _server_span(method, context):
             yield from behavior(request_iterator, grpc_context)
 
     return stream_stream
