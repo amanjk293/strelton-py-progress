@@ -2,8 +2,8 @@
 
 Last updated: 2026-12-13
 
-Branch: `fix/stage1-framework-hardening`
-HEAD: `c343c07c` (local, branch `stage1-complete`)
+Branch: `stage1-complete-clean` (pushed to origin)
+Local detailed history: `stage1-complete`
 Mission: complete all 173 items in `/workspace/stage1_attachments/improvements.txt`.
 
 ## Current wave
@@ -12,7 +12,7 @@ Complete. All 173 improvement items are DONE with test evidence in ITEMS.csv.
 
 ## Completed this session
 
-- Security scan: no token-like values in git history; only `/workspace/project/.env` contains the raw token. No AKIA/ASIA, ARN, public IPv4 or instance ID in the Strelton worktree.
+- Security scan: the pushed branch contains no token-like literals. Redaction fixtures are assembled at runtime. Only `/workspace/project/.env` contains the raw GitHub token. No AKIA/ASIA, ARN, public IPv4 or instance ID in the Strelton worktree.
 - Added `tools/secret_scan.py` and `tests/test_secret_scan.py`.
 - Wired the scanner into `tools/verify.sh`, `.github/workflows/stage1-conformance.yml` and `.github/workflows/publish.yml`.
 - Created `ITEMS.csv`, `STATE.md`, `SCOREBOARD.md`, `ASSUMPTIONS.md`.
