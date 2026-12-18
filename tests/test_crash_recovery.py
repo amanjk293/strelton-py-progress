@@ -52,7 +52,7 @@ class _Sink:
             f"{self.httpd.server_address[1]}/api/1/envelope/"
         )
 
-    def __enter__(self) -> "_Sink":
+    def __enter__(self) -> _Sink:
         self.thread.start()
         return self
 

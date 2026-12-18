@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-"""Capture-latency matrix with an out-of-process sink.
-
-The sink runs in a separate process so its GIL and HTTP handling cannot
-contaminate the SDK's capture measurements.
-"""
 
 from __future__ import annotations
 

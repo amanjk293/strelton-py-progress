@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Mandatory release gate for the latency, privacy and recovery promises."""
 
 from __future__ import annotations
 
@@ -23,8 +22,6 @@ def _check(name: str, ok: bool, detail: str) -> dict[str, Any]:
 
 
 def _slow_p999_limit(dead_p999_ms: float) -> float:
-    # Shared CI runners add scheduler tail noise; keep the strict 0.25 ms
-    # target on quiet hosts and allow up to 5x the dead-sink tail otherwise.
     return max(0.25, dead_p999_ms * 5.0)
 
 
@@ -135,7 +132,11 @@ def _soak_checks(path: Path) -> list[dict[str, Any]]:
         sample.get("balanced") is True for sample in samples
     )
     return [
-        _check("soak_passed", result.get("passed") is True, f"{path} passed={result.get('passed')}"),
+        _check(
+            "soak_passed",
+            result.get("passed") is True,
+            f"{path} passed={result.get('passed')}",
+        ),
         _check(
             "soak_sdk_growth",
             float(result.get("sdk_growth_mb", 1e9)) <= float(result.get("max_sdk_growth_mb", 8.0)),
@@ -143,8 +144,10 @@ def _soak_checks(path: Path) -> list[dict[str, Any]]:
         ),
         _check(
             "soak_sdk_slope",
-            float(result.get("sdk_slope_mb_per_hour", 1e9)) <= float(result.get("sdk_slope_limit", 1.0)),
-            f"{result.get('sdk_slope_mb_per_hour')} MiB/h (limit {result.get('sdk_slope_limit', 1.0)})",
+            float(result.get("sdk_slope_mb_per_hour", 1e9))
+            <= float(result.get("sdk_slope_limit", 1.0)),
+            f"{result.get('sdk_slope_mb_per_hour')} MiB/h "
+            f"(limit {result.get('sdk_slope_limit', 1.0)})",
         ),
         _check(
             "soak_rss_growth",
@@ -153,8 +156,10 @@ def _soak_checks(path: Path) -> list[dict[str, Any]]:
         ),
         _check(
             "soak_rss_slope",
-            float(result.get("rss_slope_mb_per_hour", 1e9)) <= float(result.get("rss_slope_limit", 10.0)),
-            f"{result.get('rss_slope_mb_per_hour')} MiB/h (limit {result.get('rss_slope_limit', 10.0)})",
+            float(result.get("rss_slope_mb_per_hour", 1e9))
+            <= float(result.get("rss_slope_limit", 10.0)),
+            f"{result.get('rss_slope_mb_per_hour')} MiB/h "
+            f"(limit {result.get('rss_slope_limit', 10.0)})",
         ),
         _check(
             "soak_threads",
