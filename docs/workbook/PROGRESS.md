@@ -266,3 +266,28 @@ The Hug adapter is included, but there is no `strelton[hug]` extra: Hug pins Fal
 | P-194 | Send included attachment content as native binary Strelton envelope items, keep metadata-only attachments in the event body, allow explicit single-event envelopes, and release 1.4.5 | done | `packages/strelton/observability/transport.py`, `tests/test_transport_reliability.py`, `docs/adr/0065-opt-in-capture.md`, `CHANGELOG.md` |
 | P-195 | Normalize session and check-in envelope payloads to the standard session schema, add HTTP coverage, document the mapping, and release 1.4.6 | done | `packages/strelton/observability/transport.py`, `tests/test_transport_reliability.py`, `docs/adr/0028-sessions.md`, `CHANGELOG.md` |
 | P-196 | MIT license, contribution guide and changelog-driven GitHub release notes; release 1.4.7 | done | `LICENSE`, `packages/strelton/LICENSE`, `CONTRIBUTING.md`, `docs/adr/0096-mit-license-and-contributing.md`, `.github/workflows/publish.yml`, `tools/release_notes.py`, `CHANGELOG.md` |
+
+## Wave 1.5.4 — Critical capture latency
+
+| Item | Description | Status | Evidence |
+|---|---|---|---|
+| P-197 | Keep the capture thread on the event path under concurrency: yield only in threaded transport mode, raise the yield interval to 256 events, hand spooled batches off without synchronous disk writes, and yield the spool writer every 64 events so drain does not starve producers | done | `packages/strelton/_facade.py`, `packages/strelton/observability/transport.py`, `tests/test_ultimate.py` |
+| P-198 | Make redaction token-aware for nested keys, redact every value under a sensitive key, and collect sensitive free-text values from event messages | done | `packages/strelton/core/redaction.py`, `tests/test_ultimate.py` |
+| P-199 | Expose capture accounting, batch fill ratio and partial-batch reasons, queue and spool memory, and accounting balance in flush reports | done | `packages/strelton/_facade.py`, `packages/strelton/observability/transport.py`, `tests/test_ultimate.py` |
+| P-200 | Allow non-lossless spooling on queue overflow without forcing a `queue_dir` warning, and point init failures at `strelton doctor` | done | `packages/strelton/_facade.py`, `packages/strelton/observability/transport.py`, `tests/test_ultimate.py` |
+
+## Wave 1.5.4 — Critical capture latency follow-up
+
+| Item | Description | Status | Evidence |
+|---|---|---|---|
+| P-201 | Reject capture before redaction when the queue is full, the breaker is open or a rate limit is active, and skip the GIL yield for rejected events | done | `packages/strelton/_facade.py`, `packages/strelton/observability/transport.py`, `tests/test_ultimate.py` |
+| P-202 | Keep batches full under backpressure and expose batch fill, partial reasons and adaptive concurrency in flush reports | done | `packages/strelton/observability/transport.py`, `tests/test_ultimate.py`, `tools/bench_capture.py` |
+| P-203 | Measure capture latency under clean, slow, 503, connection-refused, DNS-failure and TLS-failure sinks; confirm retries and network work stay off the capture path | done | `tools/bench_capture.py`, `EVIDENCE/benchmarks/impairment-matrix.json` |
+| P-204 | Run a six-hour process soak with SDK-only `tracemalloc` growth, RSS/USS growth and slope caps; fix the slope unit conversion | done | `tools/soak_process.py`, `tests/test_soak_process.py`, `EVIDENCE/soak/20261213T111500Z/result.json` |
+| P-205 | Make invalid-DSN doctor output stable: exit 2, redacted config detail, actionable message, no traceback | done | `packages/strelton/ops/doctor.py`, `packages/strelton/cli.py`, `tests/test_profiles.py` |
+| P-206 | Expose `generated = delivered + dropped + rejected + queued + in_flight` consistently from stats and flush reports | done | `packages/strelton/observability/transport.py`, `packages/strelton/_facade.py`, `tests/test_ultimate.py` |
+| P-207 | Close recursive redaction gaps: scan structural strings, remove arbitrary objects under sensitive keys, cover nested/chained exceptions, locals, headers, breadcrumbs and custom metadata; add an explicit `redaction_enabled` opt-out | done | `packages/strelton/core/redaction.py`, `packages/strelton/core/config.py`, `packages/strelton/_facade.py`, `tests/test_privacy_hardening.py` |
+| P-208 | Flatten chained exceptions into `exception.values`, add a `root_cause` summary and cache source-context reads | done | `packages/strelton/_facade.py`, `packages/strelton/core/stack.py`, `tests/test_blind_debug.py` |
+| P-209 | Add a twelve-scenario blind-debug benchmark: strict 6/12, recommended 12/12 | done | `tools/blind_debug.py`, `EVIDENCE/diagnostics/blind-debug-*.json` |
+| P-210 | Cover SIGKILL spool recovery, stale temp files, SIGTERM flushing and failed-then-successful retry delivery | done | `tests/test_crash_recovery.py` |
+| P-211 | Cover connection resets, 503/429 recovery and sustained overload, then make latency, privacy, soak, accounting, recovery and doctor checks a CI release gate | done | `tests/test_production_transport.py`, `tools/release_quality_gate.py`, `.github/workflows/stage1-conformance.yml`, `.github/workflows/release-candidate.yml`, `docs/benchmarks/soak-1.5.4.json` |

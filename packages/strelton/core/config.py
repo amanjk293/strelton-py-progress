@@ -44,6 +44,7 @@ class Config:
     init: str = "manual"
     tracing_enabled: bool = False
     traces_sample_rate: float = 0.1
+    redaction_enabled: bool = True
     redaction_keys_add: tuple[str, ...] = ()
     redaction_patterns_add: tuple[str, ...] = ()
     redaction_entropy: bool = True
@@ -138,6 +139,9 @@ class Config:
             traces_sample_rate=_rate(
                 values.get("STRELTON_TRACES_SAMPLE_RATE"), 0.1
             ),
+            redaction_enabled=_bool(
+                values.get("STRELTON_REDACTION_ENABLED"), True
+            ),
             redaction_keys_add=_csv(values.get("STRELTON_REDACTION_KEYS_ADD")),
             redaction_patterns_add=_csv(
                 values.get("STRELTON_REDACTION_PATTERNS_ADD")
@@ -197,6 +201,7 @@ class Config:
             "init": self.init,
             "tracing_enabled": self.tracing_enabled,
             "traces_sample_rate": self.traces_sample_rate,
+            "redaction_enabled": self.redaction_enabled,
             "redaction_keys_add": list(self.redaction_keys_add),
             "redaction_patterns_add": list(self.redaction_patterns_add),
             "redaction_entropy": self.redaction_entropy,

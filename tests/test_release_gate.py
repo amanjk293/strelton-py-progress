@@ -1,0 +1,64 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from tools import release_quality_gate as release_gate
+
+
+def _soak(**overrides: object) -> dict[str, object]:
+    data: dict[str, object] = {
+        "passed": True,
+        "sdk_growth_mb": 0.0341,
+        "max_sdk_growth_mb": 8.0,
+        "sdk_slope_mb_per_hour": 0.0031,
+        "sdk_slope_limit": 1.0,
+        "rss_growth_mb": 7.149,
+        "max_growth_mb": 16.0,
+        "rss_slope_mb_per_hour": 0.234,
+        "rss_slope_limit": 10.0,
+        "peak_threads": 6,
+        "max_threads": 16,
+        "samples_balanced": True,
+        "samples": [{"balanced": True}, {"balanced": True}],
+        "error": "",
+    }
+    data.update(overrides)
+    return data
+
+
+def _write(tmp_path: Path, data: dict[str, object]) -> Path:
+    path = tmp_path / "result.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
+
+
+def test_soak_gate_accepts_a_clean_six_hour_result(tmp_path: Path) -> None:
+    checks = release_gate._soak_checks(_write(tmp_path, _soak()))
+    assert all(check["ok"] for check in checks), checks
+
+
+def test_soak_gate_rejects_growth_and_unbalanced_samples(tmp_path: Path) -> None:
+    checks = release_gate._soak_checks(
+        _write(
+            tmp_path,
+            _soak(
+                sdk_slope_mb_per_hour=11.36,
+                samples=[{"balanced": True}, {"balanced": False}],
+            ),
+        )
+    )
+    failures = {check["name"] for check in checks if not check["ok"]}
+    assert failures == {"soak_sdk_slope", "soak_accounting"}
+
+
+def test_committed_soak_summary_passes_the_gate() -> None:
+    summary = Path(__file__).resolve().parents[1] / "docs" / "benchmarks" / "soak-1.5.4.json"
+    checks = release_gate._soak_checks(summary)
+    assert all(check["ok"] for check in checks), checks
+
+
+def test_doctor_gate_has_an_actionable_next_step() -> None:
+    check = release_gate._doctor_gate()
+    assert check["ok"] is True, check
+    assert "actionable=True" in check["detail"]

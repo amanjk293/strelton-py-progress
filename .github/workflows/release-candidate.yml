@@ -42,9 +42,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - name: Install build tooling
+      - name: Install build and gate tooling
         run: |
-          python -m pip install --upgrade pip build twine
+          python -m pip install --upgrade pip build twine pytest
+      - name: Run mandatory release gates
+        env:
+          PYTHONPATH: packages:tools
+        run: |
+          python tools/release_quality_gate.py \
+            --events 5000 \
+            --json-out /tmp/release-gate.json
       - name: Validate the release candidate checklist
         run: |
           python tools/release_checklist.py \

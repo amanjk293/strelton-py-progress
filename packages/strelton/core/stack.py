@@ -384,12 +384,21 @@ def _truthy(value: Any) -> bool:
     return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
 
 
-def _source_context(filename: str, lineno: int) -> dict[str, Any]:
+@lru_cache(maxsize=64)
+def _source_lines(filename: str, mtime_ns: int, size: int) -> tuple[str, ...]:
     try:
         with open(filename, encoding="utf-8", errors="replace") as handle:
-            lines = handle.readlines()
+            return tuple(handle.readlines())
+    except OSError:
+        return ()
+
+
+def _source_context(filename: str, lineno: int) -> dict[str, Any]:
+    try:
+        stat = os.stat(filename)
     except OSError:
         return {}
+    lines = _source_lines(filename, stat.st_mtime_ns, stat.st_size)
     if not lines:
         return {}
     index = min(max(lineno - 1, 0), len(lines) - 1)

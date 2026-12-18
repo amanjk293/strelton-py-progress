@@ -130,6 +130,20 @@ _SENSITIVE_HINTS = (
     "otp",
     "credential",
 )
+_STRONG_SENSITIVE_HINTS = (
+    "pass",
+    "pwd",
+    "secret",
+    "token",
+    "apikey",
+    "authorization",
+    "cookie",
+    "session",
+    "privatekey",
+    "credential",
+)
+_CAMEL_BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
+_KEY_SEPARATOR = re.compile(r"[^a-z0-9]+")
 _CARD = re.compile(r"(?<![0-9A-Za-z])(?:\d[ -]?){12,18}\d(?![0-9A-Za-z])")
 _SSN = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
 _PAN = re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b")
@@ -214,6 +228,7 @@ class RedactionPolicy:
     max_depth: int = _MAX_DEPTH
     max_items: int = _MAX_ITEMS
     budget_seconds: float = _BUDGET_SECONDS
+    enabled: bool = True
 
 
 class _Context:
@@ -234,6 +249,7 @@ class _Context:
             "patterns": 0,
             "truncated": 0,
             "values": 0,
+            "disabled": 0,
         }
 
 
@@ -245,6 +261,7 @@ class Redactor:
         self._ip = (
             self._policy.ip if self._policy.ip in {"keep", "truncate", "remove"} else "truncate"
         )
+        self._key_cache: dict[str, bool] = {}
         patterns: list[tuple[re.Pattern[str], str]] = []
         for pattern in self._policy.patterns_add:
             if not _pattern_is_safe(pattern):
@@ -264,6 +281,7 @@ class Redactor:
             patterns_add=patterns,
             entropy=bool(getattr(config, "redaction_entropy", True)),
             ip=str(getattr(config, "redaction_ip", "truncate")),
+            enabled=bool(getattr(config, "redaction_enabled", True)),
         )
         return cls(policy)
 
@@ -272,20 +290,13 @@ class Redactor:
 
     def redact_with_stats(self, value: Any) -> tuple[Any, dict[str, int]]:
         context = _Context(self._policy.budget_seconds)
+        if not self._policy.enabled:
+            context.stats["disabled"] = 1
+            return value, dict(context.stats)
         try:
             sensitive: set[str] = set()
             if isinstance(value, Mapping):
-                for key, item in value.items():
-                    raw_key = key if type(key) is str else _key_text(key)
-                    normalized_key = _normalize_key(raw_key)
-                    if (
-                        isinstance(item, str)
-                        and item
-                        and normalized_key in self._deny
-                        and normalized_key not in self._allow
-                        and not _is_safe_structural_key(raw_key, normalized_key)
-                    ):
-                        sensitive.add(item)
+                self._collect_sensitive(value, sensitive, 0)
                 for key in _SENSITIVE_SOURCES:
                     item = value.get(key)
                     if item:
@@ -318,6 +329,76 @@ class Redactor:
             result = _MARKER
         return result, dict(context.stats)
 
+    def _key_is_sensitive(self, raw_key: str, normalized: str) -> bool:
+        cached = self._key_cache.get(raw_key)
+        if cached is not None:
+            return cached
+        if normalized in self._allow or _is_safe_structural_key(raw_key, normalized):
+            result = False
+        elif normalized in self._deny:
+            result = True
+        else:
+            tokens = {
+                token
+                for token in _KEY_SEPARATOR.split(
+                    _CAMEL_BOUNDARY.sub("_", raw_key).lower()
+                )
+                if token
+            }
+            result = any(token in _SENSITIVE_HINTS for token in tokens) or any(
+                hint in normalized for hint in _STRONG_SENSITIVE_HINTS
+            )
+        if len(self._key_cache) < 4096:
+            self._key_cache[raw_key] = result
+        return result
+
+    def _redact_sensitive(self, value: Any, context: _Context, depth: int) -> Any:
+        if depth > self._policy.max_depth:
+            context.stats["truncated"] += 1
+            return _MARKER
+        if isinstance(value, str):
+            context.stats["values"] += 1
+            return _MARKER
+        if isinstance(value, Mapping):
+            result: dict[str, Any] = {}
+            for index, (key, item) in enumerate(value.items()):
+                if index >= self._policy.max_items:
+                    result["__truncated__"] = "items"
+                    context.stats["truncated"] += 1
+                    break
+                result[_key_text(key)] = self._redact_sensitive(item, context, depth + 1)
+            return result
+        if isinstance(value, (list, tuple, set, frozenset)):
+            items: list[Any] = []
+            for index, item in enumerate(value):
+                if index >= self._policy.max_items:
+                    items.append({"__truncated__": "items"})
+                    context.stats["truncated"] += 1
+                    break
+                items.append(self._redact_sensitive(item, context, depth + 1))
+            return items
+        if isinstance(value, (bytes, bytearray)):
+            context.stats["values"] += 1
+            return _MARKER
+        if value is None or isinstance(value, (bool, int, float)):
+            return value
+        return _MARKER
+
+    def _collect_strings(self, value: Any, found: set[str], depth: int) -> None:
+        if depth > self._policy.max_depth:
+            return
+        if isinstance(value, str):
+            if value and value not in {_MARKER, _TRUNCATED}:
+                found.add(value)
+            return
+        if isinstance(value, Mapping):
+            for item in value.values():
+                self._collect_strings(item, found, depth + 1)
+            return
+        if isinstance(value, (list, tuple, set, frozenset)):
+            for item in value:
+                self._collect_strings(item, found, depth + 1)
+
     def _collect_sensitive(
         self,
         value: Any,
@@ -330,18 +411,8 @@ class Redactor:
             for key, item in value.items():
                 raw = key if type(key) is str else _key_text(key)
                 normalized = _normalize_key(raw)
-                if (
-                    normalized not in self._allow
-                    and not _is_safe_structural_key(raw, normalized)
-                    and (
-                        normalized in self._deny
-                        or any(hint in normalized for hint in _SENSITIVE_HINTS)
-                    )
-                    and isinstance(item, str)
-                    and item
-                    and item not in {_MARKER, _TRUNCATED}
-                ):
-                    found.add(item)
+                if self._key_is_sensitive(raw, normalized):
+                    self._collect_strings(item, found, depth + 1)
                 self._collect_sensitive(item, found, depth + 1)
         elif isinstance(value, (list, tuple, set, frozenset)):
             for item in value:
@@ -395,22 +466,11 @@ class Redactor:
                         break
                     text_key = key if type(key) is str else _key_text(key)
                     normalized = _normalize_key(text_key)
-                    structural = _is_safe_structural_key(text_key, normalized)
-                    if (
-                        normalized in self._deny
-                        and normalized not in self._allow
-                        and not structural
-                    ):
-                        result[text_key] = _MARKER
+                    if self._key_is_sensitive(text_key, normalized):
+                        result[text_key] = self._redact_sensitive(item, context, depth + 1)
                         context.stats["keys"] += 1
                     else:
-                        child_safe = (safe or structural) and isinstance(item, str)
-                        if child_safe:
-                            result[text_key] = _truncate_string(
-                                item, self._policy.max_string, context
-                            )
-                        else:
-                            result[text_key] = self._walk(item, context, depth + 1)
+                        result[text_key] = self._walk(item, context, depth + 1)
             finally:
                 context.seen.discard(marker)
             return result

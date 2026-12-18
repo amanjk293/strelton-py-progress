@@ -1081,7 +1081,11 @@ def scenario_queue_limits() -> Result:
         item["accepted"] >= 1
         and item["accepted"] <= 20
         and item["dropped"] > 0
-        and item["drop_reasons"].get("queue_overflow", 0) > 0
+        and (
+            item["drop_reasons"].get("queue_overflow", 0)
+            + item["drop_reasons"].get("queue_overflow_dropped_oldest", 0)
+            > 0
+        )
         and item["attempted"] + item["never_attempted"] == 20
         and item["queued"] == 0
         and item["shutdown_remaining"] == 0

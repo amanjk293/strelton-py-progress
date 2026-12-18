@@ -89,6 +89,7 @@ _KNOWN_INIT_OPTIONS = frozenset(
         "traces_sampler",
         "dedupe_window",
         "dedupe_max_entries",
+        "redaction_enabled",
         "queue_dir",
         "base_backoff",
         "batch_bytes",
@@ -111,6 +112,7 @@ _KNOWN_INIT_OPTIONS = frozenset(
         "spool_fsync",
         "spool_max_bytes",
         "spool_max_events",
+        "spool_on_overflow",
         "timeout",
         "hook_timeout",
         "wire_format",
@@ -133,6 +135,7 @@ _INIT_OPTION_ENV: dict[str, str] = {
     "max_breadcrumbs": "STRELTON_MAX_BREADCRUMBS",
     "dedupe_window": "STRELTON_DEDUPE_WINDOW",
     "dedupe_max_entries": "STRELTON_DEDUPE_MAX_ENTRIES",
+    "redaction_enabled": "STRELTON_REDACTION_ENABLED",
     "queue_dir": "STRELTON_QUEUE_DIR",
     "queue_encoding": "STRELTON_QUEUE_ENCODING",
     "queue_compact_after": "STRELTON_QUEUE_COMPACT_AFTER",
@@ -186,9 +189,11 @@ _BOOLEAN_OPTIONS = frozenset(
         "compress",
         "client_reports",
         "spool_fsync",
+        "spool_on_overflow",
         "default_integrations",
         "auto_instrument",
         "attach_stacktrace",
+        "redaction_enabled",
     }
 )
 _UNIT_INTERVAL_OPTIONS = frozenset({"sample_rate", "traces_sample_rate", "profiles_sample_rate"})
@@ -319,7 +324,7 @@ def _warn_unknown_options(options: dict[str, Any], *, strict: bool = False) -> N
 _LOCK = threading.Lock()
 _EVENT_ID_RNG = threading.local()
 _YIELD_COUNTER = itertools.count()
-_YIELD_EVERY = 64
+_YIELD_EVERY = 256
 _state: Optional[_State] = None
 _INIT_ATTEMPTS = 0
 _DUPLICATE_INITS = 0
@@ -556,6 +561,11 @@ def _init_impl(
             env[variable] = str(options[option])
     if options.get("send_default_pii"):
         env["STRELTON_REDACTION_IP"] = "keep"
+    for option, variable in _INIT_OPTION_ENV.items():
+        value = options.get(option)
+        if value is None:
+            continue
+        env[variable] = "1" if value is True else "0" if value is False else str(value)
     from .core.stack import configure_capture
 
     configure_capture(
@@ -602,6 +612,7 @@ def _init_impl(
             "spool_fsync",
             "spool_max_bytes",
             "spool_max_events",
+            "spool_on_overflow",
             "timeout",
             "wire_format",
             "wire_version",
@@ -1348,6 +1359,24 @@ def get_telemetry() -> dict[str, Any]:
     if state is None:
         return snapshot
     snapshot["transport"] = state.transport.stats()
+    counters = snapshot.setdefault("counters", {})
+    admitted = int(counters.get("capture_admitted", 0))
+    rejected = int(counters.get("capture_rejected", 0))
+    attempted = admitted + rejected
+    counters["capture_attempted"] = attempted
+    transport = snapshot["transport"]
+    snapshot["accounting"] = {
+        "attempted": attempted,
+        "admitted": admitted,
+        "rejected": rejected,
+        "transport_generated": transport["generated"],
+        "transport_accounted": transport["accounted"],
+        "queued": transport["queued"],
+        "in_flight": transport["in_flight"],
+        "pending": transport["pending"],
+        "unaccounted": transport["unaccounted"],
+        "balanced": transport["balanced"],
+    }
     identity = process_identity()
     snapshot["process"] = {
         "pid": identity.pid,
@@ -1438,10 +1467,16 @@ def _record_init_attempt() -> int:
         return _DUPLICATE_INITS
 
 
-def _yield_gil() -> None:
+def _yield_gil(state: _State) -> None:
     if next(_YIELD_COUNTER) % _YIELD_EVERY:
         return
     if threading.active_count() <= 2:
+        return
+    transport = getattr(state, "transport", None)
+    if transport is None or getattr(transport, "mode", "") != "thread":
+        return
+    pressure = getattr(transport, "under_pressure", None)
+    if callable(pressure) and pressure():
         return
     time.sleep(0)
 
@@ -1465,27 +1500,31 @@ def _redact_attachment_metadata(
     return result
 
 
+def _reject(reason: str) -> None:
+    telemetry.TELEMETRY.increment("capture_rejected")
+    telemetry.TELEMETRY.drop(reason)
+
+
 def _deliver(
     state: _State,
     event: dict[str, Any],
     priority: Priority,
 ) -> dict[str, Any]:
-    _yield_gil()
     enriched = _enrich(event, metadata=False)
     decision = state.error_filter.classify(enriched)
     if decision.drop:
-        telemetry.TELEMETRY.drop("filter")
+        _reject("filter")
         return enriched
     pruned = state.error_filter.prune_groups(enriched)
     if pruned is None:
-        telemetry.TELEMETRY.drop("filter")
+        _reject("filter")
         return enriched
     enriched = pruned
     if enriched.get("event_type") == "exception" and state.deduplicator.window_seconds > 0:
         fingerprint = event_fingerprint(enriched)
         result = state.deduplicator.check(fingerprint)
         if result.suppressed:
-            telemetry.TELEMETRY.drop("dedupe")
+            _reject("dedupe")
             return enriched
         if result.suppressed_count:
             enriched["dedupe"] = {
@@ -1493,19 +1532,25 @@ def _deliver(
                 "suppressed": result.suppressed_count,
             }
     if not allows(_category(enriched)):
-        telemetry.TELEMETRY.drop("consent")
+        _reject("consent")
         return enriched
     if (
         enriched.get("event_type") in {"exception", "message"}
         and state.effective_sample_rate < 1.0
         and not _sampled(str(enriched.get("event_id", "")), state.effective_sample_rate)
     ):
-        telemetry.TELEMETRY.drop("sample")
+        _reject("sample")
         return enriched
+    if not state.transport.can_accept():
+        reason = state.transport.rejection_reason()
+        state.transport.reject(reason)
+        _reject(reason)
+        return enriched
+    _yield_gil(state)
     attachments = enriched.pop("attachments", None)
     redacted = state.redactor.redact(enriched)
     if not isinstance(redacted, dict):
-        telemetry.TELEMETRY.drop("redaction")
+        _reject("redaction")
         return {
             "event_id": str(enriched.get("event_id", "")),
             "type": "redaction_error",
@@ -1520,10 +1565,10 @@ def _deliver(
         try:
             scrubbed = scrubber(dict(enriched))
         except Exception:
-            telemetry.TELEMETRY.drop("event_scrubber")
+            _reject("event_scrubber")
             return enriched
         if not isinstance(scrubbed, dict):
-            telemetry.TELEMETRY.drop("event_scrubber")
+            _reject("event_scrubber")
             return enriched
         enriched = scrubbed
     for processor in state.event_processors:
@@ -1538,7 +1583,7 @@ def _deliver(
             telemetry.TELEMETRY.drop("event_processor")
             continue
         if processed is None:
-            telemetry.TELEMETRY.drop("event_processor")
+            _reject("event_processor")
             enriched["_dropped"] = True
             return enriched
         if isinstance(processed, dict):
@@ -1555,14 +1600,14 @@ def _deliver(
                 state.hook_timeout,
             )
         except Exception:
-            telemetry.TELEMETRY.drop("before_send")
+            _reject("before_send")
             return enriched
         if processed is None:
-            telemetry.TELEMETRY.drop("before_send")
+            _reject("before_send")
             enriched["_dropped"] = True
             return enriched
         if not isinstance(processed, dict):
-            telemetry.TELEMETRY.drop("before_send")
+            _reject("before_send")
             return enriched
         enriched = processed
     state.last_event_id = str(enriched.get("event_id", "")) or None
@@ -1572,7 +1617,9 @@ def _deliver(
         except Exception:
             telemetry.TELEMETRY.drop("handler")
     if not state.transport.send(enriched, priority):
-        telemetry.TELEMETRY.drop("queue_full")
+        _reject("queue_full")
+    else:
+        telemetry.TELEMETRY.increment("capture_admitted")
     telemetry.TELEMETRY.increment("events_enqueued")
     return enriched
 
@@ -1672,16 +1719,22 @@ def _enrich(event: dict[str, Any], *, metadata: bool = True) -> dict[str, Any]:
             enriched["level"] = str(enriched.get("level") or "info")
         else:
             enriched["level"] = "info"
-    if "frames" in enriched and "type" in enriched and "exception" not in enriched:
-        enriched["exception"] = {
-            "values": [
-                {
-                    "type": enriched.get("type"),
-                    "value": enriched.get("message", ""),
-                    "stacktrace": {"frames": enriched.get("frames", [])},
-                }
-            ]
-        }
+    if "frames" in enriched and "type" in enriched:
+        values = _exception_values(enriched)
+        if "exception" not in enriched:
+            enriched["exception"] = {"values": values}
+        enriched.setdefault("root_cause", _root_cause(values))
+        for key in (
+            "chained",
+            "frames_truncated",
+            "relation",
+            "suppressed_context",
+        ):
+            enriched.pop(key, None)
+    elif isinstance(enriched.get("exception"), dict):
+        values = enriched["exception"].get("values")
+        if isinstance(values, list) and values:
+            enriched.setdefault("root_cause", _root_cause(values))
     if "frames" in enriched:
         state = _state
         if state is None or not state.config.dry_run:
@@ -1690,6 +1743,58 @@ def _enrich(event: dict[str, Any], *, metadata: bool = True) -> dict[str, Any]:
     if metadata:
         _apply_runtime_metadata(enriched)
     return enriched
+
+
+def _exception_values(node: dict[str, Any]) -> list[dict[str, Any]]:
+    values: list[dict[str, Any]] = []
+    current: Any = node
+    while isinstance(current, dict):
+        value: dict[str, Any] = {
+            "type": current.get("type", ""),
+            "value": current.get("message", ""),
+        }
+        frames = current.get("frames")
+        if isinstance(frames, list):
+            value["stacktrace"] = {"frames": frames}
+        relation = current.get("relation")
+        if relation:
+            value["relation"] = relation
+        notes = current.get("notes")
+        if isinstance(notes, list) and notes:
+            value["notes"] = notes
+        children = current.get("exceptions")
+        if isinstance(children, list) and children:
+            value["exceptions"] = [
+                child_value
+                for child in children
+                if isinstance(child, dict)
+                for child_value in _exception_values(child)
+            ]
+        values.append(value)
+        current = current.get("chained")
+    return values
+
+
+def _root_cause(values: list[Any]) -> dict[str, Any]:
+    node = next(
+        (value for value in reversed(values) if isinstance(value, dict)),
+        {},
+    )
+    frames = node.get("stacktrace", {}).get("frames")
+    frame = {}
+    if isinstance(frames, list):
+        frame = next(
+            (item for item in frames if isinstance(item, dict) and item.get("in_app")),
+            next((item for item in frames if isinstance(item, dict)), {}),
+        )
+    result: dict[str, Any] = {
+        "type": node.get("type", ""),
+        "value": node.get("value", ""),
+    }
+    for key in ("module", "function", "filename", "lineno"):
+        if key in frame:
+            result[key] = frame[key]
+    return result
 
 
 def _apply_runtime_metadata(enriched: dict[str, Any]) -> None:
@@ -1856,7 +1961,8 @@ def init(
         with contextlib.suppress(Exception):
             close(0.1)
         logging.getLogger("strelton").warning(
-            "strelton disabled after init failure: %s", _safe_init_error(exc, dsn)
+            "strelton disabled after init failure: %s (run 'strelton doctor' for details)",
+            _safe_init_error(exc, dsn),
         )
         return False
 

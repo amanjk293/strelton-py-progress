@@ -1,0 +1,20 @@
+{
+  "schema": "strelton-soak-gate/1",
+  "version": "1.5.4",
+  "finished_at": "2026-12-18T15:33:46Z",
+  "passed": true,
+  "events": 3561350,
+  "seconds": 21600.0,
+  "sdk_growth_mb": 0.0341,
+  "max_sdk_growth_mb": 8.0,
+  "sdk_slope_mb_per_hour": 0.0031,
+  "sdk_slope_limit": 1.0,
+  "rss_growth_mb": 7.149,
+  "max_growth_mb": 16.0,
+  "rss_slope_mb_per_hour": 0.234,
+  "rss_slope_limit": 10.0,
+  "peak_threads": 6,
+  "max_threads": 16,
+  "samples_balanced": true,
+  "error": ""
+}

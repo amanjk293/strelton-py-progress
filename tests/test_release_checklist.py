@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import strelton
 from tools import release_checklist
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -10,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_current_stable_version_passes_when_final_is_allowed() -> None:
     assert (
         release_checklist.problems(
-            "1.5.3",
+            strelton.__version__,
             allow_final=True,
             require_clean=False,
         )

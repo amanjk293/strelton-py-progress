@@ -1,6 +1,7 @@
 import email.utils
 import os
 import platform
+import re
 import socket
 import ssl
 import sys
@@ -112,10 +113,14 @@ def run_doctor(
         },
         "option_sources": _option_sources(values),
     }
+    configured_dsn = values.get("STRELTON_DSN", "")
+    checks["dsn_present"] = bool(configured_dsn) or bool(
+        active is not None and active.connection is not None
+    )
     try:
         active = active or Config.from_environment(values)
         checks["config"] = active.redacted()
-        checks["dsn_present"] = active.connection is not None
+        checks["dsn_present"] = active.connection is not None or bool(configured_dsn)
         if active.connection is not None:
             checks["key_fingerprint"] = active.connection.redacted()[
                 "key_fingerprint"
@@ -133,6 +138,7 @@ def run_doctor(
             checks["clock_skew"] = probe_clock(active.connection)
     except Exception as exc:
         checks["config_error"] = type(exc).__name__
+        checks["config_error_detail"] = _redact_config_error(str(exc), configured_dsn)
 
     issues = []
     if checks["import_gate"] is not True:
@@ -140,7 +146,10 @@ def run_doctor(
     if checks.get("dsn_present") is not True:
         issues.append("no DSN configured")
     if "config_error" in checks:
-        issues.append(f"config error: {checks['config_error']}")
+        detail = checks.get("config_error_detail")
+        issues.append(
+            f"config error: {checks['config_error']}" + (f": {detail}" if detail else "")
+        )
     if checks["duplicate_sdk"]:
         issues.append("multiple strelton package copies")
     if checks["queue_dir"] and not checks["queue_dir"].get("writable"):
@@ -153,6 +162,14 @@ def run_doctor(
         "issues": issues,
         "checks": checks,
     }
+
+
+def _redact_config_error(text: str, dsn: str = "") -> str:
+    if dsn:
+        text = text.replace(dsn, "<redacted>")
+    text = re.sub(r"(https?://)[^@\s/]+@", r"\1<redacted>@", text)
+    text = re.sub(r"(?i)(token|key|secret|password|dsn)=([^\s&]+)", r"\1=<redacted>", text)
+    return text[:300]
 
 
 def _option_sources(values: Mapping[str, str]) -> dict[str, Any]:
