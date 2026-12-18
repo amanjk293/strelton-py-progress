@@ -275,3 +275,14 @@ The Hug adapter is included, but there is no `strelton[hug]` extra: Hug pins Fal
 | P-198 | Make redaction token-aware for nested keys, redact every value under a sensitive key, and collect sensitive free-text values from event messages | done | `packages/strelton/core/redaction.py`, `tests/test_ultimate.py` |
 | P-199 | Expose capture accounting, batch fill ratio and partial-batch reasons, queue and spool memory, and accounting balance in flush reports | done | `packages/strelton/_facade.py`, `packages/strelton/observability/transport.py`, `tests/test_ultimate.py` |
 | P-200 | Allow non-lossless spooling on queue overflow without forcing a `queue_dir` warning, and point init failures at `strelton doctor` | done | `packages/strelton/_facade.py`, `packages/strelton/observability/transport.py`, `tests/test_ultimate.py` |
+
+## Wave 1.5.4 — Critical capture latency follow-up
+
+| Item | Description | Status | Evidence |
+|---|---|---|---|
+| P-201 | Reject capture before redaction when the queue is full, the breaker is open or a rate limit is active, and skip the GIL yield for rejected events | done | `packages/strelton/_facade.py`, `packages/strelton/observability/transport.py`, `tests/test_ultimate.py` |
+| P-202 | Keep batches full under backpressure and expose batch fill, partial reasons and adaptive concurrency in flush reports | done | `packages/strelton/observability/transport.py`, `tests/test_ultimate.py`, `tools/bench_capture.py` |
+| P-203 | Measure capture latency under clean, slow, 503, connection-refused, DNS-failure and TLS-failure sinks; confirm retries and network work stay off the capture path | done | `tools/bench_capture.py`, `EVIDENCE/benchmarks/impairment-matrix.json` |
+| P-204 | Run a six-hour process soak with SDK-only `tracemalloc` growth, RSS/USS growth and slope caps; fix the slope unit conversion | done | `tools/soak_process.py`, `tests/test_soak_process.py`, `EVIDENCE/soak/20261213T111500Z/result.json` |
+| P-205 | Make invalid-DSN doctor output stable: exit 2, redacted config detail, actionable message, no traceback | done | `packages/strelton/ops/doctor.py`, `packages/strelton/cli.py`, `tests/test_profiles.py` |
+| P-206 | Expose `generated = delivered + dropped + rejected + queued + in_flight` consistently from stats and flush reports | done | `packages/strelton/observability/transport.py`, `packages/strelton/_facade.py`, `tests/test_ultimate.py` |
