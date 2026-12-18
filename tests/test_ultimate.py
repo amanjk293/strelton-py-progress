@@ -426,3 +426,137 @@ strelton.capture_message("normal exit")
             assert result.returncode == 0, result.stderr
         assert len(server.requests) == 3
         assert all(b"normal exit" in request["body"] for request in server.requests)
+
+
+def test_nested_sensitive_keys_and_values_are_redacted() -> None:
+    secrets = {
+        "email": "alice@example.com",
+        "card": "4111 1111 1111 1111",
+        "jwt": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijklmnop",
+        "github": "ghp_" + "abcdefghijklmnopqrstuvwxyz0123456789",
+        "aws": "AKIA" + "IOSFODNN7EXAMPLE",
+        "password": "hunter2",
+        "nested": "nested-secret-value",
+    }
+    events: list[dict[str, Any]] = []
+    assert strelton.init(
+        dsn="https://bra_test_" + "f" * 24 + "@localhost/1",
+        dry_run=True,
+        handler=events.append,
+        dedupe_window=0,
+        integrations=[],
+        default_integrations=False,
+    )
+    try:
+        strelton.capture_event(
+            {
+                "message": " | ".join(secrets.values()),
+                "user_password": secrets["password"],
+                "secret_token": [secrets["password"], secrets["nested"]],
+                "nested": {
+                    "credentials": {
+                        "apiKey": secrets["aws"],
+                        "items": [secrets["nested"], {"value": secrets["jwt"]}],
+                    }
+                },
+                "benign": {"list": [secrets["email"], secrets["card"], secrets["github"]]},
+            }
+        )
+        assert strelton.flush(2.0) is True
+    finally:
+        strelton.close(0.2)
+    payload = json.dumps(events)
+    for secret in secrets.values():
+        assert secret not in payload
+    redacted = events[0]
+    assert redacted["user_password"] == "[Filtered]"
+    assert redacted["secret_token"] == ["[Filtered]", "[Filtered]"]
+    assert redacted["nested"]["credentials"]["items"][1]["value"] == "[Filtered]"
+    assert redacted["benign"]["list"] == ["[Filtered]", "[Filtered]", "[Filtered]"]
+
+
+def test_capture_accounting_balances_admitted_and_rejected() -> None:
+    events: list[dict[str, Any]] = []
+    assert strelton.init(
+        dsn="https://bra_test_" + "f" * 24 + "@localhost/1",
+        dry_run=True,
+        handler=events.append,
+        dedupe_window=0,
+        before_send=lambda event, hint: None if event.get("message") == "drop" else event,
+        integrations=[],
+        default_integrations=False,
+    )
+    try:
+        start = strelton.get_telemetry()["accounting"]
+        strelton.capture_message("keep-1")
+        strelton.capture_message("keep-2")
+        strelton.capture_message("drop")
+        report = strelton.flush_report(2.0)
+        assert report["ok"] is True
+        assert report["balanced"] is True
+        assert report["accounted"] == 2
+        snapshot = strelton.get_telemetry()
+    finally:
+        strelton.close(0.2)
+    accounting = snapshot["accounting"]
+    assert accounting["attempted"] - start["attempted"] == 3
+    assert accounting["admitted"] - start["admitted"] == 2
+    assert accounting["rejected"] - start["rejected"] == 1
+    assert accounting["balanced"] is True
+    assert snapshot["transport"]["send_balanced"] is True
+    assert [event["message"] for event in events] == ["keep-1", "keep-2"]
+
+
+def test_batch_metrics_expose_fill_ratio_and_partial_reasons() -> None:
+    with _Server() as server:
+        transport = Transport(
+            TransportConfig(
+                endpoint=server.endpoint,
+                mode="thread",
+                workers=1,
+                batch_size=4,
+                batch_window=0.0,
+                max_retries=0,
+                compress=False,
+                client_reports=False,
+                spool_on_overflow=False,
+            )
+        )
+        try:
+            for index in range(5):
+                assert transport.send({"event_id": f"evt-{index}", "message": str(index)})
+            assert transport.flush(5.0) is True
+            stats = transport.stats()
+        finally:
+            transport.close()
+    assert stats["batches"] == 2
+    assert stats["avg_batch_size"] == 2.5
+    assert stats["batch_fill_ratio"] == 0.625
+    assert stats["partial_flush_reasons"] == stats["partial_batch_reasons"]
+    assert stats["partial_flush_reasons"]
+
+
+def test_transport_reports_queue_and_spool_memory() -> None:
+    with _Server(delay=0.5) as server:
+        transport = Transport(
+            TransportConfig(
+                endpoint=server.endpoint,
+                mode="thread",
+                workers=1,
+                batch_size=1,
+                max_queue=8,
+                max_retries=0,
+                wire_format="event",
+                spool_on_overflow=False,
+            )
+        )
+        try:
+            for index in range(20):
+                transport.send({"event_id": f"evt-{index}", "message": str(index)})
+            stats = transport.stats()
+        finally:
+            transport.close(1.0)
+    assert stats["queue_depth"] > 0
+    assert stats["memory"]["queue_bytes"] > 0
+    assert stats["memory"]["spool_bytes"] >= 0
+    assert stats["memory"]["spool_events"] >= 0

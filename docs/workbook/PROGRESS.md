@@ -266,3 +266,12 @@ The Hug adapter is included, but there is no `strelton[hug]` extra: Hug pins Fal
 | P-194 | Send included attachment content as native binary Strelton envelope items, keep metadata-only attachments in the event body, allow explicit single-event envelopes, and release 1.4.5 | done | `packages/strelton/observability/transport.py`, `tests/test_transport_reliability.py`, `docs/adr/0065-opt-in-capture.md`, `CHANGELOG.md` |
 | P-195 | Normalize session and check-in envelope payloads to the standard session schema, add HTTP coverage, document the mapping, and release 1.4.6 | done | `packages/strelton/observability/transport.py`, `tests/test_transport_reliability.py`, `docs/adr/0028-sessions.md`, `CHANGELOG.md` |
 | P-196 | MIT license, contribution guide and changelog-driven GitHub release notes; release 1.4.7 | done | `LICENSE`, `packages/strelton/LICENSE`, `CONTRIBUTING.md`, `docs/adr/0096-mit-license-and-contributing.md`, `.github/workflows/publish.yml`, `tools/release_notes.py`, `CHANGELOG.md` |
+
+## Wave 1.5.4 — Critical capture latency
+
+| Item | Description | Status | Evidence |
+|---|---|---|---|
+| P-197 | Keep the capture thread on the event path under concurrency: yield only in threaded transport mode, raise the yield interval to 256 events, hand spooled batches off without synchronous disk writes, and yield the spool writer every 64 events so drain does not starve producers | done | `packages/strelton/_facade.py`, `packages/strelton/observability/transport.py`, `tests/test_ultimate.py` |
+| P-198 | Make redaction token-aware for nested keys, redact every value under a sensitive key, and collect sensitive free-text values from event messages | done | `packages/strelton/core/redaction.py`, `tests/test_ultimate.py` |
+| P-199 | Expose capture accounting, batch fill ratio and partial-batch reasons, queue and spool memory, and accounting balance in flush reports | done | `packages/strelton/_facade.py`, `packages/strelton/observability/transport.py`, `tests/test_ultimate.py` |
+| P-200 | Allow non-lossless spooling on queue overflow without forcing a `queue_dir` warning, and point init failures at `strelton doctor` | done | `packages/strelton/_facade.py`, `packages/strelton/observability/transport.py`, `tests/test_ultimate.py` |

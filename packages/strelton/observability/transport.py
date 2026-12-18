@@ -8,6 +8,7 @@ import itertools
 import logging
 import queue
 import random
+import sys
 import threading
 import time
 import urllib.error
@@ -235,6 +236,7 @@ class Transport:
         handoff = self._spool_handoff
         if handoff is None:
             return
+        drained = 0
         while True:
             try:
                 event = handoff.get(timeout=0.1)
@@ -254,16 +256,19 @@ class Transport:
                     self._spool_handoff_dropped += 1
                 self._record_drop("spool_overflow")
             finally:
+                drained += 1
                 handoff.task_done()
                 if handoff.unfinished_tasks == 0:
                     self._maybe_idle()
+                if drained % 64 == 0:
+                    time.sleep(0)
 
     def _handoff_spool_event(self, event: dict[str, Any]) -> bool:
         handoff = self._spool_handoff
         if handoff is None:
             return False
         try:
-            handoff.put_nowait(self._encode_queue_payload(event, force=True))
+            handoff.put_nowait(event)
         except queue.Full:
             return False
         if self._idle.is_set():
@@ -281,6 +286,13 @@ class Transport:
             return False
         self._spool_thread = None
         return True
+
+    @property
+    def mode(self) -> str:
+        return self._config.mode
+
+    def queue_depth(self) -> int:
+        return self._queue.qsize()
 
     def _start_workers(self) -> None:
         for index in range(self._config.workers):
@@ -456,7 +468,7 @@ class Transport:
         for event in events:
             if handoff is not None:
                 try:
-                    handoff.put_nowait(self._encode_queue_payload(event, force=True))
+                    handoff.put_nowait(event)
                 except queue.Full:
                     pass
                 else:
@@ -534,6 +546,10 @@ class Transport:
         result["pending"] = stats["pending"]
         result["dropped"] = stats["dropped"]
         result["drop_reasons"] = drop_reasons
+        result["accounted"] = stats["accounted"]
+        result["balanced"] = stats["balanced"]
+        result["send_balanced"] = stats["send_balanced"]
+        result["memory"] = stats["memory"]
         self._apply_durability(result, stats)
         result["elapsed"] = round(time.monotonic() - started, 4)
         result["ok"] = result["flushed"] and not result["timed_out"] and result["lossless"]
@@ -831,6 +847,9 @@ class Transport:
             queue_wait_samples = (
                 list(self._queue_wait_samples) if self._queue_wait_samples is not None else None
             )
+            with self._queue.mutex:
+                queued_payloads = [item[2] for item in self._queue.queue]
+            queue_bytes = sum(_payload_size(payload) for payload in queued_payloads)
             total = self._generated + self._spool_recovered
             unaccounted = max(
                 0,
@@ -853,6 +872,13 @@ class Transport:
                 "concurrency_limit": self._concurrency_limit,
                 "queued": queued,
                 "queue_depth": queue_depth,
+                "queue_bytes": queue_bytes,
+                "memory": {
+                    "queue_bytes": queue_bytes,
+                    "spool_bytes": spool["bytes"],
+                    "spool_events": spool_events,
+                    "at_exit": at_exit,
+                },
                 "at_exit": at_exit,
                 "active": self._active,
                 "in_flight": in_flight,
@@ -887,6 +913,12 @@ class Transport:
                 "avg_batch_size": (
                     round(self._serialized / self._batches, 2) if self._batches else 0.0
                 ),
+                "batch_fill_ratio": (
+                    round(self._serialized / self._batches / self._config.batch_size, 4)
+                    if self._batches
+                    else 0.0
+                ),
+                "partial_flush_reasons": dict(self._partial_batch_reasons),
                 "serialized": self._serialized,
                 "queue_admitted": self._queue_admitted,
                 "queue_rejected": self._queue_rejected,
@@ -1859,6 +1891,15 @@ def _rate_limit_seconds(value: Optional[str]) -> Optional[float]:
     if not windows:
         return None
     return max(0.0, min(max(windows), 3600.0))
+
+
+def _payload_size(payload: Any) -> int:
+    if isinstance(payload, (bytes, bytearray)):
+        return len(payload)
+    if isinstance(payload, dict):
+        message = payload.get("message")
+        return sys.getsizeof(payload) + (len(message) if isinstance(message, str) else 0)
+    return sys.getsizeof(payload)
 
 
 def _percentile_ms(values: Optional[list[float]], fraction: float) -> float:
