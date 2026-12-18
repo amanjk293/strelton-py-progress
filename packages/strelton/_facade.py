@@ -1719,16 +1719,22 @@ def _enrich(event: dict[str, Any], *, metadata: bool = True) -> dict[str, Any]:
             enriched["level"] = str(enriched.get("level") or "info")
         else:
             enriched["level"] = "info"
-    if "frames" in enriched and "type" in enriched and "exception" not in enriched:
-        enriched["exception"] = {
-            "values": [
-                {
-                    "type": enriched.get("type"),
-                    "value": enriched.get("message", ""),
-                    "stacktrace": {"frames": enriched.get("frames", [])},
-                }
-            ]
-        }
+    if "frames" in enriched and "type" in enriched:
+        values = _exception_values(enriched)
+        if "exception" not in enriched:
+            enriched["exception"] = {"values": values}
+        enriched.setdefault("root_cause", _root_cause(values))
+        for key in (
+            "chained",
+            "frames_truncated",
+            "relation",
+            "suppressed_context",
+        ):
+            enriched.pop(key, None)
+    elif isinstance(enriched.get("exception"), dict):
+        values = enriched["exception"].get("values")
+        if isinstance(values, list) and values:
+            enriched.setdefault("root_cause", _root_cause(values))
     if "frames" in enriched:
         state = _state
         if state is None or not state.config.dry_run:
@@ -1737,6 +1743,58 @@ def _enrich(event: dict[str, Any], *, metadata: bool = True) -> dict[str, Any]:
     if metadata:
         _apply_runtime_metadata(enriched)
     return enriched
+
+
+def _exception_values(node: dict[str, Any]) -> list[dict[str, Any]]:
+    values: list[dict[str, Any]] = []
+    current: Any = node
+    while isinstance(current, dict):
+        value: dict[str, Any] = {
+            "type": current.get("type", ""),
+            "value": current.get("message", ""),
+        }
+        frames = current.get("frames")
+        if isinstance(frames, list):
+            value["stacktrace"] = {"frames": frames}
+        relation = current.get("relation")
+        if relation:
+            value["relation"] = relation
+        notes = current.get("notes")
+        if isinstance(notes, list) and notes:
+            value["notes"] = notes
+        children = current.get("exceptions")
+        if isinstance(children, list) and children:
+            value["exceptions"] = [
+                child_value
+                for child in children
+                if isinstance(child, dict)
+                for child_value in _exception_values(child)
+            ]
+        values.append(value)
+        current = current.get("chained")
+    return values
+
+
+def _root_cause(values: list[Any]) -> dict[str, Any]:
+    node = next(
+        (value for value in reversed(values) if isinstance(value, dict)),
+        {},
+    )
+    frames = node.get("stacktrace", {}).get("frames")
+    frame = {}
+    if isinstance(frames, list):
+        frame = next(
+            (item for item in frames if isinstance(item, dict) and item.get("in_app")),
+            next((item for item in frames if isinstance(item, dict)), {}),
+        )
+    result: dict[str, Any] = {
+        "type": node.get("type", ""),
+        "value": node.get("value", ""),
+    }
+    for key in ("module", "function", "filename", "lineno"):
+        if key in frame:
+            result[key] = frame[key]
+    return result
 
 
 def _apply_runtime_metadata(enriched: dict[str, Any]) -> None:
