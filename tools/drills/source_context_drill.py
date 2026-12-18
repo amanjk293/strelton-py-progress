@@ -103,7 +103,9 @@ def main() -> int:
             and stat.S_IMODE(output.stat().st_mode) == 0o600
         )
         with zipfile.ZipFile(output) as bundle:
-            checks["bundle_content"] = set(bundle.namelist()) == names
+            checks["bundle_content"] = set(bundle.namelist()) == names | {
+                "MANIFEST.json"
+            }
 
         cli_output = io.StringIO()
         with contextlib.redirect_stdout(cli_output):
@@ -197,7 +199,7 @@ def main() -> int:
             and uploads[0]["path"] == "/source-bundles"
             and uploads[0]["auth"] == "Bearer test-token"
             and zipfile.ZipFile(io.BytesIO(uploads[0]["body"])).namelist()
-            == ["main.py", "util.py"]
+            == ["main.py", "util.py", "MANIFEST.json"]
         )
 
     print(json.dumps(checks, sort_keys=True))

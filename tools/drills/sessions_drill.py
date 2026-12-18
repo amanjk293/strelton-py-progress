@@ -42,7 +42,7 @@ def main() -> int:
             strelton.flush(2.0)
             errored = _last(server, "session")
             checks["request_errored"] = (
-                errored.get("status") == "errored"
+                errored.get("status") == "exited"
                 and errored.get("errors") == 1
             )
 

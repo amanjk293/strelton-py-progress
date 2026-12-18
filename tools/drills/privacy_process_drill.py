@@ -33,6 +33,7 @@ def main() -> int:
             "keys",
             "patterns",
             "truncated",
+            "values",
         }
     )
 

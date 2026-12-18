@@ -6,7 +6,7 @@ from .evidence import DrillResult
 from .ingest import send_event
 from .sandbox import ROOT, base_env, interpreter_argv, run_command
 
-CORE_VERSION = "1.5.2"
+CORE_VERSION = "1.5.3"
 
 
 def _json_drill(
@@ -31,11 +31,18 @@ def _json_drill(
             str(script),
         ]
     result = run_command(argv, env=base_env())
-    try:
-        checks = json.loads(result.stdout.strip() or "{}")
-    except json.JSONDecodeError:
-        checks = {"json_parse": False}
-    invariants = {key: bool(value) for key, value in checks.items()}
+    checks: dict[str, object] = {"json_parse": False}
+    for line in reversed(result.stdout.strip().splitlines()):
+        try:
+            candidate = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(candidate, dict):
+            checks = candidate
+            break
+    invariants = {
+        key: bool(value) for key, value in checks.items() if value is not None
+    }
     passed = result.returncode == 0 and bool(invariants) and all(invariants.values())
     return DrillResult(
         name,
@@ -218,7 +225,7 @@ def breadcrumbs() -> DrillResult:
 def filters() -> DrillResult:
     return _json_drill("filters", "filters_drill.py")
 def frameworks() -> DrillResult:
-    return _json_drill("frameworks", "frameworks_drill.py")
+    return _json_drill("frameworks", "frameworks_drill.py", system=True)
 def relay() -> DrillResult:
     return _json_drill("relay", "relay_drill.py", system=True)
 

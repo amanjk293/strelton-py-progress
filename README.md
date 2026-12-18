@@ -240,6 +240,12 @@ strelton.close()
 is useful for tests, local pipelines, and debugging. In production, omit
 `dry_run` and `handler` and configure a real DSN.
 
+`init()` returns `False` and logs one warning when configuration is invalid, so
+a bad DSN cannot break the host application. Use `init(strict=True)` in CI or
+tests to raise the original configuration error instead. `strelton doctor`
+always returns a structured report; an invalid DSN appears as
+`checks.config_error` rather than a traceback.
+
 ### Delivery tuning and reliability
 
 The default transport uses four worker threads, batches up to ten events into
@@ -263,20 +269,31 @@ strelton.init(
 ```
 
 `queue_dir` enables a durable disk spool. Events that do not fit in the memory
-queue are written atomically to that directory and drained by the transport.
-Spooled events are also drained on the next `init`, so a short-lived or crashed
-process can recover work. Use a private directory owned by the process; the SDK
-does not encrypt spool files unless you provide your own encryption layer.
+queue are handed to a dedicated spool thread and written atomically to that
+directory, so the capturing thread never performs disk I/O. Spooled events are
+drained by the transport and again on the next `init`, so a short-lived or
+crashed process can recover work. Use a private directory owned by the process;
+the SDK does not encrypt spool files unless you provide your own encryption
+layer. With `spool_on_overflow=True` (the default) a temporary spool is used
+when `queue_dir` is not set; that temporary spool is purged on close and cannot
+survive a restart.
 
-`flush(timeout)` waits for the memory queue and spool to drain. It returns
-`False` when the timeout expires, leaving undelivered events queued.
-`flush_report(timeout)` returns the same wait as a dictionary with `flushed`,
-`remaining`, `queued`, `timed_out`, `dropped`, `drop_reasons`, `elapsed` and
-`active` or `spool_events`. `close(timeout)` uses a five-second deadline by
-default and returns the flush report plus `stopped` and `shutdown_remaining`.
+`flush(timeout)` waits for the memory queue, handoff queue, in-flight requests
+and spool to drain. It returns `False` when the timeout expires, leaving
+undelivered events queued. `flush_report(timeout)` returns the same wait as a
+dictionary with `flushed`, `remaining`, `queued`, `timed_out`, `dropped`,
+`drop_reasons`, `elapsed`, `durable`, `memory_only`, `lossless`, `pending`,
+`active` and `spool_events`. `close(timeout)` uses a five-second deadline by
+default, spends at most half of it draining the network, then spools the
+remaining backlog before returning. Its report also includes `stopped`,
+`shutdown_remaining`, `spool_preserved` and `durable`. Anything that cannot be
+spooled is counted in `dropped` and `memory_only`; it is never reported as
+durable. SIGTERM, SIGINT and `atexit` use the same path. `os._exit()` and fatal
+signals cannot run Python cleanup.
 
 Envelopes post to `/api/<project>/envelope/` with
-`Accept: application/x-strelton-envelope`. If a receiver returns 404 or 405, the
+`Accept: application/x-strelton-envelope` and the DSN key in
+`X-Strelton-Key`. If a receiver returns 404 or 405, the
 transport retries the no-slash path once. Native JSON requests send
 `Accept: application/json`. Envelope items use the standard envelope types for
 transactions, spans, sessions, check-ins, profiles and replay events; other
@@ -301,14 +318,28 @@ Set `enqueue_timeout` to a positive number of seconds to apply blocking
 backpressure before dropping. Every drop is counted by reason and exposed by
 `flush_report()`.
 
+Queued events larger than `queue_compact_min_bytes` are stored as compact
+deflate frames once the queue depth reaches `queue_compact_after`; the worker
+decodes them before delivery. This keeps the memory cost of a backlog close to
+the compressed wire size while leaving small, latency-sensitive messages
+uncompressed. Set `queue_encoding="off"` to disable the behaviour,
+`queue_encoding="zlib"` to compress at the first opportunity, or tune
+`queue_compact_after` and `queue_compact_min_bytes`. `transport.stats()`
+reports `queue_encoded`, `queue_decoded`, `queue_raw_bytes`,
+`queue_compact_bytes` and `queue_compression_ratio`.
+
 `transport.stats()` reports `attempted`, `rejected`, `never_attempted`,
 `dropped`, `drop_reasons`, `last_status`, `last_error`, `last_retry_after`,
-`http_attempts`, `rate_limit_reason`, `breaker_state`, `health` and queue
+`http_attempts`, `rate_limit_reason`, `breaker_state`, `health`, `batches`,
+`partial_batch_reasons`, `spool_handoff`, `admitted`, `send_balanced` and queue
 configuration. Client reports are on by default; set `client_reports=False` to
 disable the batched standard `client_report` item with `discarded_events` that
 is sent after local drops.
 
-SIGTERM and SIGINT flush queued events before the previous handler runs. Forked
+SIGTERM and SIGINT spool and flush queued events before the previous handler
+runs. `kill -9` cannot run Python cleanup; only events already written by the
+spool writer survive, so treat that as best-effort rather than a guarantee.
+Forked
 children reset their transport and dedupe state, so the child can send its own
 events without duplicating the parent's queue. `os._exit()` and fatal signals
 such as SIGSEGV cannot run Python cleanup; call `strelton.flush()` before
@@ -568,12 +599,33 @@ wsgi_app = wsgi_middleware(wsgi_app, framework="falcon", slow_ms=500)
 
 Native error hooks are verified for Django, Flask, FastAPI, Starlette, Litestar,
 Quart, Bottle, Falcon, BlackSheep, aiohttp, Sanic and Tornado through
-`strelton.frameworks`. Pyramid, CherryPy, Robyn, Reflex and Hug have generic
-middleware adapters only and remain experimental: they do not yet report every
-framework-native exception. The Hug adapter is included and installs a
-Falcon 4-compatible error serializer when needed; install `hug` directly.
-Background work can opt into exception capture with `capture_background` from
-`strelton.web`.
+`strelton.frameworks`. Django, Flask, FastAPI, Starlette, Bottle, Falcon, Quart,
+Litestar, aiohttp, Sanic and Tornado are auto-hooked at `init()` through the
+import hook, so a clean install captures a raising route without an explicit
+wrapper. Celery and SQLAlchemy are auto-hooked too. Set
+`disabled_integrations=["bottle"]` (or another framework name) to opt out.
+Explicit wrappers remain available when an app is created before `init()` or
+when the import hook is disabled:
+
+```python
+from strelton.integrations.frameworks import (
+    bottle_instrument, falcon_instrument, litestar_instrument,
+    quart_instrument, sanic_instrument, install_tornado,
+)
+
+app = bottle_instrument(bottle.Bottle())
+app = falcon_instrument(falcon.App())
+app = quart_instrument(Quart(__name__))
+app = litestar_instrument(Litestar(route_handlers))
+app = sanic_instrument(Sanic("app"))
+install_tornado()
+```
+
+Pyramid, CherryPy, Robyn, Reflex and Hug have generic middleware adapters only
+and remain experimental: they do not yet report every framework-native
+exception. The Hug adapter is included and installs a Falcon 4-compatible error
+serializer when needed; install `hug` directly. Background work can opt into
+exception capture with `capture_background` from `strelton.web`.
 
 ### FastAPI
 
@@ -921,6 +973,10 @@ use a `.pth` file or `sitecustomize`.
 - [Architecture decisions](https://github.com/strelton/py/tree/HEAD/docs/adr)
 - [Changelog](https://github.com/strelton/py/blob/HEAD/CHANGELOG.md)
 - [Roadmap and progress](https://github.com/strelton/py/blob/HEAD/docs/workbook/PROGRESS.md)
+- [Performance history](https://github.com/strelton/py/blob/HEAD/docs/benchmarks.md)
+- [Release checklist](https://github.com/strelton/py/blob/HEAD/docs/release/CHECKLIST.md)
+- [Canary channel](https://github.com/strelton/py/blob/HEAD/docs/release/CANARY.md)
+- [Rollback policy](https://github.com/strelton/py/blob/HEAD/docs/release/ROLLBACK.md)
 - [Issue tracker](https://github.com/strelton/py/issues)
 
 The `strelton` CLI exposes operational checks:
@@ -943,7 +999,11 @@ Every command supports `--json`. Run `strelton --help` for the full list.
 This README documents capabilities present in the published wheel. Optional
 integrations require their third-party packages; they are not bundled. The SDK
 does not ship a hosted dashboard, alerting service, or a general-purpose
-auto-instrumentation agent. Planned work is tracked in
+auto-instrumentation agent. A reference cloud control plane for regions, tenant
+isolation and data lifecycle lives in `strelton.cloud`, with
+container and Kubernetes manifests under `deploy/`; see
+[`docs/cloud/README.md`](https://github.com/strelton/py/blob/HEAD/docs/cloud/README.md).
+Planned work is tracked in
 [`docs/workbook/PROGRESS.md`](https://github.com/strelton/py/blob/HEAD/docs/workbook/PROGRESS.md)
 and is not presented here as available until its drill passes.
 

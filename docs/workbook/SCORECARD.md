@@ -1,6 +1,6 @@
 # SCORECARD
 
-Generated: 2026-12-14T14:37:10Z
+Generated: 2026-12-18T05:30:27Z
 
 ## Catalog (from the workbook)
 
@@ -34,19 +34,19 @@ Generated: 2026-12-14T14:37:10Z
 
 | Metric | Value |
 |---|---|
-| Public symbols in runtime package | 728 |
+| Public symbols in runtime package | 943 |
 | Registered drills | 123 |
-| Done plan items | 190 |
+| Done plan items | 196 |
 
 ## Reference SDK baseline
 
 Source: `docs/workbook/REFERENCE-BASELINE.md`. Run 2026-12-13 on CPython 3.13.15. Commit `5f9ef55`. Wheel `reference_sdk-3.1.0-py3-none-any.whl` (475 KiB).
 
-| Metric | Reference SDK 3.1.0 | Strelton 1.4.2 | Strelton / Reference SDK | Better |
+| Metric | Reference SDK 3.1.0 | Strelton 1.5.2 | Strelton / Reference SDK | Better |
 |---|---|---|---|---|
-| Import | 177.9 ms | 6.2 ms | 0.035x | Strelton |
-| RSS delta | 42,616.0 KiB | 1,280.0 KiB | 0.030x | Strelton |
-| Init | 3.9 ms | 170.4 ms | 43.692x | Reference |
-| Capture 1000 | 276.5 ms | 35.6 ms | 0.129x | Strelton |
+| Import | 177.9 ms | 7.5 ms | 0.042x | Strelton |
+| RSS delta | 42,616.0 KiB | 1,152.0 KiB | 0.027x | Strelton |
+| Init | 3.9 ms | 117.9 ms | 30.547x | Reference |
+| Capture 1000 | 276.5 ms | 31.4 ms | 0.114x | Strelton |
 
 Single-run harness. Init and capture configurations differ; read those rows as directional only.

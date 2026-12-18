@@ -179,6 +179,7 @@ def _queue_overflow_is_counted() -> dict[str, bool]:
                 max_queue=5,
                 timeout=0.01,
                 max_retries=0,
+                spool_on_overflow=False,
             )
         )
         try:

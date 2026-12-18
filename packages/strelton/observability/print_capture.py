@@ -5,6 +5,7 @@ import threading
 from types import TracebackType
 from typing import Any, Callable, Optional, TextIO
 
+from strelton.core.breadcrumbs import record_console
 from strelton.core.redaction import redact
 
 
@@ -84,6 +85,7 @@ class PrintCapture:
             self._dropped += 1
             return
         value = redact(text) if self.redact_text else text
+        record_console(stream, str(value)[: self.max_chars])
         lines.append(str(value)[: self.max_chars])
 
     def _flush_partial(self) -> None:

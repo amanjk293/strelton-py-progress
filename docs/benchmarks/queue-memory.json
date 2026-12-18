@@ -1,0 +1,18 @@
+{
+  "count": 200,
+  "minimal": {
+    "compressed_bytes": 545.0,
+    "json_bytes": 927.0,
+    "object_bytes": 1881.96,
+    "payload_bytes": 586.8,
+    "reduction": 3.21
+  },
+  "realistic": {
+    "compressed_bytes": 1093.0,
+    "json_bytes": 16472.0,
+    "object_bytes": 29866.52,
+    "payload_bytes": 1134.8,
+    "reduction": 26.32
+  },
+  "schema": "strelton-queue-memory/1"
+}

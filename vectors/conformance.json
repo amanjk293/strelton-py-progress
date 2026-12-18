@@ -42,7 +42,7 @@
           ]
         }
       },
-      "expected": "633acf08f193cc1a0bbea36f1891a7843f460424b5dbf772789e3da455d8da04"
+      "expected": "06358ddd637b3bc5689ae3122428b305ad7113fa781bedaece176c6e1c898f67"
     },
     {
       "name": "normalised-message",
@@ -50,7 +50,7 @@
         "type": "exception",
         "message": "  failed id 550e8400-e29b-41d4-a716-446655440000 at 0xdeadbeef   "
       },
-      "expected": "a24b2d0808099313f3305b6f9a6b6e654e70d7e903985812946140618c9c5ce6"
+      "expected": "bf7d14f414e07ead048293e5e7912d6fc54d5cec206024737ea1eef71cc0dfb1"
     },
     {
       "name": "mechanism-differs",
@@ -59,7 +59,7 @@
         "message": "boom",
         "mechanism": "threading"
       },
-      "expected": "0de40342ca4cf4b87477475eb69449b5ab9a1d20362610474c84f45f6bf6267b"
+      "expected": "671e58d0621c019e1af296c0e4db06d5de62099217367c0b9ce49bef2bb17e6a"
     },
     {
       "name": "in-app-frames",
@@ -79,7 +79,7 @@
           }
         ]
       },
-      "expected": "40372a6f7801d56cef34a3aabffb83fcecaeea18027fd292235d912c419c2fdc"
+      "expected": "08fa947dea844c2b7d1ff044fab1d7b2e7d365a29c41919f0bef21b0c0d42f70"
     }
   ],
   "grouping": [
@@ -97,7 +97,7 @@
           ]
         }
       },
-      "expected": "633acf08f193cc1a0bbea36f1891a7843f460424b5dbf772789e3da455d8da04"
+      "expected": "06358ddd637b3bc5689ae3122428b305ad7113fa781bedaece176c6e1c898f67"
     },
     {
       "name": "normalised-message",
@@ -105,7 +105,7 @@
         "type": "exception",
         "message": "  failed id 550e8400-e29b-41d4-a716-446655440000 at 0xdeadbeef   "
       },
-      "expected": "a24b2d0808099313f3305b6f9a6b6e654e70d7e903985812946140618c9c5ce6"
+      "expected": "bf7d14f414e07ead048293e5e7912d6fc54d5cec206024737ea1eef71cc0dfb1"
     }
   ],
   "sampling": [

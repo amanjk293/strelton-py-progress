@@ -1,9 +1,13 @@
-import asyncio
+from __future__ import annotations
+
 import contextlib
 import sys
 import threading
 from collections.abc import Callable
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
+
+if TYPE_CHECKING:
+    import asyncio
 
 from .stack import capture_exception, normalize_message
 
@@ -18,10 +22,8 @@ class Hooks:
         self._original_excepthook: Optional[Callable[..., Any]] = None
         self._original_threading_hook: Optional[Callable[[Any], Any]] = None
         self._original_unraisable_hook: Optional[Callable[[Any], Any]] = None
-        self._loop: Optional[asyncio.AbstractEventLoop] = None
-        self._original_loop_handler: Optional[
-            Callable[[asyncio.AbstractEventLoop, dict[str, Any]], Any]
-        ] = None
+        self._loop: Optional[Any] = None
+        self._original_loop_handler: Optional[Callable[[Any, dict[str, Any]], Any]] = None
         self._excepthook_bound = self._excepthook
         self._threading_hook_bound = self._threading_hook
         self._unraisable_hook_bound = self._unraisable_hook
@@ -29,7 +31,7 @@ class Hooks:
 
     def install(
         self,
-        asyncio_loop: Optional[asyncio.AbstractEventLoop] = None,
+        asyncio_loop: Optional[Any] = None,
     ) -> None:
         with self._lock:
             if self._installed:
@@ -41,9 +43,10 @@ class Hooks:
             self._original_unraisable_hook = sys.unraisablehook
             sys.unraisablehook = self._unraisable_hook_bound
             loop = asyncio_loop
-            if loop is None:
+            asyncio_module = sys.modules.get("asyncio")
+            if loop is None and asyncio_module is not None:
                 try:
-                    loop = asyncio.get_running_loop()
+                    loop = asyncio_module.get_running_loop()
                 except RuntimeError:
                     loop = None
             if loop is not None:
@@ -56,10 +59,7 @@ class Hooks:
         with self._lock:
             if not self._installed:
                 return
-            if (
-                sys.excepthook is self._excepthook_bound
-                and self._original_excepthook is not None
-            ):
+            if sys.excepthook is self._excepthook_bound and self._original_excepthook is not None:
                 sys.excepthook = self._original_excepthook
             if (
                 threading.excepthook is self._threading_hook_bound
@@ -149,14 +149,16 @@ class Hooks:
         loop: asyncio.AbstractEventLoop,
         context: dict[str, Any],
     ) -> None:
+        import asyncio
+
         exc = context.get("exception")
         message = context.get("message", "")
         if isinstance(exc, BaseException):
-            self._emit(
-                exc,
-                "asyncio",
-                message=message if isinstance(message, str) else "",
-            )
+            details = _task_details(context.get("task") or context.get("future"), exc)
+            details["message"] = message if isinstance(message, str) else ""
+            if isinstance(exc, asyncio.CancelledError):
+                details["cancelled"] = True
+            self._emit(exc, "asyncio", **details)
         elif isinstance(message, str):
             with contextlib.suppress(Exception):
                 self._handler(
@@ -171,6 +173,65 @@ class Hooks:
             original(loop, context)
         else:
             loop.default_exception_handler(context)
+
+
+def _task_details(task: Any, exc: Any = None) -> dict[str, Any]:
+    if task is None:
+        return {}
+    details: dict[str, Any] = {}
+    try:
+        name = task.get_name()
+    except Exception:
+        name = ""
+    if isinstance(name, str) and name:
+        details["task"] = name[:256]
+    with contextlib.suppress(Exception):
+        details["cancelled"] = bool(task.cancelled())
+    try:
+        chain = _await_chain(task.get_coro(), exc)
+    except Exception:
+        chain = []
+    if chain:
+        details["await_chain"] = chain
+    return details
+
+
+def _await_chain(coro: Any, exc: Any = None, limit: int = 20) -> list[dict[str, Any]]:
+    chain: list[dict[str, Any]] = []
+    seen: set[int] = set()
+    current = coro
+    while current is not None and len(chain) < limit:
+        if id(current) in seen:
+            break
+        seen.add(id(current))
+        code = getattr(current, "cr_code", None) or getattr(current, "gi_code", None)
+        if code is not None:
+            chain.append(
+                {
+                    "function": str(getattr(code, "co_name", ""))[:256],
+                    "file": str(getattr(code, "co_filename", ""))[:1024],
+                    "line": int(getattr(code, "co_firstlineno", 0)),
+                }
+            )
+        current = getattr(current, "cr_await", None) or getattr(current, "gi_yieldfrom", None)
+    if len(chain) < 2 and exc is not None:
+        seen.clear()
+        tb = getattr(exc, "__traceback__", None)
+        while tb is not None and len(chain) < limit:
+            frame = tb.tb_frame
+            code = frame.f_code
+            key = id(code)
+            if key not in seen:
+                seen.add(key)
+                chain.append(
+                    {
+                        "function": str(code.co_name)[:256],
+                        "file": str(code.co_filename)[:1024],
+                        "line": int(tb.tb_lineno),
+                    }
+                )
+            tb = tb.tb_next
+    return chain
 
 
 def install_hooks(

@@ -7,6 +7,7 @@ import time
 from collections.abc import Mapping
 from typing import Any, Callable, Optional
 
+from strelton.core.breadcrumbs import record_queue
 from strelton.core.import_hook import register_import_callback
 from strelton.integrations.queues import publish_span
 
@@ -27,6 +28,7 @@ def _emit(
 ) -> None:
     if handler is None:
         return
+    record_queue(operation, destination, system=system)
     handler(
         {
             "type": "messaging",
@@ -110,15 +112,11 @@ def _nats_call(
         return async_wrapper
 
     @functools.wraps(original)
-    def wrapper(
-        self: Any, subject: str, payload: Any = b"", *args: Any, **kwargs: Any
-    ) -> Any:
+    def wrapper(self: Any, subject: str, payload: Any = b"", *args: Any, **kwargs: Any) -> Any:
         started = time.perf_counter()
         bound, current = merged_arguments(self, subject, payload, args, kwargs)
         try:
-            with publish_span(
-                str(subject), attributes={"messaging.system": "nats"}
-            ) as envelope:
+            with publish_span(str(subject), attributes={"messaging.system": "nats"}) as envelope:
                 bound.arguments["headers"] = {
                     **(current if isinstance(current, dict) else {}),
                     **envelope.headers,
@@ -138,9 +136,7 @@ def _google_publish(
     handler: Optional[Callable[[dict[str, Any]], Any]],
 ) -> Callable[..., Any]:
     @functools.wraps(original)
-    def wrapper(
-        self: Any, topic: str, data: Any = b"", *args: Any, **kwargs: Any
-    ) -> Any:
+    def wrapper(self: Any, topic: str, data: Any = b"", *args: Any, **kwargs: Any) -> Any:
         started = time.perf_counter()
         try:
             with publish_span(
@@ -205,11 +201,7 @@ def _sqs_call(
         }:
             return original(self, operation_name, api_params, **kwargs)
         params = api_params if isinstance(api_params, dict) else {}
-        destination = str(
-            params.get("QueueUrl")
-            or getattr(self, "_strelton_queue", None)
-            or "sqs"
-        )
+        destination = str(params.get("QueueUrl") or getattr(self, "_strelton_queue", None) or "sqs")
         started = time.perf_counter()
         try:
             with publish_span(
@@ -273,17 +265,13 @@ def install_messaging_instrumentation(
     pubsub = module("google.cloud.pubsub_v1")
     if pubsub is not None:
         publisher = getattr(pubsub, "PublisherClient", None)
-        if publisher is not None and _patch(
-            publisher, "publish", _google_publish, handler
-        ):
+        if publisher is not None and _patch(publisher, "publish", _google_publish, handler):
             patched.append("google.cloud.pubsub_v1.PublisherClient.publish")
 
     servicebus = module("azure.servicebus")
     if servicebus is not None:
         sender = getattr(servicebus, "ServiceBusSender", None)
-        if sender is not None and _patch(
-            sender, "send_messages", _azure_send, handler
-        ):
+        if sender is not None and _patch(sender, "send_messages", _azure_send, handler):
             patched.append("azure.servicebus.ServiceBusSender.send_messages")
 
     botocore = module("botocore.client")

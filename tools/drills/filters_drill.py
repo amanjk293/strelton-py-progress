@@ -141,6 +141,7 @@ def main() -> int:
             dry_run=True,
             mode="inline",
             handler=seen.append,
+            dedupe_window=60.0,
         )
         ignored_id = strelton.capture_exception(IgnoredError("hidden"))
         first_id = strelton.capture_exception(ValueError("same"))

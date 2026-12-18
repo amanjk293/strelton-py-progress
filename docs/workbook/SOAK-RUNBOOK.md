@@ -30,6 +30,24 @@ A failed chunk is not counted as completed, so a re-run retries it. The
 successful retry. The command exits non-zero if any chunk exceeds the memory or
 thread bounds.
 
+## Process-isolated memory soak
+
+The weekly harness keeps the sink handler in the measured process. For a
+representative memory result, run the producer and HTTP sink in separate
+processes and record both RSS and USS:
+
+```
+PYTHONPATH=packages python3 tools/soak_process.py \
+  --hours 6 \
+  --interval 0.01 \
+  --max-growth-mb 16 \
+  --json
+```
+
+The JSON result includes `producer_pid`, `sink_pid`, `rss_*_mb`,
+`uss_*_mb`, `peak_threads` and `sink_requests`. A short smoke run is part of
+the regular test suite.
+
 ## Pass criteria
 
 - `passed` is true in the final checkpoint.

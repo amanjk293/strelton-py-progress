@@ -17,6 +17,7 @@ _LOGGING_ENABLED = True
 _HTTP_ENABLED = True
 _DB_ENABLED = True
 _BEFORE_HOOK: Optional[Callable[..., Any]] = None
+_BEFORE_TIMEOUT = 0.0
 
 
 def configure_breadcrumbs(
@@ -38,9 +39,14 @@ def configure_breadcrumbs(
         _DB_ENABLED = bool(db)
 
 
-def set_before_breadcrumb(hook: Optional[Callable[..., Any]]) -> None:
-    global _BEFORE_HOOK
+def set_before_breadcrumb(
+    hook: Optional[Callable[..., Any]],
+    *,
+    timeout: float = 0.0,
+) -> None:
+    global _BEFORE_HOOK, _BEFORE_TIMEOUT
     _BEFORE_HOOK = hook
+    _BEFORE_TIMEOUT = max(0.0, float(timeout))
 
 
 def add_breadcrumb(
@@ -69,7 +75,7 @@ def add_breadcrumb(
         hook = _BEFORE_HOOK
         if hook is not None:
             try:
-                result = hook(dict(record), hint or {})
+                result = _run_before_hook(hook, dict(record), hint or {})
             except Exception:
                 result = record
             if result is None:
@@ -81,6 +87,31 @@ def add_breadcrumb(
         return True
     except Exception:
         return False
+
+
+def _run_before_hook(
+    hook: Callable[..., Any],
+    record: dict[str, Any],
+    hint: dict[str, Any],
+) -> Any:
+    if _BEFORE_TIMEOUT <= 0:
+        return hook(record, hint)
+    outcome: dict[str, Any] = {}
+
+    def run() -> None:
+        try:
+            outcome["value"] = hook(record, hint)
+        except Exception as exc:
+            outcome["error"] = exc
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    thread.join(_BEFORE_TIMEOUT)
+    if thread.is_alive():
+        return record
+    if "error" in outcome:
+        raise outcome["error"]
+    return outcome.get("value")
 
 
 def get_breadcrumbs() -> tuple[dict[str, Any], ...]:
@@ -119,6 +150,27 @@ def record_db(operation: str, target: str, duration_ms: float) -> None:
     )
 
 
+def record_console(stream: str, text: str) -> None:
+    add_breadcrumb(
+        "console",
+        str(text)[:2048],
+        level="debug",
+        data={"stream": str(stream)[:16]},
+    )
+
+
+def record_queue(operation: str, destination: str, *, system: str = "") -> None:
+    add_breadcrumb(
+        "queue",
+        f"{operation.upper()} {destination}"[:2048],
+        data={
+            "operation": operation.upper(),
+            "destination": destination,
+            "system": system,
+        },
+    )
+
+
 def logging_enabled() -> bool:
     return _LOGGING_ENABLED
 
@@ -136,7 +188,9 @@ __all__ = [
     "configure_breadcrumbs",
     "get_breadcrumbs",
     "logging_enabled",
+    "record_console",
     "record_db",
     "record_http",
+    "record_queue",
     "set_before_breadcrumb",
 ]

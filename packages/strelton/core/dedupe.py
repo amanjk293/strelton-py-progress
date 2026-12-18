@@ -6,7 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Optional
 
-from .stack import normalize_message
+from .stack import normalize_fingerprint_message
 
 DEFAULT_WINDOW_SECONDS = 0.0
 DEFAULT_MAX_ENTRIES = 1000
@@ -99,9 +99,7 @@ def grouping_inputs(event: dict[str, Any]) -> dict[str, Any]:
     selected: list[dict[str, Any]] = []
     if isinstance(frames, list):
         selected = [
-            frame
-            for frame in frames
-            if isinstance(frame, dict) and frame.get("in_app") is True
+            frame for frame in frames if isinstance(frame, dict) and frame.get("in_app") is True
         ][:3]
         if not selected:
             selected = [frame for frame in frames if isinstance(frame, dict)][:3]
@@ -112,7 +110,7 @@ def grouping_inputs(event: dict[str, Any]) -> dict[str, Any]:
     return {
         "type": str(event.get("type", "")),
         "exception_type": exception_type,
-        "message": normalize_message(message, 2048) if isinstance(message, str) else "",
+        "message": normalize_fingerprint_message(message, 2048) if isinstance(message, str) else "",
         "mechanism": str(mechanism or ""),
         "frames": [
             {
@@ -131,10 +129,11 @@ def event_fingerprint(event: dict[str, Any]) -> str:
     if isinstance(explicit, (list, tuple)):
         values = [str(item) for item in explicit if str(item)]
         if values:
-            return hashlib.sha256("\\0".join(values).encode("utf-8", "replace")).hexdigest()
+            return hashlib.sha256("\0".join(values).encode("utf-8", "replace")).hexdigest()
     inputs = grouping_inputs(event)
     parts = [
         str(inputs["type"]),
+        str(inputs["exception_type"]),
         str(inputs["message"]),
         str(inputs["mechanism"]),
     ]

@@ -13,6 +13,9 @@ class CeleryError(ValueError):
     pass
 
 
+_SIGNAL_CONNECTED = False
+
+
 @dataclass
 class CeleryTaskState:
     task_id: str
@@ -125,6 +128,39 @@ def instrument_celery_task(
     return _wrap_task(task, CeleryInstrumentation(handler=handler, tracing=tracing))
 
 
+def _connect_task_failure() -> None:
+    global _SIGNAL_CONNECTED
+    if _SIGNAL_CONNECTED:
+        return
+    try:
+        from celery.signals import task_failure
+    except Exception:
+        return
+
+    def on_failure(
+        sender: Any = None,
+        task_id: Any = None,
+        exception: Optional[BaseException] = None,
+        **_kwargs: Any,
+    ) -> None:
+        if exception is None:
+            return
+        from .web import _is_captured, report_exception
+
+        if _is_captured(exception):
+            return
+        report_exception(
+            exception,
+            framework="celery",
+            mechanism="task",
+            task_name=str(getattr(sender, "name", "") or ""),
+            task_id=str(task_id or ""),
+        )
+
+    task_failure.connect(on_failure, weak=False, dispatch_uid="strelton.task_failure")
+    _SIGNAL_CONNECTED = True
+
+
 def install_celery(
     *,
     handler: Optional[Callable[[dict[str, Any]], None]] = None,
@@ -132,6 +168,7 @@ def install_celery(
 ) -> None:
     from celery.app.task import Task
 
+    _connect_task_failure()
     if getattr(Task, "_strelton_auto", False):
         return
     instrumentation = CeleryInstrumentation(handler=handler, tracing=tracing)

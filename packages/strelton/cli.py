@@ -152,10 +152,17 @@ def _init(args: argparse.Namespace) -> dict[str, Any]:
     return result
 
 
-def _doctor(_args: argparse.Namespace) -> dict[str, Any]:
+def _doctor(args: argparse.Namespace) -> dict[str, Any]:
     from .ops.doctor import run_doctor
 
-    return run_doctor(env=_environment())
+    report = run_doctor(env=_environment())
+    error = report.get("checks", {}).get("config_error")
+    if error and not getattr(args, "verbose", False):
+        raise _CLIError(
+            f"configuration error: {error}",
+            "fix STRELTON_DSN or run strelton init --dsn ... (use --verbose for the full report)",
+        )
+    return report
 
 
 def _send_event(args: argparse.Namespace) -> dict[str, Any]:
@@ -217,12 +224,11 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
 
     def command() -> Any:
         if module_name is not None:
-            return runpy.run_module(
-                module_name, run_name="__main__", alter_sys=True
-            )
+            return runpy.run_module(module_name, run_name="__main__", alter_sys=True)
         if script_path is not None:
             return runpy.run_path(script_path, run_name="__main__")
         return None
+
     initialized = strelton.init(
         dsn=dsn,
         dry_run=args.dry_run,
@@ -404,6 +410,8 @@ def _deps_inventory(_args: argparse.Namespace) -> dict[str, Any]:
     from .ops.inventory import import_inventory
 
     return {"ok": True, "inventory": import_inventory()}
+
+
 def _coldstart(args: argparse.Namespace) -> dict[str, Any]:
     from .ops.coldstart import analyze_importtime, capture_importtime
 
@@ -439,6 +447,10 @@ def _sourcebundle(args: argparse.Namespace) -> dict[str, Any]:
         "files": len(result.files),
         "bytes": result.bytes_written,
     }
+    if getattr(args, "verify", False):
+        from .ops.source_context import verify_source_bundle
+
+        payload["verified"] = verify_source_bundle(result.path)
     if args.upload:
         token = os.environ.get("STRELTON_API_TOKEN", "")
         url = args.url or os.environ.get("STRELTON_API_URL", "")
@@ -499,6 +511,8 @@ def _dispatch(args: argparse.Namespace) -> dict[str, Any]:
         return _config_lint(args)
     if args.command == "sourcebundle":
         return _sourcebundle(args)
+    if args.command == "migrate" and args.migrate_command == "from-sentry":
+        return _migrate(args)
     if args.command == "template":
         return _template(args)
     if args.command == "sourcemaps" and args.sourcemaps_command == "upload":
@@ -517,6 +531,8 @@ def _dispatch(args: argparse.Namespace) -> dict[str, Any]:
         return _wizard(args)
     if args.command == "coldstart":
         return _coldstart(args)
+    if args.command == "cloud" and args.cloud_command == "serve":
+        return _cloud(args)
     raise _CLIError("unknown command", "run strelton --help")
 
 
@@ -554,11 +570,75 @@ def _template(args: argparse.Namespace) -> dict[str, Any]:
 def _verify(args: argparse.Namespace) -> dict[str, Any]:
     from .ops.verify import run_verify
 
-    dsn = args.dsn or os.environ.get("STRELTON_DSN", "")
+    dsn = args.dsn or _environment().get("STRELTON_DSN", "")
     return run_verify(dsn or None, framework=args.framework, timeout=args.timeout)
 
 
+def _migrate(args: argparse.Namespace) -> dict[str, Any]:
+    from .ops.migrate import run_migration
+
+    return run_migration(Path(args.root), apply=args.apply)
+
+
+def _cloud(args: argparse.Namespace) -> dict[str, Any]:
+    from .cloud import CloudControlPlane, CloudServer
+
+    token = args.admin_token or os.environ.get("STRELTON_CLOUD_ADMIN_TOKEN", "")
+    if not token:
+        raise _CLIError(
+            "cloud admin token required",
+            "pass --admin-token or set STRELTON_CLOUD_ADMIN_TOKEN",
+        )
+    control = CloudControlPlane(
+        storage_path=args.storage,
+        metadata_path=args.metadata or None,
+        admin_token=token,
+        rate_limit_per_second=args.rate_limit,
+    )
+    try:
+        server = CloudServer(control, host=args.host, port=args.port).start()
+    except OSError as exc:
+        control.close()
+        raise _CLIError(
+            f"cannot start cloud server: {exc}",
+            "choose another --host or --port",
+        ) from exc
+    try:
+        while True:
+            time.sleep(1.0)
+    except KeyboardInterrupt:
+        return {"ok": True, "url": server.url, "storage": args.storage}
+    finally:
+        server.close()
+
+
 def _human(result: dict[str, Any]) -> str:
+    stages = result.get("stages")
+    if isinstance(stages, list):
+        lines: list[str] = []
+        for stage in stages:
+            if not isinstance(stage, dict):
+                continue
+            marker = "[ok]" if stage.get("ok") else "[FAIL]"
+            lines.append(f"{marker} {stage.get('stage')}: {stage.get('detail')}")
+            if not stage.get("ok") and stage.get("fix"):
+                lines.append(f"       fix: {stage['fix']}")
+        lines.append("PASS" if result.get("ok") else "FAIL")
+        return "\n".join(lines)
+    files = result.get("files")
+    if isinstance(files, list) and result.get("mode"):
+        lines = [f"{result.get('mode')} {result.get('root')}"]
+        for entry in files:
+            if not isinstance(entry, dict):
+                continue
+            state = "applied" if entry.get("applied") else "preview"
+            lines.append(f"[{state}] {entry.get('path')}")
+            for match in entry.get("matches") or ():
+                lines.append(f"  line {match.get('line')}: {match.get('text')}")
+            for token in entry.get("unsupported") or ():
+                lines.append(f"  unsupported: {token}")
+        lines.append("PASS" if result.get("ok") else "FAIL")
+        return "\n".join(lines)
     return "\n".join(f"{key}: {value}" for key, value in sorted(result.items()))
 
 
@@ -578,7 +658,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     init.add_argument("--root", default=".")
     init.add_argument("--relay", action="store_true")
     init.add_argument("--plan", action="store_true")
-    subparsers.add_parser("doctor")
+    doctor = subparsers.add_parser("doctor")
+    doctor.add_argument("--verbose", action="store_true")
     privacy = subparsers.add_parser("privacy-test")
     privacy.add_argument("--key", default="")
     verify = subparsers.add_parser("verify")
@@ -659,7 +740,26 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     sourcebundle.add_argument("--path", action="append", required=True)
     sourcebundle.add_argument("--output", default="strelton-sourcebundle.zip")
     sourcebundle.add_argument("--upload", action="store_true")
+    sourcebundle.add_argument("--verify", action="store_true")
     sourcebundle.add_argument("--url", default="")
+    migrate = subparsers.add_parser("migrate")
+    migrate_sub = migrate.add_subparsers(dest="migrate_command", required=True)
+    from_sentry = migrate_sub.add_parser("from-sentry")
+    from_sentry.add_argument("--root", default=".")
+    from_sentry.add_argument("--apply", action="store_true")
+    cloud = subparsers.add_parser("cloud")
+    cloud_sub = cloud.add_subparsers(dest="cloud_command", required=True)
+    cloud_serve = cloud_sub.add_parser("serve")
+    cloud_serve.add_argument("--host", default="127.0.0.1")
+    cloud_serve.add_argument("--port", type=int, default=8080)
+    cloud_serve.add_argument("--storage", default="strelton-cloud.db")
+    cloud_serve.add_argument("--metadata", default="")
+    cloud_serve.add_argument("--admin-token", default="")
+    cloud_serve.add_argument(
+        "--rate-limit",
+        type=int,
+        default=int(os.environ.get("STRELTON_CLOUD_RATE_LIMIT", "0")),
+    )
     args = parser.parse_args(argv)
     try:
         result = _dispatch(args)

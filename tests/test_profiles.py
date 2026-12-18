@@ -75,3 +75,44 @@ def test_doctor_reports_profile():
         "source_context": True,
         "locals": True,
     }
+
+
+def test_doctor_invalid_dsn_returns_structured_error():
+    report = run_doctor(env={"STRELTON_DSN": "not-a-dsn"})
+    assert report["ok"] is False
+    assert report["checks"]["config_error"] == "ConnectionConfigError"
+    assert any("config error" in issue for issue in report["issues"])
+
+
+def test_strict_init_rejects_bad_key_instead_of_silent_disable():
+    with pytest.raises(Exception, match="key must start"):
+        strelton.init(dsn="https://bad@localhost/1", strict=True)
+
+
+def test_doctor_cli_reports_config_error_without_traceback(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path,
+) -> None:
+    from strelton.cli import main
+
+    monkeypatch.setenv("STRELTON_DSN", "not-a-dsn")
+    monkeypatch.setenv("STRELTON_CONFIG_DIR", str(tmp_path))
+    assert main(["doctor"]) == 2
+    captured = capsys.readouterr()
+    assert "configuration error: ConnectionConfigError" in captured.err
+    assert "Traceback" not in captured.err
+
+
+def test_doctor_cli_verbose_returns_full_report(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path,
+) -> None:
+    from strelton.cli import main
+
+    monkeypatch.setenv("STRELTON_DSN", "not-a-dsn")
+    monkeypatch.setenv("STRELTON_CONFIG_DIR", str(tmp_path))
+    assert main(["doctor", "--verbose"]) == 1
+    captured = capsys.readouterr()
+    assert "config_error" in captured.out

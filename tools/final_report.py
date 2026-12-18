@@ -33,7 +33,7 @@ def compat_rows() -> list[list[str]]:
 
 
 def evidence_count() -> int:
-    return len(list((WORKBOOK / "EVIDENCE").rglob("*.md")))
+    return sum(1 for path in (WORKBOOK / "EVIDENCE").rglob("*") if path.is_file())
 
 
 def adr_count() -> int:
@@ -94,7 +94,7 @@ def render(data: dict[str, Any]) -> str:
         f"| Public runtime symbols | {data['symbols']} |",
         f"| Runtime modules | {data['modules']} |",
         f"| ADRs | {data['adrs']} |",
-        f"| Evidence documents | {data['evidence']} |",
+        f"| Evidence files | {data['evidence']} |",
         f"| Edge cases covered | {data['edge_covered']} of 54 |",
         f"| Edge cases simulated | {data['edge_simulated']} |",
         f"| Edge cases partial | {data['edge_partial']} |",

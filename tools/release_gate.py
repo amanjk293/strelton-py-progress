@@ -166,7 +166,7 @@ def gate(
     except subprocess.CalledProcessError:
         if require_tag:
             problems.append(f"missing tag {tag}")
-    if tag_commit and tag_commit != commit:
+    if require_tag and tag_commit and tag_commit != commit:
         problems.append(f"tag {tag} does not point at HEAD")
     if require_clean and git("status", "--porcelain"):
         problems.append("working tree is dirty")

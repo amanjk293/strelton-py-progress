@@ -22,8 +22,8 @@ _SAFE_STRUCTURAL_KEYS = frozenset(
     {
         "dist",
         "environment",
-        "event_id",
-        "event_type",
+        "eventid",
+        "eventtype",
         "frames",
         "level",
         "mechanism",
@@ -31,11 +31,12 @@ _SAFE_STRUCTURAL_KEYS = frozenset(
         "process",
         "release",
         "sdk",
-        "server_name",
+        "servername",
+        "sid",
         "stacktrace",
         "timestamp",
         "transaction",
-        "transaction_source",
+        "transactionsource",
         "type",
     }
 )
@@ -89,9 +90,7 @@ _PRIVATE_KEY = re.compile(
 )
 _JWT = re.compile(r"\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\b")
 _AUTH = re.compile(r"\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}", re.I)
-_GITHUB = re.compile(
-    r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b"
-)
+_GITHUB = re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b")
 _AWS = re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b")
 _SLACK = re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b")
 _STRIPE = re.compile(r"\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}\b")
@@ -115,10 +114,21 @@ _SENSITIVE_SOURCES = (
     "scope",
     "attachments",
 )
-_SENSITIVE_HINT = re.compile(
-    r"(pass|pwd|secret|token|apikey|authorization|cookie|session|"
-    r"privatekey|card|ssn|pin|otp|credential)",
-    re.I,
+_SENSITIVE_HINTS = (
+    "pass",
+    "pwd",
+    "secret",
+    "token",
+    "apikey",
+    "authorization",
+    "cookie",
+    "session",
+    "privatekey",
+    "card",
+    "ssn",
+    "pin",
+    "otp",
+    "credential",
 )
 _CARD = re.compile(r"(?<![0-9A-Za-z])(?:\d[ -]?){12,18}\d(?![0-9A-Za-z])")
 _SSN = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
@@ -146,7 +156,6 @@ _IPV6 = re.compile(r"\b(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{1,4}\b")
 _ENTROPY_TOKEN = re.compile(r"[A-Za-z0-9+/_=-]{20,}")
 _DIGITS = re.compile(r"[0-9]")
 _NINE_DIGITS = re.compile(r"\d{9}")
-_NON_DIGITS = str.maketrans("", "", "0123456789")
 _NON_DIGIT_SEPARATORS = str.maketrans("", "", " .-")
 _HEX_BUILD = re.compile(r"[0-9a-fA-F]{7,40}")
 _UUID_BUILD = re.compile(
@@ -154,9 +163,7 @@ _UUID_BUILD = re.compile(
     r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 )
 _VERSION_BUILD = re.compile(r"v?\d+(?:\.\d+){1,3}(?:[-+][A-Za-z0-9.-]+)?")
-_UNSAFE_PATTERN = re.compile(
-    r"\([^)]*[+*][^)]*\)[+*{]|\\[1-9]|\([^)]*\|[^)]*\)[+*{]"
-)
+_UNSAFE_PATTERN = re.compile(r"\([^)]*[+*][^)]*\)[+*{]|\\[1-9]|\([^)]*\|[^)]*\)[+*{]")
 
 _BASE_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (_PRIVATE_KEY, _MARKER),
@@ -236,9 +243,7 @@ class Redactor:
         self._deny = frozenset(_normalize_key(key) for key in self._policy.deny_keys)
         self._allow = frozenset(_normalize_key(key) for key in self._policy.allow_keys)
         self._ip = (
-            self._policy.ip
-            if self._policy.ip in {"keep", "truncate", "remove"}
-            else "truncate"
+            self._policy.ip if self._policy.ip in {"keep", "truncate", "remove"} else "truncate"
         )
         patterns: list[tuple[re.Pattern[str], str]] = []
         for pattern in self._policy.patterns_add:
@@ -271,11 +276,14 @@ class Redactor:
             sensitive: set[str] = set()
             if isinstance(value, Mapping):
                 for key, item in value.items():
+                    raw_key = key if type(key) is str else _key_text(key)
+                    normalized_key = _normalize_key(raw_key)
                     if (
                         isinstance(item, str)
                         and item
-                        and isinstance(key, str)
-                        and key in self._deny
+                        and normalized_key in self._deny
+                        and normalized_key not in self._allow
+                        and not _is_safe_structural_key(raw_key, normalized_key)
                     ):
                         sensitive.add(item)
                 for key in _SENSITIVE_SOURCES:
@@ -318,14 +326,16 @@ class Redactor:
     ) -> set[str]:
         if depth > self._policy.max_depth:
             return found
-        if isinstance(value, Mapping):
+        if type(value) is dict or isinstance(value, Mapping):
             for key, item in value.items():
-                normalized = _normalize_key(_key_text(key))
+                raw = key if type(key) is str else _key_text(key)
+                normalized = _normalize_key(raw)
                 if (
                     normalized not in self._allow
+                    and not _is_safe_structural_key(raw, normalized)
                     and (
                         normalized in self._deny
-                        or _SENSITIVE_HINT.search(normalized)
+                        or any(hint in normalized for hint in _SENSITIVE_HINTS)
                     )
                     and isinstance(item, str)
                     and item
@@ -348,7 +358,18 @@ class Redactor:
         context.ops += 1
         if (context.ops == 1 or context.ops & 63 == 0) and _expired(context):
             return _MARKER
-        if value is None or isinstance(value, (bool, int, float)):
+        if value is None:
+            return value
+        value_type = type(value)
+        if value_type is bool or value_type is int or value_type is float:
+            return value
+        if value_type is str:
+            if safe:
+                return _truncate_string(value, self._policy.max_string, context)
+            return self._string(value, context)
+        if value_type is bytes or value_type is bytearray:
+            return {"__type__": value_type.__name__, "length": len(value)}
+        if isinstance(value, (bool, int, float)):
             return value
         if isinstance(value, str):
             if safe:
@@ -359,43 +380,57 @@ class Redactor:
         if depth > self._policy.max_depth:
             context.stats["truncated"] += 1
             return _MARKER
-        if isinstance(value, Mapping):
+        mapping = value if value_type is dict or isinstance(value, Mapping) else None
+        if mapping is not None:
             marker = id(value)
             if marker in context.seen:
                 return _MARKER
             context.seen.add(marker)
             result: dict[str, Any] = {}
             try:
-                for index, (key, item) in enumerate(value.items()):
+                for index, (key, item) in enumerate(mapping.items()):
                     if index >= self._policy.max_items:
                         result["__truncated__"] = "items"
                         context.stats["truncated"] += 1
                         break
-                    text_key = _key_text(key)
+                    text_key = key if type(key) is str else _key_text(key)
                     normalized = _normalize_key(text_key)
-                    if normalized in self._deny and normalized not in self._allow:
+                    structural = _is_safe_structural_key(text_key, normalized)
+                    if (
+                        normalized in self._deny
+                        and normalized not in self._allow
+                        and not structural
+                    ):
                         result[text_key] = _MARKER
                         context.stats["keys"] += 1
                     else:
-                        child_safe = (
-                            safe or normalized in _SAFE_STRUCTURAL_KEYS
-                        ) and not isinstance(
-                            item, (Mapping, list, tuple, set, frozenset)
-                        )
-                        result[text_key] = self._walk(
-                            item, context, depth + 1, child_safe
-                        )
+                        child_safe = (safe or structural) and isinstance(item, str)
+                        if child_safe:
+                            result[text_key] = _truncate_string(
+                                item, self._policy.max_string, context
+                            )
+                        else:
+                            result[text_key] = self._walk(item, context, depth + 1)
             finally:
                 context.seen.discard(marker)
             return result
-        if isinstance(value, (list, tuple, set, frozenset)):
+        sequence = (
+            value
+            if value_type is list
+            or value_type is tuple
+            or value_type is set
+            or value_type is frozenset
+            or isinstance(value, (list, tuple, set, frozenset))
+            else None
+        )
+        if sequence is not None:
             marker = id(value)
             if marker in context.seen:
                 return _MARKER
             context.seen.add(marker)
             items: list[Any] = []
             try:
-                for index, item in enumerate(value):
+                for index, item in enumerate(sequence):
                     if index >= self._policy.max_items:
                         items.append({"__truncated__": "items"})
                         context.stats["truncated"] += 1
@@ -433,26 +468,25 @@ class Redactor:
             context.stats["truncated"] += 1
         if len(scan) < 7:
             return _truncate_string(scan, self._policy.max_string, context)
-        if not self._patterns and 7 <= len(scan) <= 40 and (
-            _UUID_BUILD.fullmatch(scan)
-            or (
-                _HEX_BUILD.fullmatch(scan)
-                and any(character in "abcdefABCDEF" for character in scan)
+        if (
+            not self._patterns
+            and 7 <= len(scan) <= 40
+            and (
+                _UUID_BUILD.fullmatch(scan)
+                or (
+                    _HEX_BUILD.fullmatch(scan)
+                    and any(character in "abcdefABCDEF" for character in scan)
+                )
             )
         ):
             return _truncate_string(scan, self._policy.max_string, context)
-        digit_count = len(scan) - len(scan.translate(_NON_DIGITS))
+        digit_count = len(_DIGITS.findall(scan))
         lower = None
         if "PRIVATE KEY" in scan:
             scan = _replace(scan, _PRIVATE_KEY, _MARKER, context)
         if "eyJ" in scan:
             scan = _replace(scan, _JWT, _MARKER, context)
-        if (
-            "bearer" in scan
-            or "basic" in scan
-            or "Bearer" in scan
-            or "Basic" in scan
-        ):
+        if "bearer" in scan or "basic" in scan or "Bearer" in scan or "Basic" in scan:
             lower = scan.lower()
             scan = _replace(scan, _AUTH, r"\1 [Filtered]", context)
         if (
@@ -504,47 +538,35 @@ class Redactor:
             and _NINE_DIGITS.search(scan.translate(_NON_DIGIT_SEPARATORS)) is not None
         ):
             if digit_count >= 13:
-                scan = _replace_validated(
-                    scan, _CARD, _MARKER, _valid_card, context, "patterns"
-                )
+                scan = _replace_validated(scan, _CARD, _MARKER, _valid_card, context, "patterns")
             if "-" in scan:
-                scan = _replace_validated(
-                    scan, _SSN, _MARKER, _valid_ssn, context, "patterns"
-                )
+                scan = _replace_validated(scan, _SSN, _MARKER, _valid_ssn, context, "patterns")
             if digit_count >= 12:
                 scan = _replace_validated(
                     scan, _AADHAAR, _MARKER, _valid_aadhaar, context, "patterns"
                 )
             if digit_count >= 10:
-                scan = _replace_validated(
-                    scan, _PHONE, _MARKER, _valid_phone, context, "patterns"
-                )
+                scan = _replace_validated(scan, _PHONE, _MARKER, _valid_phone, context, "patterns")
                 scan = _replace_validated(
                     scan, _PHONE_PLAIN, _MARKER, _valid_phone, context, "patterns"
                 )
         if digit_count >= 1:
             has_upper = scan.lower() != scan
             if digit_count >= 4 and has_upper:
-                scan = _replace_validated(
-                    scan, _PAN, _MARKER, _valid_pan, context, "patterns"
-                )
+                scan = _replace_validated(scan, _PAN, _MARKER, _valid_pan, context, "patterns")
             if digit_count >= 2 and has_upper:
-                scan = _replace_validated(
-                    scan, _IBAN, _MARKER, _valid_iban, context, "patterns"
-                )
+                scan = _replace_validated(scan, _IBAN, _MARKER, _valid_iban, context, "patterns")
             if has_upper:
-                scan = _replace_validated(
-                    scan, _IFSC, _MARKER, _valid_ifsc, context, "patterns"
-                )
+                scan = _replace_validated(scan, _IFSC, _MARKER, _valid_ifsc, context, "patterns")
         if "@" in scan:
             scan = _replace(scan, _EMAIL, _MARKER, context)
-            scan = _replace_validated(
-                scan, _UPI, _MARKER, _valid_upi, context, "patterns"
-            )
+            scan = _replace_validated(scan, _UPI, _MARKER, _valid_upi, context, "patterns")
         if digit_count and ("." in scan or ":" in scan):
             scan = self._redact_ips(scan, context)
-        if self._policy.entropy and len(scan) >= 20 and (
-            digit_count or any(character in scan for character in "+/_=-")
+        if (
+            self._policy.entropy
+            and len(scan) >= 20
+            and (digit_count or any(character in scan for character in "+/_=-"))
         ):
             scan = self._redact_entropy(scan, context)
         return _truncate_string(scan, self._policy.max_string, context)
@@ -674,9 +696,7 @@ def _redact_userinfo(text: str, context: _Context) -> str:
         if marker < 0:
             break
         start = marker
-        while start > 0 and (
-            text[start - 1].isalnum() or text[start - 1] in "+.-"
-        ):
+        while start > 0 and (text[start - 1].isalnum() or text[start - 1] in "+.-"):
             start -= 1
         if start == marker or not text[start].isalpha():
             cursor = marker + 3
@@ -685,11 +705,7 @@ def _redact_userinfo(text: str, context: _Context) -> str:
         if at < 0:
             break
         authority = text[marker + 3 : at]
-        if (
-            not authority
-            or "/" in authority
-            or any(character.isspace() for character in authority)
-        ):
+        if not authority or "/" in authority or any(character.isspace() for character in authority):
             cursor = marker + 3
             continue
         pieces.append(text[last:start])
@@ -798,8 +814,7 @@ def _valid_iban(text: str) -> bool:
         return False
     rearranged = compact[4:] + compact[:4]
     digits = "".join(
-        str(ord(character) - 55) if character.isalpha() else character
-        for character in rearranged
+        str(ord(character) - 55) if character.isalpha() else character for character in rearranged
     )
     return digits.isdigit() and int(digits) % 97 == 1
 
@@ -846,9 +861,7 @@ def _entropy(token: str) -> float:
     for character in token:
         counts[character] = counts.get(character, 0) + 1
     length = len(token)
-    return -sum(
-        (count / length) * math.log2(count / length) for count in counts.values()
-    )
+    return -sum((count / length) * math.log2(count / length) for count in counts.values())
 
 
 def _pattern_is_safe(pattern: str) -> bool:
@@ -860,6 +873,10 @@ def _pattern_is_safe(pattern: str) -> bool:
 @lru_cache(maxsize=1024)
 def _normalize_key(key: str) -> str:
     return "".join(character for character in key.lower() if character.isalnum())
+
+
+def _is_safe_structural_key(raw: str, normalized: str) -> bool:
+    return normalized in _SAFE_STRUCTURAL_KEYS or raw.lower() in {"session_id", "sid"}
 
 
 def _truncate_string(text: str, limit: int, context: _Context) -> str:

@@ -8,8 +8,84 @@ Entries are newest first and describe work landed in this repository.
 
 ## Unreleased
 
+No unreleased changes.
+
+## [1.5.3] - 2026-12-13
+
 ### Added
 
+- Adaptive queue compaction stores large pending events as raw deflate frames
+  after the queue reaches `queue_compact_after`, reducing realistic error-event
+  backlog memory by more than 10x while leaving small messages uncompressed.
+  `queue_encoding`, `queue_compact_after`, `queue_compact_min_bytes` and
+  `queue_wait_sample_limit` are configurable, and `transport.stats()` exposes
+  compression counters.
+- Envelope batches serialize each item once and reuse the encoded body across
+  size checks, retries and compression fallbacks.
+- Source bundles now carry a `MANIFEST.json` SHA-256 map, `verify_source_bundle()`
+  validates clean, missing, mismatched and extra files, `strelton sourcebundle
+  --verify` reports the result, and the publish workflow fails on verification
+  failure.
+- In-app frames include CODEOWNERS owners resolved with last-match-wins rules,
+  and events include `commit.id` when the release is a 40/64-character git SHA.
+- `init(event_processors=[...])` runs global processors before `before_send`;
+  a processor may drop an event by returning `None`.
+- `hook_timeout` bounds slow `before_send`, `before_send_transaction`,
+  `before_breadcrumb` and event-processor callbacks, keeps the original event
+  on timeout, and contains callback exceptions.
+- Auto-instrumentation now covers every supported framework: BlackSheep,
+  Pyramid, CherryPy, Hug, Robyn and Reflex join Django, Flask, FastAPI,
+  Starlette, Bottle, Falcon, Quart, Litestar, aiohttp, Tornado, Sanic, Celery
+  and SQLAlchemy.
+- The Sentry compatibility layer exposes common `sentry_sdk` submodules
+  (`api`, `client`, `envelope`, `hub`, `monitor`, `scope`, `serializer`,
+  `spotlight`, `tracing`, `utils`) and emits the standard
+  `application/x-sentry-envelope` media type.
+- Async exception reports include the task name, await chain and cancelled or
+  un-awaited task details.
+- Client-side grouping normalizes numbers and opaque IDs so equivalent
+  messages group together.
+- Breadcrumb sources now include console output and queue operations, and
+  crash-file delivery attaches recent breadcrumbs.
+
+- Durable outage recovery: `close()`, `atexit`, SIGTERM and SIGINT hand the
+  remaining backlog to a dedicated spool thread, so a 10,000-event outage is
+  preserved and replayed after restart without dropping events. Capture never
+  performs disk I/O on the calling thread.
+- Auto-hooks for Bottle, Falcon, Quart, Litestar, aiohttp, Sanic and Tornado at
+  `init()`, alongside the existing Django, Flask, FastAPI, Starlette, Celery and
+  SQLAlchemy hooks. Explicit wrappers remain available, and `strelton verify
+  --framework` recognizes every auto-hooked framework.
+- A process-isolated soak harness that keeps the HTTP sink in a child process
+  and reports producer RSS, peak RSS and approximate USS for six-hour memory
+  runs. The regular suite includes a short smoke test.
+- Transport diagnostics for `batches`, `full_batches`, `partial_batches`,
+  `partial_batch_reasons`, `spool_handoff`, `admitted` and `send_balanced`.
+- `init(strict=True)` raises configuration errors instead of silently
+  disabling the SDK, for CI and tests.
+- Source-context redaction now covers credential-shaped values in `pre_context`,
+  `context_line` and `post_context` before transport.
+- Stage 5 cloud production readiness: persistent tenants, projects and audit
+  entries; tenant export, exact-confirmation deletion, project deletion and
+  retention purge; per-project rate limiting; request IDs; a non-root container
+  image, Compose file and Kubernetes manifests; and a concurrent load/restart
+  proof.
+- A Stage 4 Strelton Cloud control plane: US and EU regions with pinned
+  tenants, tenant admin tokens, project ingest keys, tenant-scoped SQLite event
+  storage, idempotent ingest, free/team/enterprise retention tiers and a
+  standard-library HTTP API. The `strelton cloud serve` command starts it
+  locally.
+- A deterministic delivery proof with a virtual clock, seeded fake network,
+  controlled producer/worker threads and a fork check. It runs the production
+  transport, asserts exact event accounting and a bounded flush, and is wired
+  into pull-request CI plus a nightly one-million-seed workflow.
+- A performance regression gate covering capture latency (including p99.9),
+  exception payload size, cold import and init, local-sink throughput and RSS
+  growth. It compares
+  against committed thresholds, appends JSONL history and publishes a markdown
+  history page as a CI artifact.
+- Release checklist, canary and rollback policies, a release-candidate
+  validator and a trusted-publishing workflow that defaults to TestPyPI.
 - A fresh-process Strelton/reference SDK parity harness with corrected
   exception classification, reference SDK 3.1 nested spans, isolated soak
   counters, full worker tracebacks, per-phase event accounting, repeated fair
@@ -19,11 +95,60 @@ Entries are newest first and describe work landed in this repository.
   capture overhead, worker-count scaling for both SDKs, and steady-state memory
   with a bounded queue and draining local transport.
 
+### Changed
+
+- Capture skips fingerprinting when dedupe is disabled and uses exact-type
+  dispatch in redaction, cutting benchmark capture p50 from 0.0755 ms to
+  about 0.056-0.058 ms and raising throughput from about 14.4k to 18-20k
+  events/s.
+
 ### Fixed
 
+- `close()` clears the isolation scope so attachments and request context do
+  not leak into a later `init()` in the same process.
+- The dependency import timer uses a PEP 451 meta-path finder instead of
+  replacing `builtins.__import__`; the finder is removed on exit and guards
+  against recursive wrapping when another Strelton finder is installed.
+- Sentry migration now has an API facade at `strelton.compat.sentry_sdk` for
+  common `init`, capture, scope, breadcrumb, transaction, span, flush and close
+  names, with mapping for the common Sentry options and integration class
+  names. The source importer remains the permanent rewrite path.
+- Package metadata now uses the SPDX `license = "MIT"` expression and
+  `license-files = ["LICENSE"]`; built wheels emit `License-Expression: MIT`.
+- Strelton Cloud publishes an OpenAPI 3.1 document at
+  `GET /api/v1/openapi.json`, covering tenant, project, ingest, audit and
+  lifecycle routes with admin, ingest and bearer schemes.
+- An outage at shutdown no longer loses the memory backlog when a durable spool
+  is configured. Close reports `spool_preserved`, `memory_only`, `durable` and
+  `lossless`, and counts every event that cannot be saved.
+- Source context no longer leaks AWS keys, database URLs, JWTs, client secrets
+  or passwords.
+- `strelton doctor` returns a structured `config_error` for an invalid DSN
+  instead of raising a traceback. The CLI prints one actionable error line
+  unless `--verbose` is passed.
+- `flush_report()` reports zero pending and in-flight work after a successful
+  flush, including the spool handoff queue.
+- Transport statistics no longer count a preserved in-flight event as both
+  queued and in flight. `flush_report()` and `close()` use the same exact
+  accounting, and close waits for workers before recording shutdown drops.
+- `drop_oldest` queue overflow no longer counts an already admitted event as a
+  second rejection; it is recorded as a drop, so `generated == admitted +
+  rejected` still holds.
+- Transport requests now carry the DSN ingest key as `X-Strelton-Key`, matching
+  the relay and cloud ingest contract. The key is excluded from
+  `TransportConfig` repr output.
 - Entropy redaction preserves ordinary hyphenated text and source paths while
   still removing credential-shaped values. A deadline hit during redaction
   retries once instead of dropping the whole event under load.
+
+### Removed
+
+- `strelton.cloud.billing` and `strelton.cloud.payments`, including usage
+  metering, quotas, overage pricing, invoices, payment records and signed
+  payment webhooks. `strelton.cloud.plans` keeps only retention tiers, and the
+  HTTP API, OpenAPI document, SQLite schema, tests, deployment manifests and
+  docs no longer expose billing or payment routes. See ADR
+  `0099-remove-cloud-billing-payments.md`.
 
 ## [1.5.2] - 2026-12-13
 

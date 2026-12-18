@@ -105,6 +105,7 @@ def read_crash_files(crash_dir: Optional[Path] = None) -> list[tuple[Path, str]]
 
 def deliver_crash_files(crash_dir: Optional[Path] = None) -> int:
     from strelton._facade import capture_event
+    from strelton.core.breadcrumbs import get_breadcrumbs
 
     delivered = 0
     for path, text in read_crash_files(crash_dir):
@@ -119,6 +120,7 @@ def deliver_crash_files(crash_dir: Optional[Path] = None) -> int:
             "threads": parsed["threads"],
             "truncated": parsed["truncated"],
             "crash_file": path.name,
+            "breadcrumbs": [dict(item) for item in get_breadcrumbs()],
         }
         event_id = capture_event(event)
         if event_id is None:

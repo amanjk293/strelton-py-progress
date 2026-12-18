@@ -16,7 +16,10 @@ def _dsn() -> str:
 @pytest.fixture()
 def events():
     import strelton
+    from strelton.integrations import frameworks_auto
 
+    frameworks_auto._DONE.clear()
+    frameworks_auto._DISABLED.clear()
     captured: list[dict] = []
     strelton.init(
         dsn=_dsn(),
@@ -625,3 +628,125 @@ def test_every_event_has_transaction(events):
     ]
     assert len(captured) == 2
     assert all(event.get("transaction") for event in captured)
+
+
+def test_bottle_auto_hook(events):
+    bottle = pytest.importorskip("bottle")
+
+    app = bottle.Bottle()
+
+    @app.route("/boom")
+    def boom():
+        raise RuntimeError("boom")
+
+    assert _wsgi(app, "/boom") == 500
+    assert len(_errors(events)) == 1
+    _assert_error_contract(events, "bottle", "/boom")
+
+
+def test_falcon_auto_hook(events):
+    falcon = pytest.importorskip("falcon")
+
+    app = falcon.App() if hasattr(falcon, "App") else falcon.API()
+
+    class Boom:
+        def on_get(self, request, response):
+            raise RuntimeError("boom")
+
+    app.add_route("/boom", Boom())
+    assert _wsgi(app, "/boom") == 500
+    assert len(_errors(events)) == 1
+    _assert_error_contract(events, "falcon", "/boom")
+
+
+def test_quart_auto_hook(events):
+    pytest.importorskip("quart")
+    from quart import Quart
+
+    app = Quart("auto")
+
+    @app.route("/boom")
+    async def boom():
+        raise RuntimeError("boom")
+
+    assert _asgi(app, "/boom") == 500
+    assert len(_errors(events)) == 1
+    _assert_error_contract(events, "quart", "/boom")
+
+
+def test_litestar_auto_hook(events):
+    pytest.importorskip("litestar")
+    from litestar import Litestar, get
+
+    @get("/boom")
+    async def boom() -> str:
+        raise RuntimeError("boom")
+
+    app = Litestar([boom])
+    assert _asgi(app, "/boom") == 500
+    assert len(_errors(events)) == 1
+    _assert_error_contract(events, "litestar", "/boom")
+
+
+def test_aiohttp_auto_hook(events):
+    pytest.importorskip("aiohttp")
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+
+    async def boom(request):
+        raise RuntimeError("boom")
+
+    async def run():
+        app = web.Application()
+        app.router.add_get("/boom", boom)
+        async with TestClient(TestServer(app)) as client:
+            return (await client.get("/boom")).status
+
+    assert asyncio.run(run()) == 500
+    assert len(_errors(events)) == 1
+    _assert_error_contract(events, "aiohttp", "/boom")
+
+
+def test_sanic_auto_hook(events):
+    pytest.importorskip("sanic")
+    pytest.importorskip("sanic_testing")
+    from sanic import Sanic
+
+    app = Sanic("auto")
+
+    @app.get("/boom")
+    async def boom(request):
+        raise RuntimeError("boom")
+
+    _, response = app.test_client.get("/boom")
+    assert response.status == 500
+    assert len(_errors(events)) == 1
+    _assert_error_contract(events, "sanic", "/boom")
+
+
+def test_tornado_auto_hook(events):
+    pytest.importorskip("tornado")
+    import tornado.httpclient
+    import tornado.httpserver
+    import tornado.web
+
+    class Boom(tornado.web.RequestHandler):
+        async def get(self):
+            raise RuntimeError("boom")
+
+    app = tornado.web.Application([("/boom", Boom)])
+
+    async def run():
+        server = tornado.httpserver.HTTPServer(app)
+        server.listen(0, address="127.0.0.1")
+        port = next(iter(server._sockets.values())).getsockname()[1]
+        client = tornado.httpclient.AsyncHTTPClient()
+        response = await client.fetch(
+            f"http://127.0.0.1:{port}/boom", raise_error=False
+        )
+        server.stop()
+        return response.code
+
+    assert asyncio.run(run()) == 500
+    assert len(_errors(events)) == 1
+    _assert_error_contract(events, "tornado", "/boom")

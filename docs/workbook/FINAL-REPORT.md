@@ -1,6 +1,6 @@
 # FINAL REPORT — STRELTON-PY
 
-Version: `1.4.0`
+Version: `1.5.2`
 
 Release status: complete. The validation below is recorded at release time.
 
@@ -11,34 +11,34 @@ compatibility matrix.
 
 | Metric | Value |
 |---|---|
-| Tracked plan items | 170 |
-| Done plan items | 170 |
+| Tracked plan items | 196 |
+| Done plan items | 196 |
 | Capabilities in workbook | 204 |
 | Workbook drills | 108 |
 | Executed drills | 123 |
-| Public runtime symbols | 728 |
-| Runtime modules | 225 |
-| ADRs | 95 |
-| Evidence documents | 95 |
+| Public runtime symbols | 943 |
+| Runtime modules | 306 |
+| ADRs | 98 |
+| Evidence files | 1602 |
 | Edge cases covered | 53 of 54 |
 | Edge cases simulated | 1 |
 | Edge cases partial | 0 |
-| Open risk entries | 128 |
+| Open risk entries | 127 |
 
 ## Compatibility
 
 | Interpreter | Version | Modules | Status |
 |---|---|---:|---|
-| CPython | 3.9.25 | 216 | proven |
-| CPython | 3.10.22 | 216 | proven |
-| CPython | 3.11.18 | 216 | proven |
-| CPython | 3.12.16 | 216 | proven |
-| CPython | 3.13.15 | 216 | proven |
-| CPython free-threaded | 3.13.18 | 216 | proven |
-| CPython | 3.14.10 | 216 | proven |
-| CPython free-threaded | 3.14.10 | 216 | proven |
-| CPython | 3.15.2 | 216 | proven |
-| CPython free-threaded | 3.15.2 | 216 | proven |
+| CPython | 3.9.25 | 306 | proven |
+| CPython | 3.10.22 | 306 | proven |
+| CPython | 3.11.18 | 306 | proven |
+| CPython | 3.12.16 | 306 | proven |
+| CPython | 3.13.15 | 306 | proven |
+| CPython free-threaded | 3.13.18 | 306 | proven |
+| CPython | 3.14.10 | 306 | proven |
+| CPython free-threaded | 3.14.10 | 306 | proven |
+| CPython | 3.15.2 | 306 | proven |
+| CPython free-threaded | 3.15.2 | 306 | proven |
 
 ## Verification
 
@@ -61,7 +61,7 @@ compatibility matrix.
 
 ## Owner-run validation
 
-These activities are tracked outside the 1.4.0 release gate and do not
+These activities are tracked outside the 1.5.2 release gate and do not
 block the shipped artifacts.
 
 - Seven-day soak: resumable harness and two-minute smoke are complete;

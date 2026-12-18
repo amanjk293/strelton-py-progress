@@ -10,6 +10,7 @@ _lock = threading.Lock()
 _callbacks: list[Callable[[str], None]] = []
 _finder: _CallbackFinder | None = None
 _local = threading.local()
+_finding = threading.local()
 
 
 def _notify(name: str) -> None:
@@ -57,6 +58,20 @@ class _CallbackLoader(importlib.abc.Loader):
 
 class _CallbackFinder(importlib.abc.MetaPathFinder):
     def find_spec(
+        self,
+        fullname: str,
+        path: Any = None,
+        target: Any = None,
+    ) -> Any:
+        if getattr(_finding, "active", False):
+            return None
+        _finding.active = True
+        try:
+            return self._find_spec(fullname, path, target)
+        finally:
+            _finding.active = False
+
+    def _find_spec(
         self,
         fullname: str,
         path: Any = None,

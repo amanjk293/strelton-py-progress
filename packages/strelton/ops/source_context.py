@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import linecache
 import os
 import sysconfig
@@ -124,6 +126,7 @@ def create_source_bundle(
     if created:
         os.chmod(parent, 0o700)
     files: list[str] = []
+    digests: dict[str, str] = {}
     total = 0
     with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
         for path in paths:
@@ -135,8 +138,7 @@ def create_source_bundle(
                 if candidate.is_symlink() or not candidate.is_file():
                     continue
                 if any(
-                    part in {".venv", "venv", "node_modules", "__pycache__"}
-                    or part.startswith(".")
+                    part in {".venv", "venv", "node_modules", "__pycache__"} or part.startswith(".")
                     for part in candidate.parts
                 ):
                     continue
@@ -153,9 +155,47 @@ def create_source_bundle(
                 arcname = _arcname(candidate, root)
                 bundle.writestr(arcname, data)
                 files.append(arcname)
+                digests[arcname] = hashlib.sha256(data).hexdigest()
                 total += len(data)
+        bundle.writestr(
+            "MANIFEST.json",
+            json.dumps(
+                {"version": 1, "files": digests},
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8"),
+        )
     os.chmod(output, 0o600)
     return BundleResult(output, tuple(files), total)
+
+
+def verify_source_bundle(path: Path) -> dict[str, Any]:
+    path = Path(path)
+    try:
+        with zipfile.ZipFile(path) as bundle:
+            names = set(bundle.namelist())
+            if "MANIFEST.json" not in names:
+                return {"ok": False, "error": "manifest missing", "files": 0}
+            manifest = json.loads(bundle.read("MANIFEST.json").decode("utf-8"))
+            expected = manifest.get("files", {})
+            if not isinstance(expected, dict):
+                return {"ok": False, "error": "manifest invalid", "files": 0}
+            missing = sorted(name for name in expected if name not in names)
+            mismatched = sorted(
+                name
+                for name, digest in expected.items()
+                if name in names and hashlib.sha256(bundle.read(name)).hexdigest() != digest
+            )
+            extra = sorted(names - set(expected) - {"MANIFEST.json"})
+    except (OSError, ValueError, zipfile.BadZipFile) as exc:
+        return {"ok": False, "error": str(exc), "files": 0}
+    return {
+        "ok": not missing and not mismatched and not extra,
+        "files": len(expected),
+        "missing": missing,
+        "mismatched": mismatched,
+        "extra": extra,
+    }
 
 
 def _arcname(path: Path, root: Path) -> str:
@@ -186,4 +226,5 @@ __all__ = [
     "capture_locals",
     "capture_source_context",
     "create_source_bundle",
+    "verify_source_bundle",
 ]

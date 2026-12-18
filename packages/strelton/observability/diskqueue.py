@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 import threading
@@ -33,6 +34,13 @@ class DiskQueue:
         init=False,
         repr=False,
     )
+    _count: int = field(default=0, init=False, repr=False)
+    _bytes: int = field(default=0, init=False, repr=False)
+    _files_cache: Optional[list[Path]] = field(
+        default=None,
+        init=False,
+        repr=False,
+    )
 
     def __post_init__(self) -> None:
         if self.max_events < 1:
@@ -60,10 +68,9 @@ class DiskQueue:
         if self.cipher is not None:
             raw = self.cipher[0](raw)
         with self._lock:
-            files = self._files()
-            if len(files) >= self.max_events:
+            if self._count >= self.max_events:
                 raise DiskQueueError("disk queue is full")
-            if sum(path.stat().st_size for path in files) + len(raw) > self.max_bytes:
+            if self._bytes + len(raw) > self.max_bytes:
                 raise DiskQueueError("disk queue byte limit reached")
             identifier = f"{time.time_ns():020d}-{uuid.uuid4().hex[:12]}"
             target = self.path / f"{identifier}{_SUFFIX}"
@@ -74,6 +81,10 @@ class DiskQueue:
             os.replace(temporary, target)
             if self.fsync:
                 _sync_dir(self.path)
+            self._count += 1
+            self._bytes += len(raw)
+            if self._files_cache is not None:
+                self._files_cache.append(target)
         return identifier
 
     def peek(self, limit: int = 10) -> list[QueueItem]:
@@ -99,9 +110,15 @@ class DiskQueue:
         path = self.path / f"{identifier}{_SUFFIX}"
         with self._lock:
             try:
+                size = path.stat().st_size
                 path.unlink()
             except FileNotFoundError:
                 return False
+            self._count = max(0, self._count - 1)
+            self._bytes = max(0, self._bytes - size)
+            if self._files_cache is not None:
+                with contextlib.suppress(ValueError):
+                    self._files_cache.remove(path)
             if self.fsync:
                 _sync_dir(self.path)
         return True
@@ -114,6 +131,7 @@ class DiskQueue:
             except OSError:
                 continue
             removed += 1
+        self._refresh()
         return removed
 
     def purge(self) -> int:
@@ -125,27 +143,38 @@ class DiskQueue:
                 except OSError:
                     continue
                 removed += 1
+            self._count = 0
+            self._bytes = 0
+            self._files_cache = []
             if self.fsync:
                 _sync_dir(self.path)
         return removed
 
     def stats(self) -> dict[str, int]:
         with self._lock:
-            files = self._files()
             return {
-                "events": len(files),
-                "bytes": sum(path.stat().st_size for path in files),
+                "events": self._count,
+                "bytes": self._bytes,
             }
 
     def close(self) -> None:
         return None
 
-    def _files(self) -> list[Path]:
-        return sorted(
+    def _refresh(self) -> None:
+        files = sorted(
             path
             for path in self.path.glob(f"*{_SUFFIX}")
             if path.is_file()
         )
+        self._files_cache = files
+        self._count = len(files)
+        self._bytes = sum(path.stat().st_size for path in files)
+
+    def _files(self) -> list[Path]:
+        if self._files_cache is None:
+            self._refresh()
+        assert self._files_cache is not None
+        return self._files_cache
 
 
 def _sync_file(path: Path) -> None:

@@ -384,12 +384,14 @@ def install_tornado() -> None:
             )
         return original(self, typ, value, tb)
 
+    log_exception._strelton_auto = True
     tornado.web.RequestHandler.log_exception = log_exception
     _mark_instrumented("tornado")
 
 
 def install_sanic(app: Any) -> None:
-    if _app_instrumented(app):
+    ctx = getattr(app, "ctx", None)
+    if getattr(ctx, "_strelton_sanic", False) or _app_instrumented(app):
         return
     if not hasattr(app, "exception"):
         return
@@ -407,6 +409,8 @@ def install_sanic(app: Any) -> None:
             )
         return app.error_handler.default(request, exc)
 
+    if ctx is not None:
+        ctx._strelton_sanic = True
     _mark_app_instrumented(app)
     _mark_instrumented("sanic")
 
@@ -692,10 +696,26 @@ def instrument_framework(
             app, handler=handler, tracing=tracing, slow_ms=slow_ms
         )
     if name == "robyn":
+        if callable(app) and not hasattr(app, "start"):
+            return ASGIMiddleware(
+                app,
+                handler=handler,
+                framework=name,
+                tracing=tracing,
+                slow_ms=slow_ms,
+            )
         return robyn_instrument(
             app, handler=handler, tracing=tracing, slow_ms=slow_ms
         )
     if name == "reflex":
+        if callable(app) and not hasattr(app, "api_transformer"):
+            return ASGIMiddleware(
+                app,
+                handler=handler,
+                framework=name,
+                tracing=tracing,
+                slow_ms=slow_ms,
+            )
         return reflex_instrument(
             app, handler=handler, tracing=tracing, slow_ms=slow_ms
         )
@@ -810,6 +830,7 @@ def aiohttp_middleware(
         finally:
             _finish(event, span, started, on_event)
 
+    middleware._strelton_auto = True
     return middleware
 
 
@@ -847,12 +868,15 @@ def sanic_instrument(
     tracing: Optional[bool] = None,
 ) -> Any:
     install_sanic(app)
+    if getattr(getattr(app, "ctx", None), "_strelton_middleware", False):
+        return app
     request_middleware, response_middleware = sanic_middleware(
         handler=handler,
         tracing=tracing,
     )
     app.register_middleware(request_middleware, "request")
     app.register_middleware(response_middleware, "response")
+    app.ctx._strelton_middleware = True
     return app
 
 
