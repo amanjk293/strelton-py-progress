@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Seed deterministic failures and score the diagnostic facts in each event."""
 
 from __future__ import annotations
 
 import argparse
+import builtins
 import json
 from collections.abc import Callable
 from typing import Any
@@ -26,7 +26,7 @@ def _raise_key_error() -> None:
 
 def _raise_attribute_error() -> None:
     response = None
-    response.status_code
+    _ = response.status_code
 
 
 def _raise_value_error() -> None:
@@ -36,7 +36,8 @@ def _raise_value_error() -> None:
 
 def _raise_file_error() -> None:
     path = "/tmp/strelton-does-not-exist/config.yml"
-    open(path, encoding="utf-8")
+    with open(path, encoding="utf-8"):
+        pass
 
 
 def _raise_type_error() -> None:
@@ -55,7 +56,10 @@ def _raise_chained() -> None:
 
 def _raise_group() -> None:
     errors = [ValueError("first"), TypeError("second")]
-    raise ExceptionGroup("batch failed", errors)
+    group = getattr(builtins, "ExceptionGroup", None)
+    if group is None:
+        raise RuntimeError("batch failed: first; second")
+    raise group("batch failed", errors)
 
 
 def _raise_with_breadcrumbs() -> None:
@@ -132,7 +136,10 @@ def _has_source(event: dict[str, Any]) -> bool:
 
 
 def _has_locals(event: dict[str, Any]) -> bool:
-    return any(isinstance(frame.get("locals"), dict) and frame["locals"] for frame in _frames(event))
+    return any(
+        isinstance(frame.get("locals"), dict) and frame["locals"]
+        for frame in _frames(event)
+    )
 
 
 def _has_breadcrumb(event: dict[str, Any]) -> bool:
@@ -223,7 +230,10 @@ def main() -> int:
     if args.json:
         print(json.dumps(result, indent=2))
     else:
-        print(f"{result['passed']}/{result['total']} diagnostic scenarios passed ({result['profile']})")
+        print(
+            f"{result['passed']}/{result['total']} diagnostic scenarios passed "
+            f"({result['profile']})"
+        )
         for row in result["scenarios"]:
             mark = "ok" if row["passed"] else "miss"
             print(f"  {mark:4} {row['scenario']}: {row['type']}")

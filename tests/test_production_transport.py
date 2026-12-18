@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import socket
 import threading
@@ -24,10 +25,8 @@ class _FaultHandler(BaseHTTPRequestHandler):
         type(self).requests += 1
         if type(self).resets > 0:
             type(self).resets -= 1
-            try:
+            with contextlib.suppress(OSError):
                 self.connection.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
             self.connection.close()
             return
         status = type(self).statuses.pop(0) if type(self).statuses else 200
@@ -54,7 +53,7 @@ class _FaultSink:
     def endpoint(self) -> str:
         return f"http://127.0.0.1:{self.httpd.server_address[1]}/api/1/envelope/"
 
-    def __enter__(self) -> "_FaultSink":
+    def __enter__(self) -> _FaultSink:
         self.thread.start()
         return self
 
@@ -68,7 +67,9 @@ class _FaultSink:
         return _FaultHandler.accepted
 
 
-def _transport(endpoint: str, *, retries: int = 5, batch_size: int = 1, workers: int = 1) -> Transport:
+def _transport(
+    endpoint: str, *, retries: int = 5, batch_size: int = 1, workers: int = 1
+) -> Transport:
     return Transport(
         TransportConfig(
             endpoint=endpoint,

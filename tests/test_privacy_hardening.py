@@ -39,9 +39,12 @@ class _WireSink:
 
     @property
     def endpoint(self) -> str:
-        return f"http://bra_test_{'a' * 24}@127.0.0.1:{self.httpd.server_address[1]}/api/1/envelope/"
+        return (
+            f"http://bra_test_{'a' * 24}@127.0.0.1:"
+            f"{self.httpd.server_address[1]}/api/1/envelope/"
+        )
 
-    def __enter__(self) -> "_WireSink":
+    def __enter__(self) -> _WireSink:
         self.thread.start()
         return self
 
