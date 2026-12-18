@@ -58,6 +58,11 @@ def test_committed_soak_summary_passes_the_gate() -> None:
     assert all(check["ok"] for check in checks), checks
 
 
+def test_slow_sink_limit_stays_strict_on_quiet_hosts() -> None:
+    assert release_gate._slow_p999_limit(0.04) == 0.25
+    assert release_gate._slow_p999_limit(0.08) == 0.4
+
+
 def test_doctor_gate_has_an_actionable_next_step() -> None:
     check = release_gate._doctor_gate()
     assert check["ok"] is True, check
