@@ -108,6 +108,25 @@ jobs:
           tests/test_migrate.py
 
 
+  ultimate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pytest fastapi httpx
+      - name: Run full ultimate parity, transport, privacy and lifecycle suite
+        env:
+          PYTHONPATH: packages:tools
+          STRELTON_ULTIMATE_FULL: "1"
+        run: python -m pytest -q tests/test_ultimate.py
+
+
   simulator-canary:
     runs-on: ubuntu-latest
     timeout-minutes: 15
