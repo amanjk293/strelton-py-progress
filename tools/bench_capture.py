@@ -143,6 +143,12 @@ def _run(
         "balanced": report["balanced"],
         "unaccounted": report["unaccounted"],
         "lossless": report["lossless"],
+        "batches": report["batches"],
+        "full_batches": report["full_batches"],
+        "partial_batches": report["partial_batches"],
+        "partial_batch_reasons": report["partial_batch_reasons"],
+        "batch_fill_ratio": report["batch_fill_ratio"],
+        "concurrency_limit": report["concurrency_limit"],
         "accounting": telemetry["accounting"],
     }
 

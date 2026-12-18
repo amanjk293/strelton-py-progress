@@ -580,6 +580,7 @@ class Transport:
         result["partial_batches"] = stats["partial_batches"]
         result["partial_batch_reasons"] = stats["partial_batch_reasons"]
         result["batch_fill_ratio"] = stats["batch_fill_ratio"]
+        result["concurrency_limit"] = stats["concurrency_limit"]
         result["accounted"] = stats["accounted"]
         result["unaccounted"] = stats["unaccounted"]
         result["balanced"] = stats["balanced"]
