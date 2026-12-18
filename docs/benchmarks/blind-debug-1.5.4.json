@@ -1,0 +1,234 @@
+{
+  "strict": {
+    "profile": "strict",
+    "passed": 6,
+    "total": 12,
+    "score": 0.5,
+    "scenarios": [
+      {
+        "scenario": "zero_division",
+        "passed": false,
+        "type": "ZeroDivisionError",
+        "has_source": false,
+        "has_locals": false,
+        "has_breadcrumbs": false,
+        "root_cause": "ZeroDivisionError"
+      },
+      {
+        "scenario": "key_error",
+        "passed": false,
+        "type": "KeyError",
+        "has_source": false,
+        "has_locals": false,
+        "has_breadcrumbs": false,
+        "root_cause": "KeyError"
+      },
+      {
+        "scenario": "attribute_error",
+        "passed": false,
+        "type": "AttributeError",
+        "has_source": false,
+        "has_locals": false,
+        "has_breadcrumbs": false,
+        "root_cause": "AttributeError"
+      },
+      {
+        "scenario": "value_error",
+        "passed": false,
+        "type": "ValueError",
+        "has_source": false,
+        "has_locals": false,
+        "has_breadcrumbs": false,
+        "root_cause": "ValueError"
+      },
+      {
+        "scenario": "file_error",
+        "passed": false,
+        "type": "FileNotFoundError",
+        "has_source": false,
+        "has_locals": false,
+        "has_breadcrumbs": false,
+        "root_cause": "FileNotFoundError"
+      },
+      {
+        "scenario": "type_error",
+        "passed": false,
+        "type": "TypeError",
+        "has_source": false,
+        "has_locals": false,
+        "has_breadcrumbs": false,
+        "root_cause": "TypeError"
+      },
+      {
+        "scenario": "chained",
+        "passed": true,
+        "type": "RuntimeError",
+        "has_source": false,
+        "has_locals": false,
+        "has_breadcrumbs": false,
+        "root_cause": "KeyError"
+      },
+      {
+        "scenario": "exception_group",
+        "passed": true,
+        "type": "ExceptionGroup",
+        "has_source": false,
+        "has_locals": false,
+        "has_breadcrumbs": false,
+        "root_cause": "ExceptionGroup"
+      },
+      {
+        "scenario": "breadcrumbs",
+        "passed": true,
+        "type": "RuntimeError",
+        "has_source": false,
+        "has_locals": false,
+        "has_breadcrumbs": true,
+        "root_cause": "RuntimeError"
+      },
+      {
+        "scenario": "custom_extra",
+        "passed": true,
+        "type": "RuntimeError",
+        "has_source": false,
+        "has_locals": false,
+        "has_breadcrumbs": false,
+        "root_cause": "RuntimeError"
+      },
+      {
+        "scenario": "request_context",
+        "passed": true,
+        "type": "RuntimeError",
+        "has_source": false,
+        "has_locals": false,
+        "has_breadcrumbs": false,
+        "root_cause": "RuntimeError"
+      },
+      {
+        "scenario": "release_context",
+        "passed": true,
+        "type": "RuntimeError",
+        "has_source": false,
+        "has_locals": false,
+        "has_breadcrumbs": false,
+        "root_cause": "RuntimeError"
+      }
+    ]
+  },
+  "recommended": {
+    "profile": "recommended",
+    "passed": 12,
+    "total": 12,
+    "score": 1.0,
+    "scenarios": [
+      {
+        "scenario": "zero_division",
+        "passed": true,
+        "type": "ZeroDivisionError",
+        "has_source": true,
+        "has_locals": true,
+        "has_breadcrumbs": false,
+        "root_cause": "ZeroDivisionError"
+      },
+      {
+        "scenario": "key_error",
+        "passed": true,
+        "type": "KeyError",
+        "has_source": true,
+        "has_locals": true,
+        "has_breadcrumbs": false,
+        "root_cause": "KeyError"
+      },
+      {
+        "scenario": "attribute_error",
+        "passed": true,
+        "type": "AttributeError",
+        "has_source": true,
+        "has_locals": true,
+        "has_breadcrumbs": false,
+        "root_cause": "AttributeError"
+      },
+      {
+        "scenario": "value_error",
+        "passed": true,
+        "type": "ValueError",
+        "has_source": true,
+        "has_locals": true,
+        "has_breadcrumbs": false,
+        "root_cause": "ValueError"
+      },
+      {
+        "scenario": "file_error",
+        "passed": true,
+        "type": "FileNotFoundError",
+        "has_source": true,
+        "has_locals": true,
+        "has_breadcrumbs": false,
+        "root_cause": "FileNotFoundError"
+      },
+      {
+        "scenario": "type_error",
+        "passed": true,
+        "type": "TypeError",
+        "has_source": true,
+        "has_locals": true,
+        "has_breadcrumbs": false,
+        "root_cause": "TypeError"
+      },
+      {
+        "scenario": "chained",
+        "passed": true,
+        "type": "RuntimeError",
+        "has_source": true,
+        "has_locals": true,
+        "has_breadcrumbs": false,
+        "root_cause": "KeyError"
+      },
+      {
+        "scenario": "exception_group",
+        "passed": true,
+        "type": "ExceptionGroup",
+        "has_source": true,
+        "has_locals": true,
+        "has_breadcrumbs": false,
+        "root_cause": "ExceptionGroup"
+      },
+      {
+        "scenario": "breadcrumbs",
+        "passed": true,
+        "type": "RuntimeError",
+        "has_source": true,
+        "has_locals": true,
+        "has_breadcrumbs": true,
+        "root_cause": "RuntimeError"
+      },
+      {
+        "scenario": "custom_extra",
+        "passed": true,
+        "type": "RuntimeError",
+        "has_source": true,
+        "has_locals": true,
+        "has_breadcrumbs": false,
+        "root_cause": "RuntimeError"
+      },
+      {
+        "scenario": "request_context",
+        "passed": true,
+        "type": "RuntimeError",
+        "has_source": true,
+        "has_locals": true,
+        "has_breadcrumbs": false,
+        "root_cause": "RuntimeError"
+      },
+      {
+        "scenario": "release_context",
+        "passed": true,
+        "type": "RuntimeError",
+        "has_source": true,
+        "has_locals": true,
+        "has_breadcrumbs": false,
+        "root_cause": "RuntimeError"
+      }
+    ]
+  }
+}
