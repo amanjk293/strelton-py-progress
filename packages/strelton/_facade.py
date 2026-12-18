@@ -89,6 +89,7 @@ _KNOWN_INIT_OPTIONS = frozenset(
         "traces_sampler",
         "dedupe_window",
         "dedupe_max_entries",
+        "redaction_enabled",
         "queue_dir",
         "base_backoff",
         "batch_bytes",
@@ -134,6 +135,7 @@ _INIT_OPTION_ENV: dict[str, str] = {
     "max_breadcrumbs": "STRELTON_MAX_BREADCRUMBS",
     "dedupe_window": "STRELTON_DEDUPE_WINDOW",
     "dedupe_max_entries": "STRELTON_DEDUPE_MAX_ENTRIES",
+    "redaction_enabled": "STRELTON_REDACTION_ENABLED",
     "queue_dir": "STRELTON_QUEUE_DIR",
     "queue_encoding": "STRELTON_QUEUE_ENCODING",
     "queue_compact_after": "STRELTON_QUEUE_COMPACT_AFTER",
@@ -191,6 +193,7 @@ _BOOLEAN_OPTIONS = frozenset(
         "default_integrations",
         "auto_instrument",
         "attach_stacktrace",
+        "redaction_enabled",
     }
 )
 _UNIT_INTERVAL_OPTIONS = frozenset({"sample_rate", "traces_sample_rate", "profiles_sample_rate"})
@@ -558,6 +561,11 @@ def _init_impl(
             env[variable] = str(options[option])
     if options.get("send_default_pii"):
         env["STRELTON_REDACTION_IP"] = "keep"
+    for option, variable in _INIT_OPTION_ENV.items():
+        value = options.get(option)
+        if value is None:
+            continue
+        env[variable] = "1" if value is True else "0" if value is False else str(value)
     from .core.stack import configure_capture
 
     configure_capture(

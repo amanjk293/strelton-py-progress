@@ -228,6 +228,7 @@ class RedactionPolicy:
     max_depth: int = _MAX_DEPTH
     max_items: int = _MAX_ITEMS
     budget_seconds: float = _BUDGET_SECONDS
+    enabled: bool = True
 
 
 class _Context:
@@ -248,6 +249,7 @@ class _Context:
             "patterns": 0,
             "truncated": 0,
             "values": 0,
+            "disabled": 0,
         }
 
 
@@ -279,6 +281,7 @@ class Redactor:
             patterns_add=patterns,
             entropy=bool(getattr(config, "redaction_entropy", True)),
             ip=str(getattr(config, "redaction_ip", "truncate")),
+            enabled=bool(getattr(config, "redaction_enabled", True)),
         )
         return cls(policy)
 
@@ -287,6 +290,9 @@ class Redactor:
 
     def redact_with_stats(self, value: Any) -> tuple[Any, dict[str, int]]:
         context = _Context(self._policy.budget_seconds)
+        if not self._policy.enabled:
+            context.stats["disabled"] = 1
+            return value, dict(context.stats)
         try:
             sensitive: set[str] = set()
             if isinstance(value, Mapping):
@@ -374,7 +380,9 @@ class Redactor:
         if isinstance(value, (bytes, bytearray)):
             context.stats["values"] += 1
             return _MARKER
-        return value
+        if value is None or isinstance(value, (bool, int, float)):
+            return value
+        return _MARKER
 
     def _collect_strings(self, value: Any, found: set[str], depth: int) -> None:
         if depth > self._policy.max_depth:
@@ -458,18 +466,11 @@ class Redactor:
                         break
                     text_key = key if type(key) is str else _key_text(key)
                     normalized = _normalize_key(text_key)
-                    structural = _is_safe_structural_key(text_key, normalized)
                     if self._key_is_sensitive(text_key, normalized):
                         result[text_key] = self._redact_sensitive(item, context, depth + 1)
                         context.stats["keys"] += 1
                     else:
-                        child_safe = (safe or structural) and isinstance(item, str)
-                        if child_safe:
-                            result[text_key] = _truncate_string(
-                                item, self._policy.max_string, context
-                            )
-                        else:
-                            result[text_key] = self._walk(item, context, depth + 1)
+                        result[text_key] = self._walk(item, context, depth + 1)
             finally:
                 context.seen.discard(marker)
             return result
