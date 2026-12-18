@@ -156,10 +156,13 @@ def _doctor(args: argparse.Namespace) -> dict[str, Any]:
     from .ops.doctor import run_doctor
 
     report = run_doctor(env=_environment())
-    error = report.get("checks", {}).get("config_error")
+    checks = report.get("checks", {})
+    error = checks.get("config_error")
     if error and not getattr(args, "verbose", False):
+        detail = checks.get("config_error_detail")
+        message = f"configuration error: {error}" + (f": {detail}" if detail else "")
         raise _CLIError(
-            f"configuration error: {error}",
+            message,
             "fix STRELTON_DSN or run strelton init --dsn ... (use --verbose for the full report)",
         )
     return report

@@ -536,6 +536,95 @@ def test_batch_metrics_expose_fill_ratio_and_partial_reasons() -> None:
     assert stats["partial_flush_reasons"]
 
 
+def test_transport_rejects_before_queueing_and_balances() -> None:
+    with _Server(delay=1.0) as server:
+        transport = Transport(
+            TransportConfig(
+                endpoint=server.endpoint,
+                mode="thread",
+                workers=1,
+                batch_size=1,
+                max_queue=2,
+                max_retries=0,
+                spool_on_overflow=False,
+            )
+        )
+        try:
+            for index in range(20):
+                if not transport.can_accept():
+                    break
+                assert transport.send({"event_id": f"evt-{index}", "message": str(index)})
+            assert transport.can_accept() is False
+            transport.reject("queue_full")
+            stats = transport.stats()
+        finally:
+            transport.close(0.2)
+    assert stats["rejected"] == 1
+    assert stats["generated"] == stats["accounted"]
+    assert stats["unaccounted"] == 0
+    assert stats["balanced"] is True
+    assert stats["send_balanced"] is True
+
+
+def test_saturated_capture_rejects_before_redaction() -> None:
+    events: list[dict[str, Any]] = []
+    with _Server(delay=1.0) as server:
+        assert strelton.init(
+            dsn=server.dsn,
+            mode="thread",
+            handler=events.append,
+            workers=1,
+            max_queue=1,
+            spool_on_overflow=False,
+            timeout=5.0,
+            max_retries=0,
+            dedupe_window=0,
+            integrations=[],
+            default_integrations=False,
+        )
+        try:
+            for index in range(20):
+                strelton.capture_message(f"saturated-{index}")
+            report = strelton.flush_report(0.2)
+            snapshot = strelton.get_telemetry()
+        finally:
+            strelton.close(0.2)
+    assert snapshot["counters"]["capture_rejected"] >= 1
+    assert report["rejected"] >= 1
+    assert report["balanced"] is True
+    assert report["unaccounted"] == 0
+    assert snapshot["accounting"]["balanced"] is True
+
+
+def test_batches_stay_full_under_backpressure() -> None:
+    with _Server(status=503) as server:
+        transport = Transport(
+            TransportConfig(
+                endpoint=server.endpoint,
+                mode="thread",
+                workers=2,
+                batch_size=16,
+                batch_window=0.05,
+                max_queue=500,
+                max_retries=0,
+                timeout=1.0,
+                compress=False,
+                client_reports=False,
+            )
+        )
+        try:
+            for index in range(200):
+                transport.send({"event_id": f"evt-{index}", "message": str(index)})
+            transport.flush_report(2.0)
+            stats = transport.stats()
+        finally:
+            transport.close(0.5)
+    assert stats["batches"] >= 1
+    assert stats["full_batches"] >= 1
+    assert stats["batch_fill_ratio"] >= 0.9
+    assert stats["partial_batches"] <= stats["batches"]
+
+
 def test_transport_reports_queue_and_spool_memory() -> None:
     with _Server(delay=0.5) as server:
         transport = Transport(

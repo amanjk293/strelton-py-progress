@@ -152,6 +152,7 @@ class Transport:
         self._http_bytes = 0
         self._serialized = 0
         self._batches = 0
+        self._batch_events = 0
         self._full_batches = 0
         self._partial_batches = 0
         self._partial_batch_reasons: dict[str, int] = {}
@@ -303,6 +304,44 @@ class Transport:
             )
             thread.start()
             self._threads.append(thread)
+
+    def can_accept(self) -> bool:
+        if self._config.mode in {"inline", "at_exit", "dry_run"}:
+            return True
+        if self._stop.is_set():
+            return False
+        if self._open_until > time.monotonic() or self._rate_limited_until > time.monotonic():
+            handoff = self._spool_handoff
+            return handoff is not None and not handoff.full()
+        if not self._queue.full():
+            return True
+        if self._config.queue_policy == "drop_oldest":
+            return True
+        handoff = self._spool_handoff
+        return handoff is not None and not handoff.full()
+
+    def rejection_reason(self) -> str:
+        if self._stop.is_set():
+            return "shutdown"
+        if self._open_until > time.monotonic():
+            return "breaker_open"
+        if self._rate_limited_until > time.monotonic():
+            return "rate_limited"
+        return "queue_full"
+
+    def under_pressure(self) -> bool:
+        if self._config.mode in {"inline", "at_exit", "dry_run"}:
+            return False
+        maxsize = self._queue.maxsize
+        return bool(maxsize) and self._queue.qsize() * 2 >= maxsize
+
+    def reject(self, reason: str) -> None:
+        with self._lock:
+            self._generated += 1
+            self._never_attempted += 1
+            self._queue_rejected += 1
+            self._rejected += 1
+            self._drop_reasons[reason] = self._drop_reasons.get(reason, 0) + 1
 
     def send(
         self,
@@ -516,26 +555,14 @@ class Transport:
         else:
             wait = None if deadline is None else max(0.0, deadline - time.monotonic())
             self._idle.wait(wait)
-            queued = self._queue.qsize()
-            handoff = self._spool_handoff
-            if handoff is not None:
-                queued += handoff.qsize()
-            spool_events = self._spool_stats()["events"]
-            with self._lock:
-                active = self._active
-                remaining = max(
-                    0,
-                    self._generated
-                    + self._spool_recovered
-                    - self._sent
-                    - self._dropped
-                    - self._rejected,
-                )
+            snapshot = self.stats()
+            queued = snapshot["queued"]
+            remaining = snapshot["pending"]
             flushed = remaining == 0
             timed_out = deadline is not None and not flushed and time.monotonic() >= deadline
             result = self._flush_result(flushed, remaining, queued, timed_out)
-            result["spool_events"] = spool_events
-            result["active"] = active
+            result["spool_events"] = snapshot["spool_events"]
+            result["active"] = snapshot["active"]
         with self._lock:
             drop_reasons = dict(self._drop_reasons)
         if self._config.client_reports:
@@ -543,14 +570,26 @@ class Transport:
         stats = self.stats()
         result["delivered"] = stats["sent"]
         result["rejected"] = stats["rejected"]
+        result["queued"] = stats["queued"]
+        result["in_flight"] = stats["in_flight"]
         result["pending"] = stats["pending"]
         result["dropped"] = stats["dropped"]
         result["drop_reasons"] = drop_reasons
+        result["batches"] = stats["batches"]
+        result["full_batches"] = stats["full_batches"]
+        result["partial_batches"] = stats["partial_batches"]
+        result["partial_batch_reasons"] = stats["partial_batch_reasons"]
+        result["batch_fill_ratio"] = stats["batch_fill_ratio"]
         result["accounted"] = stats["accounted"]
+        result["unaccounted"] = stats["unaccounted"]
         result["balanced"] = stats["balanced"]
         result["send_balanced"] = stats["send_balanced"]
         result["memory"] = stats["memory"]
         self._apply_durability(result, stats)
+        result["flushed"] = result["pending"] == 0
+        result["timed_out"] = (
+            deadline is not None and not result["flushed"] and time.monotonic() >= deadline
+        )
         result["elapsed"] = round(time.monotonic() - started, 4)
         result["ok"] = result["flushed"] and not result["timed_out"] and result["lossless"]
         with self._lock:
@@ -722,6 +761,7 @@ class Transport:
         else:
             self._stop.set()
 
+        pending_before = self.stats()["pending"]
         writer_stopped = self._stop_spool_writer(deadline)
         if writer_stopped:
             unsaved = self._drain_handoff_to_spool(deadline)
@@ -730,18 +770,9 @@ class Transport:
             unsaved = handoff.qsize() if handoff is not None else 0
         unsaved += self._drain_pending_to_spool(deadline)
 
-        with self._lock:
-            remaining = max(
-                0,
-                self._generated
-                + self._spool_recovered
-                - self._sent
-                - self._dropped
-                - self._rejected,
-            )
         if not self._spool_explicit:
-            unsaved = remaining
-        preserved = max(0, remaining - unsaved) if self._spool_explicit else 0
+            unsaved = pending_before
+        preserved = max(0, pending_before - unsaved) if self._spool_explicit else 0
         if unsaved:
             self._record_drop("shutdown_drop", unsaved)
         if self._spool is not None and not self._spool_explicit:
@@ -751,13 +782,15 @@ class Transport:
             self._send_client_report()
         self._idle.set()
         stats = self.stats()
-        result["shutdown_remaining"] = remaining
+        result["shutdown_remaining"] = pending_before
         result["spool_preserved"] = preserved
         result["dropped"] = stats["dropped"]
         result["rejected"] = stats["rejected"]
         result["pending"] = stats["pending"]
         result["spool_events"] = stats["spool_events"]
-        result["durable"] = unsaved == 0 and (remaining == 0 or self._spool_explicit)
+        result["durable"] = unsaved == 0 and (
+            stats["pending"] == 0 or self._spool_explicit
+        )
         result["memory_only"] = unsaved
         result["lossless"] = stats["dropped"] == 0 and stats["rejected"] == 0 and unsaved == 0
         result["stopped"] = True
@@ -807,6 +840,7 @@ class Transport:
         self._http_bytes = 0
         self._serialized = 0
         self._batches = 0
+        self._batch_events = 0
         self._full_batches = 0
         self._partial_batches = 0
         self._partial_batch_reasons = {}
@@ -842,8 +876,11 @@ class Transport:
         with self._lock:
             queue_depth = self._queue.qsize()
             at_exit = len(self._at_exit)
+            handoff_depth = self._spool_handoff.qsize() if self._spool_handoff is not None else 0
             spool_events = max(0, spool["events"] - self._spool_in_flight)
-            raw_queued = queue_depth + at_exit + spool_events
+            queued = queue_depth + at_exit + handoff_depth + spool_events
+            in_flight = self._active
+            pending = queued + in_flight
             queue_wait_samples = (
                 list(self._queue_wait_samples) if self._queue_wait_samples is not None else None
             )
@@ -851,13 +888,8 @@ class Transport:
                 queued_payloads = [item[2] for item in self._queue.queue]
             queue_bytes = sum(_payload_size(payload) for payload in queued_payloads)
             total = self._generated + self._spool_recovered
-            unaccounted = max(
-                0,
-                total - self._sent - self._dropped - self._rejected,
-            )
-            queued = min(raw_queued, unaccounted)
-            in_flight = max(0, unaccounted - queued)
-            accounted = self._sent + self._dropped + self._rejected + queued + in_flight
+            accounted = self._sent + self._dropped + self._rejected + pending
+            unaccounted = total - accounted
             result = {
                 "generated": self._generated,
                 "spool_recovered": self._spool_recovered,
@@ -886,14 +918,13 @@ class Transport:
                 "spool_events": spool_events,
                 "spool_in_flight": self._spool_in_flight,
                 "spool_bytes": spool["bytes"],
-                "spool_handoff": (
-                    self._spool_handoff.qsize() if self._spool_handoff is not None else 0
-                ),
+                "spool_handoff": handoff_depth,
                 "spool_handoff_dropped": self._spool_handoff_dropped,
-                "remaining": queued,
-                "pending": queued + in_flight,
+                "remaining": pending,
+                "pending": pending,
                 "accounted": accounted,
-                "balanced": total == accounted,
+                "unaccounted": unaccounted,
+                "balanced": unaccounted == 0,
                 "attempted": self._attempted,
                 "rejected": self._rejected,
                 "never_attempted": self._never_attempted,
@@ -907,14 +938,15 @@ class Transport:
                     round(self._sent / self._http_attempts, 2) if self._http_attempts else 0.0
                 ),
                 "batches": self._batches,
+                "batch_events": self._batch_events,
                 "full_batches": self._full_batches,
                 "partial_batches": self._partial_batches,
                 "partial_batch_reasons": dict(self._partial_batch_reasons),
                 "avg_batch_size": (
-                    round(self._serialized / self._batches, 2) if self._batches else 0.0
+                    round(self._batch_events / self._batches, 2) if self._batches else 0.0
                 ),
                 "batch_fill_ratio": (
-                    round(self._serialized / self._batches / self._config.batch_size, 4)
+                    round(self._batch_events / self._batches / self._config.batch_size, 4)
                     if self._batches
                     else 0.0
                 ),
@@ -1024,6 +1056,7 @@ class Transport:
     def _record_batch(self, size: int, reason: str) -> None:
         with self._lock:
             self._batches += 1
+            self._batch_events += size
             if size >= self._config.batch_size:
                 self._full_batches += 1
             else:
@@ -1058,6 +1091,7 @@ class Transport:
                     self._active -= 1
                 return
             batch = [event]
+            stopped = False
             deadline = (
                 time.monotonic() + self._config.batch_window
                 if self._config.batch_window > 0
@@ -1090,6 +1124,7 @@ class Transport:
                     continue
                 if following.get("__stop__"):
                     self._queue.task_done()
+                    stopped = True
                     break
                 batch.append(following)
                 with self._lock:
@@ -1097,6 +1132,8 @@ class Transport:
             reason = (
                 "full"
                 if len(batch) >= self._config.batch_size
+                else "shutdown"
+                if stopped
                 else "rate_limited"
                 if self._rate_limit_active() or self._breaker_open()
                 else "window"
@@ -1167,7 +1204,7 @@ class Transport:
                 return False
             self._record_batch(len(items), "spool")
             with self._lock:
-                self._active += 1
+                self._active += len(items)
                 self._spool_in_flight += len(items)
             try:
                 _, permanent, results = self._deliver_batch(
@@ -1181,7 +1218,7 @@ class Transport:
                     self._spool_retry_after = time.monotonic() + 0.5
             finally:
                 with self._lock:
-                    self._active -= 1
+                    self._active -= len(items)
                     self._spool_in_flight -= len(items)
                 self._maybe_idle()
             return True

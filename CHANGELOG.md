@@ -10,6 +10,28 @@ Entries are newest first and describe work landed in this repository.
 
 No unreleased changes.
 
+## [1.5.4] - 2026-12-13
+
+### Fixed
+
+- Capture admission now rejects immediately when the queue is saturated, the
+  circuit breaker is open or a rate limit is active, so dead and failing sinks
+  no longer pay redaction and enrichment cost before the event is dropped.
+  `transport.rejection_reason()` and `flush_report()` expose the reason.
+- Batch accounting counts events from every assembled batch, so full batches
+  are no longer reported as partial when delivery is skipped by backpressure.
+- Transport accounting reports generated, queued, in-flight and pending events
+  consistently in `get_telemetry()` and `flush_report()`.
+- `strelton doctor` includes the redacted configuration error detail instead of
+  only the exception class, and CLI output never includes the DSN.
+
+### Added
+
+- `tools/bench_capture.py` measures capture latency against an out-of-process
+  sink across fast, slow, dead and rejecting sinks.
+- `tools/soak_process.py` reports SDK-only `tracemalloc` growth alongside RSS
+  and USS for long-running memory soaks.
+
 ## [1.5.3] - 2026-12-13
 
 ### Added

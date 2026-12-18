@@ -81,7 +81,12 @@ def test_doctor_invalid_dsn_returns_structured_error():
     report = run_doctor(env={"STRELTON_DSN": "not-a-dsn"})
     assert report["ok"] is False
     assert report["checks"]["config_error"] == "ConnectionConfigError"
-    assert any("config error" in issue for issue in report["issues"])
+    assert report["checks"]["config_error_detail"] == "unsupported scheme ''"
+    assert "no DSN configured" not in report["issues"]
+    assert any(
+        issue == "config error: ConnectionConfigError: unsupported scheme ''"
+        for issue in report["issues"]
+    )
 
 
 def test_strict_init_rejects_bad_key_instead_of_silent_disable():
@@ -100,7 +105,8 @@ def test_doctor_cli_reports_config_error_without_traceback(
     monkeypatch.setenv("STRELTON_CONFIG_DIR", str(tmp_path))
     assert main(["doctor"]) == 2
     captured = capsys.readouterr()
-    assert "configuration error: ConnectionConfigError" in captured.err
+    assert "configuration error: ConnectionConfigError: unsupported scheme" in captured.err
+    assert "no DSN configured" not in captured.err
     assert "Traceback" not in captured.err
 
 

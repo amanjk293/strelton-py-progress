@@ -1356,11 +1356,18 @@ def get_telemetry() -> dict[str, Any]:
     rejected = int(counters.get("capture_rejected", 0))
     attempted = admitted + rejected
     counters["capture_attempted"] = attempted
+    transport = snapshot["transport"]
     snapshot["accounting"] = {
         "attempted": attempted,
         "admitted": admitted,
         "rejected": rejected,
-        "balanced": True,
+        "transport_generated": transport["generated"],
+        "transport_accounted": transport["accounted"],
+        "queued": transport["queued"],
+        "in_flight": transport["in_flight"],
+        "pending": transport["pending"],
+        "unaccounted": transport["unaccounted"],
+        "balanced": transport["balanced"],
     }
     identity = process_identity()
     snapshot["process"] = {
@@ -1460,6 +1467,9 @@ def _yield_gil(state: _State) -> None:
     transport = getattr(state, "transport", None)
     if transport is None or getattr(transport, "mode", "") != "thread":
         return
+    pressure = getattr(transport, "under_pressure", None)
+    if callable(pressure) and pressure():
+        return
     time.sleep(0)
 
 
@@ -1492,7 +1502,6 @@ def _deliver(
     event: dict[str, Any],
     priority: Priority,
 ) -> dict[str, Any]:
-    _yield_gil(state)
     enriched = _enrich(event, metadata=False)
     decision = state.error_filter.classify(enriched)
     if decision.drop:
@@ -1524,6 +1533,12 @@ def _deliver(
     ):
         _reject("sample")
         return enriched
+    if not state.transport.can_accept():
+        reason = state.transport.rejection_reason()
+        state.transport.reject(reason)
+        _reject(reason)
+        return enriched
+    _yield_gil(state)
     attachments = enriched.pop("attachments", None)
     redacted = state.redactor.redact(enriched)
     if not isinstance(redacted, dict):
