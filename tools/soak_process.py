@@ -100,7 +100,7 @@ def _slope_mb_per_hour(points: list[tuple[float, float]]) -> float:
     slope, _ = statistics.linear_regression(
         [point[0] for point in points], [point[1] for point in points]
     )
-    return slope * 3600.0
+    return slope
 
 
 def run(
