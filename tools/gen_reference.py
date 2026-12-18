@@ -43,6 +43,7 @@ FIELD_MEANING = {
     "init": "Initialisation mode",
     "tracing_enabled": "Enable tracing",
     "traces_sample_rate": "Trace sample rate",
+    "redaction_enabled": "Enable built-in recursive redaction",
     "redaction_keys_add": "Additional redaction keys",
     "redaction_patterns_add": "Additional redaction patterns",
     "redaction_entropy": "Enable entropy redaction",

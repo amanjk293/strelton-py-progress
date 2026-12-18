@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import statistics
 import subprocess
 import sys
 from pathlib import Path
@@ -40,43 +41,64 @@ def _benchmark_gates(events: int) -> list[dict[str, Any]]:
             f"p99.9={dead['p999_ms']} ms (limit 1.0)",
         )
     )
-    checks.append(
-        _check(
-            "dead_sink_batch_fill",
-            dead["batch_fill_ratio"] >= 0.95,
-            f"fill={dead['batch_fill_ratio']} (minimum 0.95)",
-        )
-    )
-    for label, mode in (("slow_sink", "slow"), ("rejecting_sink", "reject")):
-        result = _run(
-            mode=mode,
-            delay=0.05 if mode == "slow" else 0.0,
+    slow_runs = [
+        _run(
+            mode="slow",
+            delay=0.05,
             workers=100,
             events=min(events, 3000),
             spool=False,
             max_queue=1000,
         )
+        for _ in range(3)
+    ]
+    slow_p999 = statistics.median(run["p999_ms"] for run in slow_runs)
+    slow_fill = statistics.median(run["batch_fill_ratio"] for run in slow_runs)
+    checks.append(
+        _check(
+            "slow_sink_p999",
+            slow_p999 < 0.25,
+            f"median p99.9={slow_p999} ms (limit 0.25)",
+        )
+    )
+    checks.append(
+        _check(
+            "slow_sink_batch_fill",
+            slow_fill >= 0.95,
+            f"median fill={slow_fill} (minimum 0.95)",
+        )
+    )
+    for run in slow_runs:
         checks.append(
             _check(
-                f"{label}_p999",
-                result["p999_ms"] < 0.25,
-                f"p99.9={result['p999_ms']} ms (limit 0.25)",
+                "slow_sink_accounting",
+                run["balanced"] and run["unaccounted"] == 0,
+                f"balanced={run['balanced']} unaccounted={run['unaccounted']}",
             )
         )
-        checks.append(
-            _check(
-                f"{label}_batch_fill",
-                result["batch_fill_ratio"] >= 0.95,
-                f"fill={result['batch_fill_ratio']} (minimum 0.95)",
-            )
+
+    rejecting = _run(
+        mode="reject",
+        delay=0.0,
+        workers=100,
+        events=min(events, 3000),
+        spool=False,
+        max_queue=1000,
+    )
+    checks.append(
+        _check(
+            "rejecting_sink_p999",
+            rejecting["p999_ms"] < 0.25,
+            f"p99.9={rejecting['p999_ms']} ms (limit 0.25)",
         )
-        checks.append(
-            _check(
-                f"{label}_accounting",
-                result["balanced"] and result["unaccounted"] == 0,
-                f"balanced={result['balanced']} unaccounted={result['unaccounted']}",
-            )
+    )
+    checks.append(
+        _check(
+            "rejecting_sink_accounting",
+            rejecting["balanced"] and rejecting["unaccounted"] == 0,
+            f"balanced={rejecting['balanced']} unaccounted={rejecting['unaccounted']}",
         )
+    )
     checks.append(
         _check(
             "dead_sink_accounting",

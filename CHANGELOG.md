@@ -14,6 +14,15 @@ No unreleased changes.
 
 ### Fixed
 
+- Recursive redaction now scans structural strings such as `transaction`,
+  `release`, `environment`, `server_name` and `type`, removes arbitrary objects
+  stored under sensitive keys, and is covered across nested and chained
+  exceptions, local-variable environment snapshots, headers, breadcrumbs and
+  custom metadata. `redaction_enabled=False` is an explicit opt-out for teams
+  that already scrub every field themselves.
+- Exception chains are flattened into `exception.values` and a `root_cause`
+  summary identifies the deepest cause and its first in-app frame, so chained
+  failures no longer require walking a separate top-level field.
 - Capture admission now rejects immediately when the queue is saturated, the
   circuit breaker is open or a rate limit is active, so dead and failing sinks
   no longer pay redaction and enrichment cost before the event is dropped.
@@ -27,6 +36,16 @@ No unreleased changes.
 
 ### Added
 
+- `tools/blind_debug.py` seeds twelve deterministic failures and scores the
+  diagnostic facts in each event. `profile="recommended"` covers all twelve;
+  `profile="strict"` remains privacy-first at six.
+- `tools/release_quality_gate.py` enforces dead-sink p99.9, batch fill,
+  impairment p99.9, six-hour soak growth, accounting balance, privacy leakage,
+  crash/restart recovery, transport faults and actionable doctor output.
+- `tests/test_crash_recovery.py` covers SIGKILL spool recovery, stale temp
+  files, SIGTERM flushing and failed-then-successful retry delivery.
+- `tests/test_production_transport.py` covers connection resets, 503/429
+  recovery and sustained ingestion under intermittent overload.
 - `tools/bench_capture.py` measures capture latency against an out-of-process
   sink across fast, slow, dead and rejecting sinks.
 - `tools/soak_process.py` reports SDK-only `tracemalloc` growth alongside RSS

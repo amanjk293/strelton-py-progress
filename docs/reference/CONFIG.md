@@ -25,6 +25,7 @@ Generated from `strelton.Config` by `tools/gen_reference.py`.
 | `init` | `str` | `'manual'` | `STRELTON_INIT` | Initialisation mode |
 | `tracing_enabled` | `bool` | `False` | `STRELTON_TRACING` or `STRELTON_TRACING_ENABLED` | Enable tracing |
 | `traces_sample_rate` | `float` | `0.1` | `STRELTON_TRACES_SAMPLE_RATE` | Trace sample rate |
+| `redaction_enabled` | `bool` | `True` | `STRELTON_REDACTION_ENABLED` | Enable built-in recursive redaction |
 | `redaction_keys_add` | `tuple[str, ...]` | `()` | `STRELTON_REDACTION_KEYS_ADD` | Additional redaction keys |
 | `redaction_patterns_add` | `tuple[str, ...]` | `()` | `STRELTON_REDACTION_PATTERNS_ADD` | Additional redaction patterns |
 | `redaction_entropy` | `bool` | `True` | `STRELTON_REDACTION_ENTROPY` | Enable entropy redaction |

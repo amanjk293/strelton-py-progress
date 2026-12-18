@@ -567,6 +567,7 @@ strelton.init(
 | `STRELTON_TRACES_SAMPLE_RATE` | Trace sampling rate |
 | `STRELTON_PROFILING` | Start the sampling profiler during `init()` |
 | `STRELTON_ALLOWED_HOSTS` | Extra DSN hosts |
+| `STRELTON_REDACTION_ENABLED` | Set to `0` only when another layer already scrubs every field |
 | `STRELTON_REDACTION_KEYS_ADD` | Extra redacted keys |
 | `STRELTON_REDACTION_PATTERNS_ADD` | Extra redaction patterns |
 | `STRELTON_CONSENT_DEFAULT` | Default consent categories |
