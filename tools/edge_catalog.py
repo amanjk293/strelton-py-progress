@@ -44,6 +44,11 @@ def ledger_rows() -> tuple[list[list[str]], list[str]]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="strelton-edge-catalog")
     parser.add_argument("--json", action="store_true")
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="validate the ledger and exit non-zero on any problem",
+    )
     args = parser.parse_args(argv)
     rows, problems = ledger_rows()
     cases = workbook_cases() or [(row[1], row[2]) for row in rows]

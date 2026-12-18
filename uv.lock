@@ -38232,7 +38232,7 @@ wheels = [
 
 [[package]]
 name = "strelton"
-version = "1.5.2"
+version = "1.5.3"
 source = { editable = "packages/strelton" }
 
 [package.optional-dependencies]
@@ -39261,7 +39261,7 @@ provides-extras = ["django", "fastapi", "flask", "starlette", "aiohttp", "sanic"
 
 [[package]]
 name = "strelton-workspace"
-version = "1.5.2"
+version = "1.5.3"
 source = { virtual = "." }
 
 [[package]]

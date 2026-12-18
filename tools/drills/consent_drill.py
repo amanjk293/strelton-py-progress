@@ -91,11 +91,15 @@ def main() -> int:
         )
         strelton.close()
         direct = Transport(
-            TransportConfig(endpoint=server.base_url, mode="at_exit")
+            TransportConfig(
+                endpoint=server.base_url,
+                mode="at_exit",
+                client_reports=False,
+            )
         )
         direct.send({"message": "queued"})
         purged = direct.purge()
-        flushed = direct.flush(2.0)
+        flushed = direct.flush_report(2.0)["flushed"]
         direct.close()
         checks["transport_purge"] = (
             purged >= 1
@@ -103,7 +107,7 @@ def main() -> int:
             and flushed
             and len(server.requests()) == 2
         )
-        strelton.init(dsn=dsn, mode="at_exit")
+        strelton.init(dsn=dsn, mode="at_exit", client_reports=False)
         strelton.capture_message("queued facade")
         strelton.withdraw_consent()
         strelton.flush(2.0)

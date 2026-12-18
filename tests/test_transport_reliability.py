@@ -886,7 +886,12 @@ def test_overflow_spools_and_drains(tmp_path: Path) -> None:
         try:
             for index in range(50):
                 assert transport.send({"event_id": f"evt-{index}", "message": str(index)})
-            before = transport.stats()
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline:
+                before = transport.stats()
+                if before["spooled"]:
+                    break
+                time.sleep(0.01)
             assert before["spooled"] > 0
             assert transport.flush(10.0) is True
             after = transport.stats()
@@ -1325,3 +1330,202 @@ def test_stats_expose_health_and_breaker_state() -> None:
 
 def test_client_reports_are_on_by_default() -> None:
     assert TransportConfig(endpoint="http://127.0.0.1:1/e").client_reports is True
+
+
+def test_outage_backlog_survives_close_and_restart(tmp_path: Path) -> None:
+    for attempt in range(3):
+        spool = tmp_path / f"run-{attempt}"
+        dead = Transport(
+            TransportConfig(
+                endpoint="http://127.0.0.1:1/api/demo/envelope",
+                mode="thread",
+                workers=1,
+                batch_size=64,
+                max_queue=10000,
+                max_retries=0,
+                base_backoff=0.001,
+                max_backoff=0.002,
+                spool_dir=str(spool),
+                client_reports=False,
+            )
+        )
+        try:
+            for index in range(10000):
+                assert dead.send({"event_id": f"evt-{index}"})
+        finally:
+            closed = dead.close(5.0)
+        assert closed["spool_preserved"] == 10000, closed
+        assert closed["durable"] is True, closed
+        assert closed["memory_only"] == 0, closed
+        assert closed["dropped"] == 0, closed
+
+        with _EnvelopeServer() as server:
+            live = Transport(
+                TransportConfig(
+                    endpoint=server.endpoint,
+                    mode="thread",
+                    workers=4,
+                    batch_size=64,
+                    max_retries=0,
+                    spool_dir=str(spool),
+                    client_reports=False,
+                )
+            )
+            try:
+                before = live.stats()
+                assert before["spool_recovered"] == 10000, before
+                assert before["total"] == 10000, before
+                assert before["pending"] == 10000, before
+                assert before["balanced"] is True, before
+                assert live.flush(30.0) is True
+                stats = live.stats()
+            finally:
+                live.close(5.0)
+            delivered = [
+                item["event_id"]
+                for request in server.requests
+                for item in request["items"]
+            ]
+        assert len(delivered) == 10000, len(delivered)
+        assert len(set(delivered)) == 10000
+        assert stats["spool_events"] == 0
+        assert stats["spool_recovered"] == 10000
+        assert stats["total"] == 10000
+        assert stats["pending"] == 0
+        assert stats["balanced"] is True
+        assert stats["dropped"] == 0
+
+
+def test_outage_without_spool_counts_discarded_events() -> None:
+    transport = Transport(
+        TransportConfig(
+            endpoint="http://127.0.0.1:1/api/demo/envelope",
+            mode="thread",
+            workers=1,
+            batch_size=64,
+            max_queue=1000,
+            max_retries=0,
+            spool_on_overflow=False,
+            client_reports=False,
+        )
+    )
+    try:
+        for index in range(1000):
+            assert transport.send({"event_id": f"evt-{index}"})
+        report = transport.flush_report(0.2)
+        assert report["durable"] is False
+        assert report["memory_only"] > 0
+        assert report["lossless"] is False
+        closed = transport.close(5.0)
+    finally:
+        pass
+    assert closed["spool_preserved"] == 0
+    assert closed["memory_only"] > 0
+    assert closed["dropped"] == 1000
+    assert closed["durable"] is False
+
+
+def test_overflow_handoff_does_not_block_the_caller(tmp_path: Path) -> None:
+    transport = Transport(
+        TransportConfig(
+            endpoint="http://127.0.0.1:1/api/demo/envelope",
+            mode="thread",
+            workers=1,
+            batch_size=1,
+            max_queue=1,
+            max_retries=0,
+            spool_dir=str(tmp_path),
+            client_reports=False,
+        )
+    )
+    try:
+        started = time.monotonic()
+        for index in range(5000):
+            assert transport.send({"event_id": f"evt-{index}"})
+        elapsed = time.monotonic() - started
+        assert elapsed < 2.0, elapsed
+    finally:
+        transport.close(5.0)
+
+
+def test_successful_flush_reports_zero_pending_and_in_flight() -> None:
+    with _EnvelopeServer(delay=0.002) as server:
+        transport = Transport(
+            TransportConfig(
+                endpoint=server.endpoint,
+                mode="thread",
+                workers=2,
+                batch_size=10,
+                max_retries=0,
+                client_reports=False,
+            )
+        )
+        try:
+            for index in range(200):
+                assert transport.send({"event_id": f"evt-{index}"})
+            report = transport.flush_report(10.0)
+            stats = transport.stats()
+        finally:
+            transport.close()
+        assert report["ok"] is True, report
+        assert report["pending"] == 0, report
+        assert report["active"] == 0, report
+        assert stats["pending"] == 0
+        assert stats["in_flight"] == 0
+        assert stats["queued"] == 0
+
+
+def test_send_accounting_is_exact_when_queue_is_full(tmp_path: Path) -> None:
+    transport = Transport(
+        TransportConfig(
+            endpoint="http://127.0.0.1:1/api/demo/envelope",
+            mode="thread",
+            workers=1,
+            batch_size=1,
+            max_queue=10,
+            max_retries=0,
+            base_backoff=0.001,
+            max_backoff=0.002,
+            spool_dir=str(tmp_path / "accounting"),
+            spool_on_overflow=False,
+            client_reports=False,
+        )
+    )
+    try:
+        for index in range(1000):
+            transport.send({"event_id": f"accounting-{index}"})
+        stats = transport.stats()
+    finally:
+        transport.close(0.2)
+    assert stats["generated"] == 1000
+    assert stats["admitted"] + stats["rejected"] == 1000
+    assert stats["queue_admitted"] + stats["queue_rejected"] == 1000
+    assert stats["send_balanced"] is True
+
+
+def test_drop_oldest_accounting_keeps_generated_balanced() -> None:
+    transport = Transport(
+        TransportConfig(
+            endpoint="http://127.0.0.1:1/api/demo/envelope",
+            mode="thread",
+            workers=1,
+            batch_size=1,
+            max_queue=10,
+            max_retries=0,
+            base_backoff=0.001,
+            max_backoff=0.002,
+            spool_on_overflow=False,
+            queue_policy="drop_oldest",
+            client_reports=False,
+        )
+    )
+    try:
+        for index in range(1000):
+            transport.send({"event_id": f"oldest-{index}"})
+        stats = transport.stats()
+    finally:
+        transport.close(0.2)
+    assert stats["generated"] == 1000
+    assert stats["admitted"] + stats["rejected"] == 1000
+    assert stats["send_balanced"] is True
+    assert stats["dropped"] > 0

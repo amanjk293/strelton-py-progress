@@ -4,11 +4,12 @@ build-backend = "hatchling.build"
 
 [project]
 name = "strelton"
-version = "1.5.2"
+version = "1.5.3"
 description = "Pure-Python observability SDK for applications, jobs and AI/ML workloads."
 readme = "README.md"
 requires-python = ">=3.9"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "Strelton" }]
 classifiers = [
   "Development Status :: 5 - Production/Stable",
@@ -19,7 +20,6 @@ classifiers = [
   "Framework :: Flask",
   "Framework :: Matplotlib",
   "Intended Audience :: Developers",
-  "License :: OSI Approved :: MIT License",
   "Operating System :: OS Independent",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3 :: Only",
@@ -391,6 +391,8 @@ core-metadata-version = "2.4"
 "_compat" = "strelton/_compat"
 "_remote" = "strelton/_remote"
 "ai" = "strelton/ai"
+"cloud" = "strelton/cloud"
+"compat" = "strelton/compat"
 "core" = "strelton/core"
 "integrations" = "strelton/integrations"
 "observability" = "strelton/observability"

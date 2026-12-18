@@ -1,0 +1,76 @@
+name: delivery-proof
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      seeds_per_shard:
+        description: Inline seeds per shard (10 shards total)
+        type: number
+        default: 100000
+      thread_seeds:
+        description: Threaded seeds to run with the fork check
+        type: number
+        default: 1000
+
+permissions:
+  contents: read
+
+concurrency:
+  group: delivery-proof
+  cancel-in-progress: false
+
+jobs:
+  inline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Run one million-seed inline delivery proof
+        env:
+          PYTHONPATH: packages
+        run: |
+          python tools/delivery_proof.py \
+            --seeds "${{ inputs.seeds_per_shard || 100000 }}" \
+            --events 24 \
+            --mode inline \
+            --shard "${{ matrix.shard }}" \
+            --shards 10 \
+            --json-out "delivery-inline-${{ matrix.shard }}.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: delivery-inline-${{ matrix.shard }}
+          path: delivery-inline-${{ matrix.shard }}.json
+          retention-days: 30
+
+  threaded:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Run threaded delivery proof and fork check
+        env:
+          PYTHONPATH: packages
+        run: |
+          python tools/delivery_proof.py \
+            --seeds "${{ inputs.thread_seeds || 1000 }}" \
+            --events 32 \
+            --mode thread \
+            --fork-check \
+            --json-out delivery-threaded.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: delivery-threaded
+          path: delivery-threaded.json
+          retention-days: 30

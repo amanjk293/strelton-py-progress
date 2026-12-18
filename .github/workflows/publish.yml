@@ -59,6 +59,27 @@ jobs:
         run: python -m build packages/strelton --outdir dist
       - name: Check distributions with Twine
         run: python -m twine check dist/*.whl dist/*.tar.gz
+      - name: Build and verify source bundle
+        env:
+          PYTHONPATH: packages
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+
+          from strelton.ops.source_context import (
+              create_source_bundle,
+              verify_source_bundle,
+          )
+
+          result = create_source_bundle(
+              [Path("packages/strelton")],
+              Path("dist/strelton-sourcebundle.zip"),
+          )
+          report = verify_source_bundle(Path("dist/strelton-sourcebundle.zip"))
+          if not report["ok"]:
+              raise SystemExit(f"source bundle verification failed: {report}")
+          print(f"verified {report['files']} files ({result.bytes_written} bytes)")
+          PY
       - name: Scan source and distributions for credentials
         run: python tools/secret_scan.py packages tests tools dist README.md CLAIMS.md
       - uses: actions/upload-artifact@v4
@@ -67,6 +88,7 @@ jobs:
           path: |
             dist/*.whl
             dist/*.tar.gz
+            dist/strelton-sourcebundle.zip
           if-no-files-found: error
 
   publish:
@@ -83,6 +105,8 @@ jobs:
         with:
           name: dist
           path: dist
+      - name: Keep only distributions
+        run: find dist -maxdepth 1 -type f ! -name '*.whl' ! -name '*.tar.gz' -delete
       - name: Check whether this version is already on PyPI
         id: pypi
         run: |
@@ -143,9 +167,9 @@ jobs:
           title="Strelton ${RELEASE_TAG#v}"
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release edit "$RELEASE_TAG" --title "$title" --notes-file release-notes.md
-            gh release upload "$RELEASE_TAG" dist/* --clobber
+            gh release upload "$RELEASE_TAG" dist/*.whl dist/*.tar.gz dist/SHA256SUMS --clobber
           else
-            gh release create "$RELEASE_TAG" dist/* \
+            gh release create "$RELEASE_TAG" dist/*.whl dist/*.tar.gz dist/SHA256SUMS \
               --verify-tag \
               --title "$title" \
               --notes-file release-notes.md

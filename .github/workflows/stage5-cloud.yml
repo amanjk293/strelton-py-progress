@@ -1,0 +1,95 @@
+name: stage5-cloud
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/stage5-cloud.yml"
+      - "deploy/**"
+      - "packages/strelton/cloud/**"
+      - "packages/strelton/cli.py"
+      - "packages/strelton/pyproject.toml"
+      - "tests/test_cloud_stage4.py"
+      - "tests/test_cloud_stage5.py"
+      - "tools/cloud_load.py"
+  push:
+    paths:
+      - ".github/workflows/stage5-cloud.yml"
+      - "deploy/**"
+      - "packages/strelton/cloud/**"
+      - "packages/strelton/cli.py"
+      - "packages/strelton/pyproject.toml"
+      - "tests/test_cloud_stage4.py"
+      - "tests/test_cloud_stage5.py"
+      - "tools/cloud_load.py"
+
+permissions:
+  contents: read
+
+jobs:
+  cloud-production:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install test dependencies
+        run: python -m pip install --upgrade pip pytest
+      - name: Verify Stage 4 and Stage 5 control-plane behavior
+        env:
+          PYTHONPATH: packages
+        run: python -m pytest -q tests/test_cloud_stage4.py tests/test_cloud_stage5.py
+      - name: Prove load, exact event counts and restart persistence
+        env:
+          PYTHONPATH: packages
+        run: python tools/cloud_load.py --events 2000 --workers 8 --json-out cloud-load.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cloud-load
+          path: cloud-load.json
+
+  manifests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Validate deployment YAML
+        run: |
+          python -m pip install --upgrade pip pyyaml
+          python - <<'PY'
+          from pathlib import Path
+          import yaml
+          for path in sorted(Path("deploy").rglob("*.yml")) + sorted(Path("deploy").rglob("*.yaml")):
+              with path.open(encoding="utf-8") as handle:
+                  list(yaml.safe_load_all(handle))
+              print(f"ok {path}")
+          PY
+
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the cloud image
+        run: docker build -f deploy/Dockerfile -t strelton-cloud:ci .
+      - name: Start the image and check readiness
+        run: |
+          docker run -d --name strelton-cloud-ci -p 18080:8080 \
+            -e STRELTON_CLOUD_ADMIN_TOKEN=bra_sa_ci_only \
+            strelton-cloud:ci
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            if python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:18080/ready', timeout=2)"; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs strelton-cloud-ci
+          exit 1
+      - name: Stop the container
+        if: always()
+        run: docker rm -f strelton-cloud-ci || true

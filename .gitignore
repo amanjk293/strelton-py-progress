@@ -24,7 +24,10 @@ htmlcov/
 
 # Generated drill evidence and release metadata
 docs/workbook/EVIDENCE/
-docs/release/
+docs/release/PROVENANCE.md
+docs/release/SIZE.md
+docs/release/SBOM.json
+docs/release/provenance.json
 
 # local work order; never commit
 /STRELTON_PY_ULTIMATE_SDK_WORKBOOK.txt

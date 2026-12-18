@@ -167,3 +167,17 @@ Stage 1 backend primitives live in `strelton.server` (issues, alerts, dashboards
 Optional framework and test imports must stay lazy or be declared in the mypy override list. The pytest fixtures module is `strelton.qa_plugin` (not `pytest_plugin`, which the conformance path check rejects).
 
 Run `bash tools/verify.sh` before committing. It enforces secret scanning, conformance (no comments/docstrings, `__all__`, no eager third-party imports), ruff, strict mypy and pytest.
+
+Delivery proof: `PYTHONPATH=packages python3 tools/delivery_proof.py --seeds 100 --events 24 --mode thread --fork-check`. Nightly CI runs one million inline seeds in `.github/workflows/delivery-proof.yml`.
+
+Benchmark gate: `PYTHONPATH=packages python3 tools/bench_gate.py --events 2000 --cold-runs 5 --workers 10`. Thresholds are in `docs/benchmarks/baseline.json`; history is `docs/benchmarks/history.jsonl` and the published page is `docs/benchmarks.md`.
+
+Release candidate: `python3 tools/release_checklist.py --version X.Y.ZrcN --require-clean`, then dispatch `.github/workflows/release-candidate.yml`. Policy is in `docs/release/`.
+
+Cloud control plane lives in `strelton.cloud`: US/EU regions, tenant admin tokens, project ingest keys, tenant-scoped SQLite events, idempotent ingest, retention tiers and audit. Billing, invoices and payment processing were removed by ADR `0099-remove-cloud-billing-payments.md`; do not reintroduce `strelton.cloud.billing` or `strelton.cloud.payments`. Run it with `strelton cloud serve --admin-token ... --storage strelton-cloud.db`; verify with `PYTHONPATH=packages python3 -m pytest -q tests/test_cloud_stage4.py tests/test_cloud_stage5.py`. Scope and limits are in `docs/cloud/README.md`.
+
+SQLite persists tenants, projects and audit; tenant export/delete, retention purge and rate limiting are in the control plane; container and Kubernetes manifests are under `deploy/`. Verify the load/restart path with `PYTHONPATH=packages python3 tools/cloud_load.py --events 1000 --workers 8`.
+
+Queue memory: large pending events are stored as raw deflate frames once the queue reaches `queue_compact_after`. Tune with `queue_encoding`, `queue_compact_min_bytes` and `queue_wait_sample_limit`, and measure with `PYTHONPATH=packages python3 tools/bench_queue_memory.py`; evidence lives in `docs/benchmarks/queue-memory.json`. Envelope batches serialize each item once and reuse the body across retries. `close()` clears the isolation scope so attachments and request context do not leak into a later `init()`.
+
+Capture fast path: disabled dedupe skips fingerprint computation entirely, and redaction dispatches exact built-in types before falling back to `Mapping`/sequence checks. The benchmark gate measures p50 capture around 0.056-0.058 ms and 18-20k events/s on this host; keep redaction corpus tests green when changing that path.

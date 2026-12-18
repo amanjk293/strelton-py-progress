@@ -1,4 +1,5 @@
 import builtins
+import fnmatch
 import os
 import re
 import sysconfig
@@ -24,15 +25,15 @@ _UUID = re.compile(
     r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b"
 )
 _LONG_HEX = re.compile(r"\b[0-9a-fA-F]{16,}\b")
+_NUMBER = re.compile(r"\b\d+(?:\.\d+)?\b")
+_OPAQUE_ID = re.compile(r"\b(?=[A-Za-z0-9_-]{12,}\b)(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]+\b")
 _WHITESPACE = re.compile(r"\s+")
 _SDK_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def _external_roots() -> tuple[str, ...]:
     paths = sysconfig.get_paths()
-    return tuple(
-        paths[key] for key in ("purelib", "platlib", "stdlib") if paths.get(key)
-    )
+    return tuple(paths[key] for key in ("purelib", "platlib", "stdlib") if paths.get(key))
 
 
 _EXTERNAL_ROOTS = _external_roots()
@@ -43,6 +44,7 @@ _LOCALS_ALLOWLIST: tuple[str, ...] = ()
 _ROOT_LOCK = threading.Lock()
 _ROOT_CACHE: Optional[tuple[float, str]] = None
 _ROOT_TTL = 60.0
+_OWNERS_RULES: dict[str, tuple[tuple[str, tuple[str, ...]], ...]] = {}
 
 
 def _default_root() -> str:
@@ -91,6 +93,13 @@ def normalize_message(text: str, max_length: int = 1024) -> str:
     if len(normalized) > max_length:
         normalized = normalized[:max_length] + "...[truncated]"
     return normalized
+
+
+def normalize_fingerprint_message(text: str, max_length: int = 1024) -> str:
+    normalized = normalize_message(text, max_length)
+    normalized = _NUMBER.sub("<num>", normalized)
+    normalized = _OPAQUE_ID.sub("<id>", normalized)
+    return normalized.replace("<uuid>", "<id>").replace("<hex>", "<id>")
 
 
 def capture_exception(
@@ -344,6 +353,10 @@ def _frame_info(frame: Any, lineno: int, roots: tuple[str, ...]) -> dict[str, An
     }
     if abs_path and _CAPTURE_SOURCE:
         result.update(_source_context(abs_path, int(lineno)))
+    if in_app:
+        owners = _owners_for(abs_path, roots)
+        if owners:
+            result["owners"] = list(owners)
     if _CAPTURE_LOCALS:
         allowlist = _LOCALS_ALLOWLIST
         raw = dict(frame.f_locals)
@@ -398,6 +411,50 @@ def _module_from_path(filename: str) -> str:
     return base
 
 
+def _owners_for(abs_path: str, roots: tuple[str, ...]) -> tuple[str, ...]:
+    for root in roots:
+        if not _is_under(abs_path, root):
+            continue
+        rules = _owners_rules(root)
+        relative = os.path.relpath(abs_path, root).replace(os.sep, "/")
+        owners: tuple[str, ...] = ()
+        for pattern, candidates in rules:
+            if fnmatch.fnmatch(relative, pattern.lstrip("/")) or fnmatch.fnmatch(
+                "/" + relative, pattern
+            ):
+                owners = candidates
+        return owners
+    return ()
+
+
+def _owners_rules(root: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    cached = _OWNERS_RULES.get(root)
+    if cached is not None:
+        return cached
+    rules: list[tuple[str, tuple[str, ...]]] = []
+    for candidate in (
+        os.path.join(root, ".github", "CODEOWNERS"),
+        os.path.join(root, "CODEOWNERS"),
+        os.path.join(root, "docs", "CODEOWNERS"),
+    ):
+        try:
+            with open(candidate, encoding="utf-8", errors="replace") as handle:
+                lines = handle.readlines()
+        except OSError:
+            continue
+        for line in lines:
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            parts = stripped.split()
+            if len(parts) >= 2:
+                rules.append((parts[0], tuple(parts[1:])))
+        break
+    value = tuple(rules)
+    _OWNERS_RULES[root] = value
+    return value
+
+
 @lru_cache(maxsize=2048)
 def _is_in_app(abs_path: str, roots: tuple[str, ...]) -> bool:
     if not any(_is_under(abs_path, root) for root in roots):
@@ -441,5 +498,6 @@ __all__ = [
     "DEFAULT_MAX_NOTES",
     "capture_exception",
     "configure_capture",
+    "normalize_fingerprint_message",
     "normalize_message",
 ]

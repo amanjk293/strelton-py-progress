@@ -68,7 +68,7 @@ def run_doctor(
     env: Optional[Mapping[str, str]] = None,
 ) -> dict[str, Any]:
     values = dict(os.environ if env is None else env)
-    active = config or Config.from_environment(values)
+    active: Optional[Config] = config
     checks: dict[str, Any] = {
         "python": platform.python_version(),
         "implementation": platform.python_implementation(),
@@ -113,6 +113,7 @@ def run_doctor(
         "option_sources": _option_sources(values),
     }
     try:
+        active = active or Config.from_environment(values)
         checks["config"] = active.redacted()
         checks["dsn_present"] = active.connection is not None
         if active.connection is not None:

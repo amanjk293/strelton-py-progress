@@ -161,8 +161,19 @@ def _emit(
         return
 
 
-def _noop(event: dict[str, Any]) -> None:
-    return None
+def _emit_event(
+    handler: Optional[Callable[[dict[str, Any]], None]],
+    event: dict[str, Any],
+) -> None:
+    if handler is not None:
+        _emit(handler, event)
+        return
+    try:
+        import strelton
+
+        strelton.capture_event(event)
+    except Exception:
+        return
 
 
 _DEFAULT_SLOW_MS = 500.0
@@ -255,7 +266,8 @@ def _capture(exc: BaseException, event: dict[str, Any], span: Any) -> None:
     try:
         import strelton
 
-        strelton.capture_exception(exc, **extra)
+        if not strelton.capture_exception(exc, **extra):
+            event["exception"] = capture_exception(exc)
     except Exception:
         event["exception"] = capture_exception(exc)
     _mark_captured(exc)
@@ -301,7 +313,7 @@ def _finish(
     event: dict[str, Any],
     span: Any,
     started: float,
-    handler: Callable[[dict[str, Any]], None],
+    handler: Optional[Callable[[dict[str, Any]], None]],
     slow_ms: float,
 ) -> None:
     event["duration_ms"] = round((time.perf_counter() - started) * 1000.0, 3)
@@ -312,7 +324,7 @@ def _finish(
         if event.get("route"):
             span.set_attribute("http.route", event["route"])
         span.finish()
-    _emit(handler, event)
+    _emit_event(handler, event)
 
 
 def _background_event(exc: BaseException) -> dict[str, Any]:
@@ -329,15 +341,7 @@ def _emit_background(
     event: dict[str, Any],
     handler: Optional[Callable[[dict[str, Any]], None]],
 ) -> None:
-    if handler is not None:
-        _emit(handler, event)
-        return
-    try:
-        import strelton
-
-        strelton.capture_event(event)
-    except Exception:
-        return
+    _emit_event(handler, event)
 
 
 def _wsgi_span_attributes(environ: dict[str, Any]) -> dict[str, Any]:
@@ -467,7 +471,7 @@ class WSGIMiddleware:
         auto: bool = False,
     ) -> None:
         self._app = app
-        self._handler = handler or _noop
+        self._handler = handler
         self._framework = framework
         self._tracing = tracing
         self._slow_ms = max(0.0, float(slow_ms))
@@ -574,7 +578,7 @@ class ASGIMiddleware:
         auto: bool = False,
     ) -> None:
         self._app = app
-        self._handler = handler or _noop
+        self._handler = handler
         self._framework = framework
         self._tracing = tracing
         self._slow_ms = max(0.0, float(slow_ms))
@@ -799,7 +803,7 @@ class ASGIMiddleware:
             event["phase"] = phase["name"]
             event["status"] = status_holder["status"]
             event["duration_ms"] = round((time.perf_counter() - started) * 1000.0, 3)
-            _emit(self._handler, event)
+            _emit_event(self._handler, event)
 
 
 def wsgi_middleware(

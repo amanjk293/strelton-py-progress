@@ -1,6 +1,44 @@
 from strelton.core.redaction import RedactionPolicy, Redactor
 
 
+def test_allow_keys_preserve_values_and_do_not_leak_into_sensitive_scan():
+    redactor = Redactor(RedactionPolicy(allow_keys=frozenset({"token"})))
+    result = redactor.redact({"token": "public-value", "password": "hunter2"})
+    assert result == {"token": "public-value", "password": "[Filtered]"}
+
+
+def test_session_identifiers_survive_redaction_but_session_secrets_do_not():
+    redactor = Redactor(RedactionPolicy(entropy=False))
+    result = redactor.redact(
+        {
+            "session_id": "session-abc",
+            "sid": "session-abc",
+            "session": "cookie-value",
+            "sessionid": "cookie-value",
+        }
+    )
+    assert result["session_id"] == "session-abc"
+    assert result["sid"] == "session-abc"
+    assert result["session"] == "[Filtered]"
+    assert result["sessionid"] == "[Filtered]"
+
+
+def test_structural_event_keys_are_not_treated_as_denied_keys():
+    redactor = Redactor(RedactionPolicy(entropy=False))
+    result = redactor.redact(
+        {
+            "event_id": "abc123",
+            "event_type": "exception",
+            "transaction_source": "url",
+        }
+    )
+    assert result == {
+        "event_id": "abc123",
+        "event_type": "exception",
+        "transaction_source": "url",
+    }
+
+
 def test_ifsc_with_single_digit_is_redacted():
     redactor = Redactor(RedactionPolicy(entropy=False))
     assert redactor.redact("HDFC0ABCDEF") == "[Filtered]"
@@ -53,3 +91,35 @@ def test_deadline_retry_preserves_top_level_event_mapping() -> None:
     assert result["message"] == "soak-1-11286 x"
     assert result["password"] == "[Filtered]"
     assert stats["deadline"] >= 1
+
+
+def test_str_and_sequence_subclasses_stay_redacted() -> None:
+    class Tagged(str):
+        pass
+
+    class Items(list):
+        pass
+
+    redactor = Redactor(RedactionPolicy(entropy=False))
+    text = redactor.redact(Tagged("token=super-secret-value"))
+    assert "super-secret-value" not in text
+    items = redactor.redact({"items": Items(["token=super-secret-value"])})
+    assert "super-secret-value" not in items["items"][0]
+
+
+def test_custom_mapping_and_safe_structural_containers_stay_redacted() -> None:
+    from collections import UserDict
+
+    redactor = Redactor(RedactionPolicy(entropy=False))
+    payload = redactor.redact(UserDict({"token": "super-secret-value", "message": "ok"}))
+    assert payload["token"] == "[Filtered]"
+    nested = redactor.redact({"sdk": {"token": "super-secret-value"}})
+    assert nested["sdk"]["token"] == "[Filtered]"
+
+
+def test_int_subclass_is_preserved() -> None:
+    class Count(int):
+        pass
+
+    redactor = Redactor(RedactionPolicy(entropy=False))
+    assert redactor.redact(Count(7)) == 7

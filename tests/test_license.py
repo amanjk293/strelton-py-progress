@@ -15,5 +15,5 @@ def test_package_metadata_declares_mit() -> None:
     text = (ROOT / "packages" / "strelton" / "pyproject.toml").read_text(
         encoding="utf-8"
     )
-    assert 'license = { text = "MIT" }' in text
-    assert '"License :: OSI Approved :: MIT License"' in text
+    assert 'license = "MIT"' in text
+    assert 'license-files = ["LICENSE"]' in text

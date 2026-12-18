@@ -65,6 +65,8 @@ def probe(version: str) -> dict[str, Any]:
         "--python",
         version,
         "--no-project",
+        "--with",
+        "pytest",
         "env",
         "PYTHONPATH=packages",
         "python",

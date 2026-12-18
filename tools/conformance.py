@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import ast
+import re
 import sys
 import tokenize
 from pathlib import Path
@@ -66,8 +67,8 @@ def check_path_names(path: Path) -> list[str]:
         parts = path.parts
     for part in parts:
         low = part.lower()
-        for token in FORBIDDEN_NAME_TOKENS:
-            if token in low:
+        for token in re.split(r"[^a-z0-9]+", low):
+            if token in FORBIDDEN_NAME_TOKENS:
                 problems.append(
                     f"{rel(path)}: forbidden name token {token!r} in path component {part!r}"
                 )

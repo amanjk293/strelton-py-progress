@@ -12,10 +12,20 @@ FRAMEWORKS = ("django", "flask", "fastapi", "celery", "lambda")
 _MARKER = "# strelton:wizard"
 _GENERIC_SNIPPET = "import strelton\n\nstrelton.init()\n"
 _SNIPPETS = {
-    "django": "import strelton\n\nstrelton.init()\n",
+    "django": (
+        "import strelton\n"
+        "from strelton.integrations.frameworks import WSGIMiddleware\n\n"
+        "strelton.init()\n"
+        "application = WSGIMiddleware(application, framework=\"django\")\n"
+    ),
     "flask": "import strelton\n\nstrelton.init()\n",
     "fastapi": "import strelton\n\nstrelton.init()\n",
-    "celery": "import strelton\n\nstrelton.init()\n",
+    "celery": (
+        "import strelton\n"
+        "from strelton.integrations.celery_integration import install_celery\n\n"
+        "strelton.init()\n"
+        "install_celery()\n"
+    ),
     "lambda": (
         "import strelton\n"
         "from strelton.serverless import lambda_handler as _strelton_lambda_handler\n\n"
@@ -24,6 +34,14 @@ _SNIPPETS = {
     ),
 }
 
+_ASGI_SNIPPETS = {
+    "django": (
+        "import strelton\n"
+        "from strelton.integrations.frameworks import ASGIMiddleware\n\n"
+        "strelton.init()\n"
+        "application = ASGIMiddleware(application, framework=\"django\")\n"
+    ),
+}
 _JS_MARKERS = {
     "package.json",
     "vite.config.js",
@@ -270,6 +288,8 @@ def plan_wizard(
     if _MARKER in before:
         raise WizardError(f"{target} already contains the wizard marker")
     snippet = _SNIPPETS[name] if target != "strelton_bootstrap.py" else _GENERIC_SNIPPET
+    if target == "asgi.py" and name in _ASGI_SNIPPETS:
+        snippet = _ASGI_SNIPPETS[name]
     separator = "" if not before or before.endswith("\n") else "\n"
     after = before + separator + _MARKER + "\n" + snippet
     changes = [WizardChange(target, before, after)]

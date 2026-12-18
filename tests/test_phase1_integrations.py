@@ -41,6 +41,32 @@ from strelton.integrations.web import (
 from strelton.observability.tracing import configure_tracing, instrument_http, set_http_sink
 
 
+def test_wsgi_middleware_without_handler_uses_global_capture():
+    import strelton
+
+    events = []
+    strelton.init(
+        dsn="https://bra_test_" + "a" * 32 + "@localhost/1",
+        handler=events.append,
+        dry_run=True,
+        mode="inline",
+        tracing=False,
+    )
+
+    def app(environ, start_response):
+        start_response("200 OK", [("content-type", "text/plain")])
+        return [b"ok"]
+
+    try:
+        middleware = wsgi_middleware(app, tracing=False)
+        assert middleware(
+            {"REQUEST_METHOD": "GET", "PATH_INFO": "/health"}, lambda *_: None
+        ) == [b"ok"]
+    finally:
+        strelton.close()
+    assert any(event.get("type") == "request" for event in events)
+
+
 def test_wsgi_correlation_route_and_slow():
     events = []
 

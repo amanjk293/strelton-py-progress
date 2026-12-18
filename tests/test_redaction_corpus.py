@@ -47,3 +47,53 @@ def test_corpus_is_removed_from_nested_structures():
     cleaned = json.dumps(redact(event), default=str)
     for secret in SECRETS:
         assert secret not in cleaned, f"leaked {secret!r}"
+
+
+def test_source_context_lines_are_redacted(tmp_path) -> None:
+    import importlib.util
+    import sys
+
+    from strelton.core.redaction import redact
+    from strelton.core.stack import capture_exception, configure_capture
+
+    aws = "AKIA" + "IOSFODNN7EXAMPLE"
+    jwt = "eyJhbGciOiJIUzI1NiJ9" + ".eyJzdWIiOiIxMjM0In0" + ".signature123"
+    database = "postgres://admin:" + "hunter2" + "@db.internal:5432/app"
+    client_secret = "nested-" + "client-secret-value"
+    password = "plain-" + "password-value"
+    module = tmp_path / "source_secrets.py"
+    module.write_text(
+        "\n".join(
+            [
+                f'AWS_KEY = "{aws}"',
+                f'DB_URL = "{database}"',
+                f"JWT = \"{jwt}\"",
+                f'client_secret = "{client_secret}"',
+                f'password = "{password}"',
+                "def boom():",
+                '    value = "still-secret"',
+                '    raise RuntimeError("boom")',
+                '    value = "after-secret"',
+            ]
+        ),
+        encoding="utf-8",
+    )
+    configure_capture(source_context=True)
+    try:
+        spec = importlib.util.spec_from_file_location("source_secrets", module)
+        loaded = importlib.util.module_from_spec(spec)
+        sys.modules["source_secrets"] = loaded
+        spec.loader.exec_module(loaded)
+        try:
+            loaded.boom()
+        except Exception as exc:
+            event = capture_exception(exc)
+        frame = event["frames"][-1]
+        assert "context_line" in frame
+        cleaned = json.dumps(redact(event), default=str)
+    finally:
+        configure_capture(source_context=False)
+        sys.modules.pop("source_secrets", None)
+    for secret in (aws, jwt, database, client_secret, password):
+        assert secret not in cleaned, f"leaked {secret!r}"
+    assert "[Filtered]" in cleaned

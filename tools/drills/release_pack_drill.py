@@ -31,6 +31,7 @@ def main() -> int:
                 str(artifacts),
                 "--output-dir",
                 str(output),
+                "--evidence",
             ],
             capture_output=True,
             text=True,
@@ -43,8 +44,8 @@ def main() -> int:
             release = {}
         checks["release_version"] = release.get("version") == VERSION
         checks["artifact_count"] = len(release.get("artifacts", [])) == 2
-        tar_path = output / f"strelton-{VERSION}-release.tar.gz"
-        zip_path = output / f"strelton-{VERSION}-release.zip"
+        tar_path = output / f"strelton-{VERSION}-release-full.tar.gz"
+        zip_path = output / f"strelton-{VERSION}-release-full.zip"
         checks["tar_exists"] = tar_path.is_file()
         checks["zip_exists"] = zip_path.is_file()
         names: set[str] = set()
@@ -62,9 +63,9 @@ def main() -> int:
                 )
                 checks["release_json"] = f"strelton-{VERSION}/RELEASE.json" in names
                 checks["sums"] = f"strelton-{VERSION}/SHA256SUMS" in names
-                checks["evidence"] = (
-                    f"strelton-{VERSION}/docs/workbook/EVIDENCE/baseline/JOBS.md"
-                    in names
+                checks["evidence"] = any(
+                    name.startswith(f"strelton-{VERSION}/evidence/")
+                    for name in names
                 )
         if zip_path.is_file():
             with zipfile.ZipFile(zip_path) as archive:

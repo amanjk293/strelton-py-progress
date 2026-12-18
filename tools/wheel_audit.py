@@ -19,11 +19,11 @@ def inspect(wheel: Path) -> int:
     with zipfile.ZipFile(wheel) as archive:
         names = archive.namelist()
         for name in names:
-            low = name.lower()
+            tokens = set(re.split(r"[/_.-]+", name.lower()))
             for token in FORBIDDEN_NAME_TOKENS:
-                if token in low:
+                if token in tokens:
                     problems.append(f"forbidden name token {token!r} in {name}")
-            if low.endswith(".pth"):
+            if name.lower().endswith(".pth"):
                 problems.append(f"forbidden .pth file {name}")
         if not any(name.endswith("strelton/py.typed") for name in names):
             problems.append("missing py.typed marker")

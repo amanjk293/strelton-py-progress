@@ -1,14 +1,66 @@
 # STATE
 
-Last updated: 2026-12-13
+Last updated: 2026-12-16
 
-Branch: `stage1-complete-clean` (pushed to origin)
+Branch: `stage5-cloud`
 Local detailed history: `stage1-complete`
 Mission: complete all 173 items in `/workspace/stage1_attachments/improvements.txt`.
 
 ## Current wave
 
-Complete. All 173 improvement items are DONE with test evidence in ITEMS.csv.
+Stage 5 complete. See `STAGE5_REPORT.md` and ADR
+`docs/adr/0098-stage5-cloud-production-readiness.md`.
+
+- Persistent tenants, projects and audit in SQLite.
+- Tenant export, exact-confirmation deletion, project deletion and retention
+  purge.
+- Optional per-project rate limiting and request IDs.
+- Billing, invoices and payment webhooks were removed by ADR 0099; only
+  retention tiers remain.
+- Container, Compose and Kubernetes deployment artifacts with readiness and
+  liveness probes.
+- Load and restart proof in `tools/cloud_load.py` and Stage 5 CI.
+
+## Previous wave
+
+Stage 4 complete. See `STAGE4_REPORT.md` and ADR
+`docs/adr/0097-stage4-cloud-control-plane.md`.
+
+- US and EU regions with pinned tenants and data zones.
+- Tenant admin tokens, project ingest keys and SHA-256 hashed credentials.
+- Tenant-scoped SQLite event store with idempotent ingest by event ID.
+- Free/team/enterprise retention tiers.
+- Standard-library HTTP API and `strelton cloud serve` CLI.
+
+## Earlier wave (Stage 3)
+
+Stage 3 complete. See `STAGE3_REPORT.md`.
+
+- C24: deterministic delivery proof with virtual clock, seeded fake network,
+  controlled threads and fork check. Nightly workflow runs one million inline
+  seeds in ten shards.
+- J12: performance regression gate with committed thresholds, JSONL history,
+  published markdown and CI artifact.
+- J15: release checklist, canary and rollback policy, RC validator and
+  TestPyPI/PyPI trusted-publishing workflow.
+- Fixed transport counter double counting and close overcounting found by the
+  delivery proof.
+
+## Earliest wave (Stage 2)
+
+Stage 2 complete. See `STAGE2_REPORT.md`.
+
+- A02: zero-config auto-instrumentation for Django, Flask, FastAPI,
+  Starlette, Celery and SQLAlchemy, including the Django pre-import deadlock
+  fix.
+- D01: `strelton verify` with config, init, framework, error, message, log,
+  metric, trace and transport stages.
+- D05: policy-compliant `strelton migrate from-sentry` source importer. No
+  runtime compatibility shim.
+- J01: 17-framework conformance plus a CI presence gate.
+- J02: CPython 3.9 through 3.15 matrix.
+- J04: deterministic ingest simulator.
+- J05: eight canary profiles with a stable digest.
 
 ## 1.5.x register follow-up (latest)
 
@@ -39,8 +91,8 @@ Complete. All 173 improvement items are DONE with test evidence in ITEMS.csv.
 
 ## Next item
 
-Wave 0.2: A05 claim-to-test traceability and A03 init-option validation.
+Stage 5 is complete. The remaining work is horizontal scale: Postgres/ClickHouse stores and company compliance operations. Billing and payments are out of scope after ADR 0099.
 
 ## Blockers
 
-None. TestPyPI publish waits for credentials to exist; do not publish to PyPI or tag.
+None for code. The first one-million-seed nightly run needs GitHub Actions, and TestPyPI/PyPI publication needs the owner trusted-publisher configuration; do not publish or tag from this workspace.

@@ -13,6 +13,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+import zlib
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import IntEnum
@@ -50,7 +51,9 @@ class TransportConfig:
     breaker_threshold: int = 5
     breaker_reset: float = 5.0
     headers: dict[str, str] = field(default_factory=dict)
+    key: str = field(default="", repr=False)
     wire_version: str = "auto"
+    envelope_type: str = _ENVELOPE_TYPE
     workers: int = 4
     batch_size: int = 64
     batch_bytes: int = 512 * 1024
@@ -66,6 +69,10 @@ class TransportConfig:
     enqueue_timeout: float = 0.0
     spool_on_overflow: bool = True
     collect_queue_wait: bool = False
+    queue_encoding: str = "auto"
+    queue_compact_after: int = 16
+    queue_compact_min_bytes: int = 2048
+    queue_wait_sample_limit: int = 4096
 
     def __post_init__(self) -> None:
         if self.mode not in {"inline", "thread", "at_exit", "dry_run"}:
@@ -84,24 +91,39 @@ class TransportConfig:
             raise ValueError("batch_window must not be negative")
         if self.wire_format not in {"auto", "event", "envelope"}:
             raise ValueError("wire_format must be auto, event or envelope")
+        if not self.envelope_type.startswith("application/"):
+            raise ValueError("envelope_type must be an application media type")
         if self.spool_max_events < 1 or self.spool_max_bytes < 1:
             raise ValueError("spool limits must be positive")
         if self.queue_policy not in {"drop_newest", "drop_oldest"}:
             raise ValueError("queue_policy must be drop_newest or drop_oldest")
         if self.enqueue_timeout < 0:
             raise ValueError("enqueue_timeout must not be negative")
+        if self.queue_encoding not in {"auto", "off", "zlib"}:
+            raise ValueError("queue_encoding must be auto, off or zlib")
+        if self.queue_compact_after < 0:
+            raise ValueError("queue_compact_after must not be negative")
+        if self.queue_compact_min_bytes < 0:
+            raise ValueError("queue_compact_min_bytes must not be negative")
+        if self.queue_wait_sample_limit < 1:
+            raise ValueError("queue_wait_sample_limit must be positive")
 
 
 class Transport:
     def __init__(self, config: TransportConfig) -> None:
         self._config = config
-        self._queue: queue.PriorityQueue[tuple[int, int, dict[str, Any]]] = (
+        self._queue: queue.PriorityQueue[tuple[int, int, dict[str, Any] | bytes]] = (
             queue.PriorityQueue(maxsize=config.max_queue)
         )
         self._lock = threading.Lock()
         self._spool_lock = threading.Lock()
+        self._spool_handoff: Optional[queue.Queue[dict[str, Any] | bytes]] = None
+        self._spool_stop = threading.Event()
+        self._spool_thread: Optional[threading.Thread] = None
+        self._spool_handoff_dropped = 0
         self._sequence = itertools.count(1)
         self._generated = 0
+        self._admitted = 0
         self._sent = 0
         self._failed = 0
         self._dropped = 0
@@ -128,6 +150,10 @@ class Transport:
         self._server_events = 0
         self._http_bytes = 0
         self._serialized = 0
+        self._batches = 0
+        self._full_batches = 0
+        self._partial_batches = 0
+        self._partial_batch_reasons: dict[str, int] = {}
         self._queue_admitted = 0
         self._queue_rejected = 0
         self._duplicates = 0
@@ -135,9 +161,11 @@ class Transport:
         self._queue_wait_total = 0.0
         self._queue_wait_max = 0.0
         self._queue_wait_count = 0
-        self._queue_wait_samples: Optional[list[float]] = (
-            [] if config.collect_queue_wait else None
-        )
+        self._queue_wait_samples: Optional[list[float]] = [] if config.collect_queue_wait else None
+        self._queue_encoded = 0
+        self._queue_decoded = 0
+        self._queue_raw_bytes = 0
+        self._queue_compact_bytes = 0
         self._last_status: Optional[int] = None
         self._last_error = ""
         self._last_retry_after: Optional[float] = None
@@ -156,18 +184,20 @@ class Transport:
         self._idle.set()
         self._stop = threading.Event()
         self._threads: list[threading.Thread] = []
-        self._at_exit: list[dict[str, Any]] = []
+        self._at_exit: list[dict[str, Any] | bytes] = []
         self._envelope_supported: Optional[bool] = None
         self._compression_supported: Optional[bool] = None
         self._spool_retry_after = 0.0
         self._spool: Optional[DiskQueue] = None
         self._spool_explicit = bool(config.spool_dir)
+        self._spool_recovered = 0
         self._open_spool()
         if config.mode == "thread":
+            self._start_spool_writer()
             self._start_workers()
             atexit.register(self._flush_at_exit)
         elif config.mode == "at_exit":
-            atexit.register(self.flush)
+            atexit.register(self._flush_at_exit)
 
     def _open_spool(self) -> None:
         if not self._config.spool_dir:
@@ -183,8 +213,74 @@ class Transport:
                 max_bytes=self._config.spool_max_bytes,
                 fsync=self._config.spool_fsync,
             )
-            if self._spool.stats()["events"]:
+            self._spool_recovered = int(self._spool.stats()["events"])
+            if self._spool_recovered:
                 self._idle.clear()
+
+    def _start_spool_writer(self) -> None:
+        if self._spool is None or self._spool_thread is not None:
+            return
+        self._spool_stop.clear()
+        self._spool_handoff = queue.Queue(
+            maxsize=max(256, min(100_000, self._config.spool_max_events))
+        )
+        self._spool_thread = threading.Thread(
+            target=self._spool_writer,
+            name="strelton-spool",
+            daemon=True,
+        )
+        self._spool_thread.start()
+
+    def _spool_writer(self) -> None:
+        handoff = self._spool_handoff
+        if handoff is None:
+            return
+        while True:
+            try:
+                event = handoff.get(timeout=0.1)
+            except queue.Empty:
+                if self._spool_stop.is_set():
+                    return
+                continue
+            try:
+                if self._spool is None:
+                    raise RuntimeError("spool unavailable")
+                event = self._decode_queue_payload(event)
+                self._spool.enqueue(event)
+                with self._lock:
+                    self._spooled += 1
+            except Exception:
+                with self._lock:
+                    self._spool_handoff_dropped += 1
+                self._record_drop("spool_overflow")
+            finally:
+                handoff.task_done()
+                if handoff.unfinished_tasks == 0:
+                    self._maybe_idle()
+
+    def _handoff_spool_event(self, event: dict[str, Any]) -> bool:
+        handoff = self._spool_handoff
+        if handoff is None:
+            return False
+        try:
+            handoff.put_nowait(self._encode_queue_payload(event, force=True))
+        except queue.Full:
+            return False
+        if self._idle.is_set():
+            self._idle.clear()
+        return True
+
+    def _stop_spool_writer(self, deadline: Optional[float]) -> bool:
+        thread = self._spool_thread
+        if thread is None:
+            return True
+        self._spool_stop.set()
+        timeout = None if deadline is None else max(0.0, deadline - time.monotonic())
+        thread.join(timeout)
+        if thread.is_alive():
+            return False
+        self._spool_thread = None
+        return True
 
     def _start_workers(self) -> None:
         for index in range(self._config.workers):
@@ -204,14 +300,20 @@ class Transport:
         with self._lock:
             self._generated += 1
         if self._config.mode == "inline":
-            return self._deliver_batch([event])[0]
-        if self._config.mode == "at_exit":
+            result = self._deliver_batch([event])[0]
             with self._lock:
-                self._at_exit.append(event)
+                self._admitted += 1
+            return result
+        if self._config.mode == "at_exit":
+            payload = self._encode_queue_payload(event, force=True)
+            with self._lock:
+                self._at_exit.append(payload)
+                self._admitted += 1
             return True
         if self._config.mode == "dry_run":
             with self._lock:
                 self._sent += 1
+                self._admitted += 1
             return True
         if self._stop.is_set():
             with self._lock:
@@ -225,23 +327,28 @@ class Transport:
                 self._enqueue_times[sequence] = time.monotonic()
         else:
             sequence = next(self._sequence)
-        item = (int(priority), sequence, event)
+        item = (int(priority), sequence, self._encode_queue_payload(event))
         if self._enqueue(item, self._config.enqueue_timeout):
             with self._lock:
                 self._queue_admitted += 1
-            self._idle.clear()
+                self._admitted += 1
+            if self._idle.is_set():
+                self._idle.clear()
             return True
         self._forget_enqueue_time(sequence)
-        if self._spool_event(event):
+        if self._handoff_spool_event(event):
             with self._lock:
                 self._queue_admitted += 1
+                self._admitted += 1
             return True
         if self._config.queue_policy == "drop_oldest":
             self._drop_oldest()
             if self._enqueue(item, 0.0):
                 with self._lock:
                     self._queue_admitted += 1
-                self._idle.clear()
+                    self._admitted += 1
+                if self._idle.is_set():
+                    self._idle.clear()
                 return True
         with self._lock:
             self._never_attempted += 1
@@ -249,11 +356,61 @@ class Transport:
         self._record_drop("queue_overflow")
         return False
 
+    def _encode_queue_payload(
+        self,
+        event: dict[str, Any],
+        *,
+        force: bool = False,
+    ) -> dict[str, Any] | bytes:
+        encoding = self._config.queue_encoding
+        if encoding == "off":
+            return event
+        if (
+            encoding == "auto"
+            and not force
+            and self._queue.qsize() < self._config.queue_compact_after
+        ):
+            return event
+        try:
+            raw = _json.dumps_bytes(event)
+            if not force and len(raw) < self._config.queue_compact_min_bytes:
+                return event
+            compressor = zlib.compressobj(6 if force else 1, zlib.DEFLATED, -15)
+            packed = b"\x01" + compressor.compress(raw) + compressor.flush()
+            if len(packed) >= len(raw):
+                return event
+            with self._lock:
+                self._queue_encoded += 1
+                self._queue_raw_bytes += len(raw)
+                self._queue_compact_bytes += len(packed)
+            return packed
+        except Exception:
+            return event
+
+    def _decode_queue_payload(self, payload: Any) -> dict[str, Any]:
+        if isinstance(payload, dict):
+            return payload
+        if not isinstance(payload, (bytes, bytearray)) or not payload:
+            raise ValueError("queue payload is not an event")
+        raw = bytes(payload)
+        if raw[0] == 1:
+            raw = zlib.decompress(raw[1:], -15)
+        elif raw[0] == 0:
+            raw = raw[1:]
+        event = _json.loads(raw)
+        if not isinstance(event, dict):
+            raise ValueError("queue payload is not an object")
+        with self._lock:
+            self._queue_decoded += 1
+        return event
+
     def _enqueue(
         self,
-        item: tuple[int, int, dict[str, Any]],
+        item: tuple[int, int, dict[str, Any] | bytes],
         timeout: float,
     ) -> bool:
+        if timeout <= 0 and self._queue.full():
+            return False
         try:
             if timeout > 0:
                 self._queue.put(item, timeout=timeout)
@@ -272,8 +429,7 @@ class Transport:
         self._queue.task_done()
         with self._lock:
             self._never_attempted += 1
-            self._queue_rejected += 1
-        self._record_drop("queue_overflow")
+        self._record_drop("queue_overflow_dropped_oldest")
 
     def _spool_event(self, event: dict[str, Any]) -> bool:
         if self._spool is None:
@@ -284,7 +440,8 @@ class Transport:
             return False
         with self._lock:
             self._spooled += 1
-        self._idle.clear()
+        if self._idle.is_set():
+            self._idle.clear()
         return True
 
     def _preserve_events(self, events: list[dict[str, Any]], reason: str) -> bool:
@@ -294,15 +451,27 @@ class Transport:
             self._record_drop(reason, len(events))
             return False
         preserved = 0
+        direct = 0
+        handoff = self._spool_handoff
         for event in events:
+            if handoff is not None:
+                try:
+                    handoff.put_nowait(self._encode_queue_payload(event, force=True))
+                except queue.Full:
+                    pass
+                else:
+                    preserved += 1
+                    continue
             try:
                 self._spool.enqueue(event)
             except Exception:
                 break
             preserved += 1
-        if preserved:
+            direct += 1
+        if direct:
             with self._lock:
-                self._spooled += preserved
+                self._spooled += direct
+        if preserved and self._idle.is_set():
             self._idle.clear()
         if preserved < len(events):
             self._record_drop("spool_overflow", len(events) - preserved)
@@ -320,7 +489,7 @@ class Transport:
         if self._stop.is_set():
             return
         with contextlib.suppress(Exception):
-            self.close(timeout=2.0)
+            self.close(timeout=5.0)
 
     def flush(self, timeout: Optional[float] = None) -> bool:
         return bool(self.flush_report(timeout)["ok"])
@@ -336,17 +505,22 @@ class Transport:
             wait = None if deadline is None else max(0.0, deadline - time.monotonic())
             self._idle.wait(wait)
             queued = self._queue.qsize()
-            unfinished = self._queue.unfinished_tasks
+            handoff = self._spool_handoff
+            if handoff is not None:
+                queued += handoff.qsize()
             spool_events = self._spool_stats()["events"]
-            remaining = max(queued, unfinished) + spool_events
             with self._lock:
                 active = self._active
-            flushed = remaining == 0 and active == 0
-            timed_out = (
-                deadline is not None
-                and not flushed
-                and time.monotonic() >= deadline
-            )
+                remaining = max(
+                    0,
+                    self._generated
+                    + self._spool_recovered
+                    - self._sent
+                    - self._dropped
+                    - self._rejected,
+                )
+            flushed = remaining == 0
+            timed_out = deadline is not None and not flushed and time.monotonic() >= deadline
             result = self._flush_result(flushed, remaining, queued, timed_out)
             result["spool_events"] = spool_events
             result["active"] = active
@@ -360,13 +534,9 @@ class Transport:
         result["pending"] = stats["pending"]
         result["dropped"] = stats["dropped"]
         result["drop_reasons"] = drop_reasons
-        result["lossless"] = stats["dropped"] == 0 and stats["rejected"] == 0
+        self._apply_durability(result, stats)
         result["elapsed"] = round(time.monotonic() - started, 4)
-        result["ok"] = (
-            result["flushed"]
-            and not result["timed_out"]
-            and result["lossless"]
-        )
+        result["ok"] = result["flushed"] and not result["timed_out"] and result["lossless"]
         with self._lock:
             self._last_flush = dict(result)
         return result
@@ -385,29 +555,44 @@ class Transport:
             "timed_out": timed_out,
         }
 
+    def _apply_durability(
+        self,
+        result: dict[str, Any],
+        stats: dict[str, Any],
+    ) -> None:
+        pending = int(stats["pending"])
+        spool_events = int(stats["spool_events"])
+        durable_events = min(pending, spool_events) if self._spool_explicit else 0
+        result["durable"] = pending == 0 or durable_events >= pending
+        result["memory_only"] = max(0, pending - durable_events)
+        result["lossless"] = (
+            stats["dropped"] == 0 and stats["rejected"] == 0 and result["memory_only"] == 0
+        )
+
     def _flush_at_exit_report(self, deadline: Optional[float]) -> dict[str, Any]:
         while deadline is None or time.monotonic() < deadline:
             with self._lock:
                 if not self._at_exit:
                     break
-                batch = self._at_exit[: self._config.batch_size]
-            self._deliver_batch(batch)
+                raw_batch = self._at_exit[: self._config.batch_size]
+            batch = []
+            for item in raw_batch:
+                try:
+                    batch.append(self._decode_queue_payload(item))
+                except Exception:
+                    self._record_drop("queue_decode")
+            if batch:
+                self._deliver_batch(batch)
             with self._lock:
-                del self._at_exit[: len(batch)]
-        while self._spool_pending() and (
-            deadline is None or time.monotonic() < deadline
-        ):
+                del self._at_exit[: len(raw_batch)]
+        while self._spool_pending() and (deadline is None or time.monotonic() < deadline):
             if not self._drain_spool():
                 break
         with self._lock:
             queued = len(self._at_exit)
         spool_events = self._spool_stats()["events"]
         remaining = queued + spool_events
-        timed_out = (
-            deadline is not None
-            and remaining > 0
-            and time.monotonic() >= deadline
-        )
+        timed_out = deadline is not None and remaining > 0 and time.monotonic() >= deadline
         result = self._flush_result(remaining == 0, remaining, queued, timed_out)
         result["spool_events"] = spool_events
         result["active"] = 0
@@ -422,48 +607,154 @@ class Transport:
             return {"events": 0, "bytes": 0}
         return {"events": int(stats["events"]), "bytes": int(stats["bytes"])}
 
+    def _drain_handoff_to_spool(self, deadline: Optional[float]) -> int:
+        handoff = self._spool_handoff
+        if handoff is None:
+            return 0
+        unsaved = 0
+        while True:
+            try:
+                event = self._decode_queue_payload(handoff.get_nowait())
+            except queue.Empty:
+                break
+            except Exception:
+                handoff.task_done()
+                unsaved += 1
+                continue
+            try:
+                if (
+                    self._spool is not None
+                    and self._spool_explicit
+                    and (deadline is None or time.monotonic() < deadline)
+                ):
+                    self._spool.enqueue(event)
+                    with self._lock:
+                        self._spooled += 1
+                else:
+                    unsaved += 1
+            except Exception:
+                unsaved += 1
+            finally:
+                handoff.task_done()
+        return unsaved
+
+    def _drain_pending_to_spool(self, deadline: Optional[float]) -> int:
+        unsaved = 0
+        while True:
+            try:
+                _, sequence, payload = self._queue.get_nowait()
+            except queue.Empty:
+                break
+            self._forget_enqueue_time(sequence)
+            self._queue.task_done()
+            try:
+                event = self._decode_queue_payload(payload)
+                if (
+                    self._spool is not None
+                    and self._spool_explicit
+                    and (deadline is None or time.monotonic() < deadline)
+                ):
+                    self._spool.enqueue(event)
+                    with self._lock:
+                        self._spooled += 1
+                else:
+                    unsaved += 1
+            except Exception:
+                unsaved += 1
+        with self._lock:
+            at_exit = list(self._at_exit)
+            self._at_exit.clear()
+        for item in at_exit:
+            try:
+                event = self._decode_queue_payload(item)
+                if (
+                    self._spool is not None
+                    and self._spool_explicit
+                    and (deadline is None or time.monotonic() < deadline)
+                ):
+                    self._spool.enqueue(event)
+                    with self._lock:
+                        self._spooled += 1
+                else:
+                    unsaved += 1
+            except Exception:
+                unsaved += 1
+        return unsaved
+
     def close(self, timeout: Optional[float] = 5.0) -> dict[str, Any]:
-        result = self.flush_report(timeout)
+        started = time.monotonic()
+        deadline = None if timeout is None else started + max(0.0, timeout)
+        flush_timeout = None if timeout is None else max(0.0, timeout) / 2.0
+        result = self.flush_report(flush_timeout)
         if self._config.mode == "thread":
             self._stop.set()
             for thread in self._threads:
-                thread.join(timeout)
+                join_timeout = None if deadline is None else max(0.0, deadline - time.monotonic())
+                thread.join(join_timeout)
+            alive = [thread for thread in self._threads if thread.is_alive()]
+            if alive:
+                stats = self.stats()
+                result["shutdown_incomplete"] = True
+                result["shutdown_remaining"] = stats["pending"]
+                result["spool_preserved"] = 0
+                result["durable"] = False
+                result["memory_only"] = stats["pending"]
+                result["lossless"] = False
+                result["stopped"] = False
+                return result
             self._threads.clear()
         else:
             self._stop.set()
-        spool_events = self._spool_stats()["events"]
-        remaining = max(
-            self._queue.qsize(), self._queue.unfinished_tasks
-        ) + spool_events
+
+        writer_stopped = self._stop_spool_writer(deadline)
+        if writer_stopped:
+            unsaved = self._drain_handoff_to_spool(deadline)
+        else:
+            handoff = self._spool_handoff
+            unsaved = handoff.qsize() if handoff is not None else 0
+        unsaved += self._drain_pending_to_spool(deadline)
+
         with self._lock:
-            remaining += len(self._at_exit)
-        preserved = spool_events if self._spool_explicit else 0
-        dropped = max(0, remaining - preserved)
-        if dropped:
-            self._record_drop("shutdown_drop", dropped)
-            if self._config.client_reports:
-                self._send_client_report()
-            while True:
-                try:
-                    self._queue.get_nowait()
-                except queue.Empty:
-                    break
-                else:
-                    self._queue.task_done()
-            with self._lock:
-                self._at_exit.clear()
-            if self._spool is not None and not self._spool_explicit:
-                with contextlib.suppress(Exception):
-                    self._spool.purge()
-            self._idle.set()
+            remaining = max(
+                0,
+                self._generated
+                + self._spool_recovered
+                - self._sent
+                - self._dropped
+                - self._rejected,
+            )
+        if not self._spool_explicit:
+            unsaved = remaining
+        preserved = max(0, remaining - unsaved) if self._spool_explicit else 0
+        if unsaved:
+            self._record_drop("shutdown_drop", unsaved)
+        if self._spool is not None and not self._spool_explicit:
+            with contextlib.suppress(Exception):
+                self._spool.purge()
+        if unsaved and self._config.client_reports:
+            self._send_client_report()
+        self._idle.set()
+        stats = self.stats()
         result["shutdown_remaining"] = remaining
         result["spool_preserved"] = preserved
+        result["dropped"] = stats["dropped"]
+        result["rejected"] = stats["rejected"]
+        result["pending"] = stats["pending"]
+        result["spool_events"] = stats["spool_events"]
+        result["durable"] = unsaved == 0 and (remaining == 0 or self._spool_explicit)
+        result["memory_only"] = unsaved
+        result["lossless"] = stats["dropped"] == 0 and stats["rejected"] == 0 and unsaved == 0
         result["stopped"] = True
         return result
 
     def after_fork(self) -> None:
         self._lock = threading.Lock()
         self._spool_lock = threading.Lock()
+        self._spool_handoff = None
+        self._spool_recovered = 0
+        self._spool_stop = threading.Event()
+        self._spool_thread = None
+        self._spool_handoff_dropped = 0
         self._queue = queue.PriorityQueue(maxsize=self._config.max_queue)
         self._sequence = itertools.count(1)
         self._stop = threading.Event()
@@ -473,6 +764,7 @@ class Transport:
         self._threads = []
         self._at_exit = []
         self._generated = 0
+        self._admitted = 0
         self._sent = 0
         self._failed = 0
         self._dropped = 0
@@ -498,6 +790,10 @@ class Transport:
         self._server_events = 0
         self._http_bytes = 0
         self._serialized = 0
+        self._batches = 0
+        self._full_batches = 0
+        self._partial_batches = 0
+        self._partial_batch_reasons = {}
         self._queue_admitted = 0
         self._queue_rejected = 0
         self._duplicates = 0
@@ -514,9 +810,7 @@ class Transport:
         self._rate_limit_reason = ""
         self._open_until = 0.0
         self._wire_version = (
-            1
-            if self._config.wire_version == "auto"
-            else int(self._config.wire_version)
+            1 if self._config.wire_version == "auto" else int(self._config.wire_version)
         )
         self._envelope_supported = None
         self._compression_supported = None
@@ -524,27 +818,31 @@ class Transport:
         self._spool_retry_after = 0.0
         self._open_spool()
         if self._config.mode == "thread":
+            self._start_spool_writer()
             self._start_workers()
 
     def stats(self) -> dict[str, Any]:
         spool = self._spool_stats()
         with self._lock:
             queue_depth = self._queue.qsize()
-            unfinished = self._queue.unfinished_tasks
             at_exit = len(self._at_exit)
             spool_events = max(0, spool["events"] - self._spool_in_flight)
-            queued = queue_depth + at_exit + spool_events
+            raw_queued = queue_depth + at_exit + spool_events
             queue_wait_samples = (
-                list(self._queue_wait_samples)
-                if self._queue_wait_samples is not None
-                else None
+                list(self._queue_wait_samples) if self._queue_wait_samples is not None else None
             )
-            in_flight = max(self._active, unfinished - queue_depth)
-            accounted = (
-                self._sent + self._dropped + self._rejected + queued + in_flight
+            total = self._generated + self._spool_recovered
+            unaccounted = max(
+                0,
+                total - self._sent - self._dropped - self._rejected,
             )
+            queued = min(raw_queued, unaccounted)
+            in_flight = max(0, unaccounted - queued)
+            accounted = self._sent + self._dropped + self._rejected + queued + in_flight
             result = {
                 "generated": self._generated,
+                "spool_recovered": self._spool_recovered,
+                "total": total,
                 "delivered": self._sent,
                 "sent": self._sent,
                 "failed": self._failed,
@@ -562,10 +860,14 @@ class Transport:
                 "spool_events": spool_events,
                 "spool_in_flight": self._spool_in_flight,
                 "spool_bytes": spool["bytes"],
+                "spool_handoff": (
+                    self._spool_handoff.qsize() if self._spool_handoff is not None else 0
+                ),
+                "spool_handoff_dropped": self._spool_handoff_dropped,
                 "remaining": queued,
                 "pending": queued + in_flight,
                 "accounted": accounted,
-                "balanced": self._generated == accounted,
+                "balanced": total == accounted,
                 "attempted": self._attempted,
                 "rejected": self._rejected,
                 "never_attempted": self._never_attempted,
@@ -576,13 +878,22 @@ class Transport:
                 "server_accepted_events": self._server_events,
                 "http_bytes": self._http_bytes,
                 "events_per_request": (
-                    round(self._sent / self._http_attempts, 2)
-                    if self._http_attempts
-                    else 0.0
+                    round(self._sent / self._http_attempts, 2) if self._http_attempts else 0.0
+                ),
+                "batches": self._batches,
+                "full_batches": self._full_batches,
+                "partial_batches": self._partial_batches,
+                "partial_batch_reasons": dict(self._partial_batch_reasons),
+                "avg_batch_size": (
+                    round(self._serialized / self._batches, 2) if self._batches else 0.0
                 ),
                 "serialized": self._serialized,
                 "queue_admitted": self._queue_admitted,
                 "queue_rejected": self._queue_rejected,
+                "admitted": self._admitted,
+                "send_attempted": self._generated,
+                "send_rejected": self._queue_rejected,
+                "send_balanced": (self._generated == self._admitted + self._queue_rejected),
                 "persisted": self._spooled,
                 "duplicates": self._duplicates,
                 "queue_wait_count": self._queue_wait_count,
@@ -604,11 +915,20 @@ class Transport:
                 "wire_format": self._config.wire_format,
                 "wire_version": self._wire_version,
                 "rate_limited": self._rate_limited,
-                "rate_limited_for": max(
-                    0.0, round(self._rate_limited_until - time.monotonic(), 3)
-                ),
+                "rate_limited_for": max(0.0, round(self._rate_limited_until - time.monotonic(), 3)),
                 "rate_limit_reason": self._rate_limit_reason,
                 "queue_policy": self._config.queue_policy,
+                "queue_encoding": self._config.queue_encoding,
+                "queue_encoded": self._queue_encoded,
+                "queue_decoded": self._queue_decoded,
+                "queue_raw_bytes": self._queue_raw_bytes,
+                "queue_compact_bytes": self._queue_compact_bytes,
+                "queue_compression_ratio": (
+                    round(self._queue_raw_bytes / self._queue_compact_bytes, 2)
+                    if self._queue_compact_bytes
+                    else 1.0
+                ),
+                "queue_wait_sample_limit": self._config.queue_wait_sample_limit,
                 "breaker_opens": self._breaker_opens,
                 "breaker_state": (
                     "open"
@@ -669,17 +989,33 @@ class Transport:
             self._record_drop("purged", purged)
         return purged
 
+    def _record_batch(self, size: int, reason: str) -> None:
+        with self._lock:
+            self._batches += 1
+            if size >= self._config.batch_size:
+                self._full_batches += 1
+            else:
+                self._partial_batches += 1
+                self._partial_batch_reasons[reason] = self._partial_batch_reasons.get(reason, 0) + 1
+
     def _worker(self) -> None:
         while not self._stop.is_set():
             if self._rate_limit_active() or self._breaker_open():
                 self._stop.wait(0.05)
                 continue
             try:
-                _, sequence, event = self._queue.get(timeout=0.1)
+                _, sequence, payload = self._queue.get(timeout=0.1)
                 self._record_queue_wait(sequence)
             except queue.Empty:
                 if self._drain_spool():
                     continue
+                self._maybe_idle()
+                continue
+            try:
+                event = self._decode_queue_payload(payload)
+            except Exception:
+                self._queue.task_done()
+                self._record_drop("queue_decode")
                 self._maybe_idle()
                 continue
             with self._lock:
@@ -705,21 +1041,37 @@ class Transport:
                         remaining = deadline - time.monotonic()
                         if remaining <= 0:
                             break
-                        _, following_sequence, following = self._queue.get(
+                        _, following_sequence, following_payload = self._queue.get(
                             timeout=remaining
                         )
                         self._record_queue_wait(following_sequence)
                     else:
-                        _, following_sequence, following = self._queue.get_nowait()
+                        _, following_sequence, following_payload = self._queue.get_nowait()
                         self._record_queue_wait(following_sequence)
                 except queue.Empty:
                     break
+                try:
+                    following = self._decode_queue_payload(following_payload)
+                except Exception:
+                    self._queue.task_done()
+                    self._record_drop("queue_decode")
+                    continue
                 if following.get("__stop__"):
                     self._queue.task_done()
                     break
                 batch.append(following)
                 with self._lock:
                     self._active += 1
+            reason = (
+                "full"
+                if len(batch) >= self._config.batch_size
+                else "rate_limited"
+                if self._rate_limit_active() or self._breaker_open()
+                else "window"
+                if self._config.batch_window > 0
+                else "queue_empty"
+            )
+            self._record_batch(len(batch), reason)
             self._acquire_delivery_slot()
             try:
                 ok = self._deliver_batch(batch)[0]
@@ -781,6 +1133,7 @@ class Transport:
                 return False
             if not items:
                 return False
+            self._record_batch(len(items), "spool")
             with self._lock:
                 self._active += 1
                 self._spool_in_flight += len(items)
@@ -830,11 +1183,14 @@ class Transport:
                 self._queue_wait_max = wait_ms
             if (
                 self._queue_wait_samples is not None
-                and len(self._queue_wait_samples) < 100_000
+                and len(self._queue_wait_samples) < self._config.queue_wait_sample_limit
             ):
                 self._queue_wait_samples.append(wait_ms)
 
     def _maybe_idle(self) -> None:
+        handoff = self._spool_handoff
+        if handoff is not None and handoff.unfinished_tasks:
+            return
         with self._lock:
             if (
                 self._queue.unfinished_tasks == 0
@@ -882,9 +1238,7 @@ class Transport:
                     self._rejected += failed
                 else:
                     retryable_failed = [
-                        event
-                        for event, delivered in zip(events, results)
-                        if not delivered
+                        event for event, delivered in zip(events, results) if not delivered
                     ]
                     self._failures += 1
                     if self._failures >= self._config.breaker_threshold:
@@ -918,9 +1272,7 @@ class Transport:
                 self._rate_limited_until = until
                 self._rate_limit_reason = reason
 
-    def _send_batch(
-        self, events: list[dict[str, Any]]
-    ) -> tuple[bool, bool, list[bool]]:
+    def _send_batch(self, events: list[dict[str, Any]]) -> tuple[bool, bool, list[bool]]:
         if not events:
             return True, False, []
         if self._config.wire_format == "event" or (
@@ -929,8 +1281,8 @@ class Transport:
             return self._send_individual(events)
         if self._envelope_supported is False:
             return self._send_individual(events)
-        sizes = [_encoded_size(event) for event in events]
-        if len(events) > 1 and sum(sizes) > self._config.batch_bytes:
+        prepared = [_prepare_event(event) for event in events]
+        if len(events) > 1 and sum(len(item.body) for item in prepared) > self._config.batch_bytes:
             midpoint = max(1, len(events) // 2)
             first = self._send_batch(events[:midpoint])
             second = self._send_batch(events[midpoint:])
@@ -939,7 +1291,7 @@ class Transport:
                 first[1] and second[1],
                 first[2] + second[2],
             )
-        ok, permanent, status = self._send_envelope_with_retry(events)
+        ok, permanent, status = self._send_envelope_with_retry(events, prepared)
         if ok:
             return True, False, [True] * len(events)
         if self._config.wire_format == "envelope":
@@ -989,14 +1341,18 @@ class Transport:
         return False, False
 
     def _send_envelope_with_retry(
-        self, events: list[dict[str, Any]]
+        self,
+        events: list[dict[str, Any]],
+        prepared: Optional[list[_PreparedEvent]] = None,
     ) -> tuple[bool, bool, int]:
         attempts = max(0, self._config.max_retries) + 1
         for attempt in range(attempts):
             if self._rate_limit_active():
                 return False, False, 0
             ok, retry_after, retryable, status = self._post_envelope(
-                events, retry=attempt > 0
+                events,
+                retry=attempt > 0,
+                prepared=prepared,
             )
             if ok:
                 return True, False, status
@@ -1060,12 +1416,13 @@ class Transport:
         events: list[dict[str, Any]],
         *,
         retry: bool = False,
+        prepared: Optional[list[_PreparedEvent]] = None,
     ) -> tuple[bool, Optional[float], bool, int]:
-        payload = _encode_envelope(events)
+        payload = _encode_envelope(events, prepared)
         compressed = bool(self._config.compress) and self._compression_supported is not False
         result = self._post_bytes(
             payload,
-            content_type=_ENVELOPE_TYPE,
+            content_type=self._config.envelope_type,
             event_id=events[0].get("event_id") if events else None,
             batch_size=len(events),
             compressed=compressed,
@@ -1075,7 +1432,7 @@ class Transport:
             self._compression_supported = False
             result = self._post_bytes(
                 payload,
-                content_type=_ENVELOPE_TYPE,
+                content_type=self._config.envelope_type,
                 event_id=events[0].get("event_id") if events else None,
                 batch_size=len(events),
                 compressed=False,
@@ -1095,9 +1452,7 @@ class Transport:
     ) -> tuple[bool, Optional[float], bool, int]:
         headers = {
             "Accept": (
-                _ENVELOPE_TYPE
-                if content_type == _ENVELOPE_TYPE
-                else "application/json"
+                content_type if content_type == self._config.envelope_type else "application/json"
             ),
             "Content-Type": content_type,
             "User-Agent": f"strelton-python/{__version__}",
@@ -1107,6 +1462,8 @@ class Transport:
         }
         if event_id:
             headers["X-Strelton-Event-Id"] = str(event_id)
+        if self._config.key:
+            headers["X-Strelton-Key"] = self._config.key
         if compressed:
             payload = gzip.compress(payload)
             headers["Content-Encoding"] = "gzip"
@@ -1118,11 +1475,7 @@ class Transport:
             batch_size=batch_size,
             retry=retry,
         )
-        if (
-            not result[0]
-            and result[3] in {404, 405}
-            and self._endpoint.endswith("/envelope/")
-        ):
+        if not result[0] and result[3] in {404, 405} and self._endpoint.endswith("/envelope/"):
             self._endpoint = self._endpoint[:-1]
             result = self._request(
                 self._endpoint,
@@ -1156,10 +1509,13 @@ class Transport:
                 self._http_initial += 1
             self._http_bytes += len(payload)
         try:
-            with _suppress_http_requests(), urllib.request.urlopen(
-                request,
-                timeout=self._config.timeout,
-            ) as response:
+            with (
+                _suppress_http_requests(),
+                urllib.request.urlopen(
+                    request,
+                    timeout=self._config.timeout,
+                ) as response,
+            ):
                 self._negotiate_wire(response.headers.get("X-Strelton-Wire"))
                 status = int(response.status)
                 accepted = 200 <= status < 300
@@ -1204,7 +1560,7 @@ class Transport:
         compressed = bool(self._config.compress) and self._compression_supported is not False
         result = self._post_bytes(
             payload,
-            content_type=_ENVELOPE_TYPE,
+            content_type=self._config.envelope_type,
             event_id=None,
             batch_size=0,
             compressed=compressed,
@@ -1213,7 +1569,7 @@ class Transport:
             self._compression_supported = False
             result = self._post_bytes(
                 payload,
-                content_type=_ENVELOPE_TYPE,
+                content_type=self._config.envelope_type,
                 event_id=None,
                 batch_size=0,
                 compressed=False,
@@ -1242,12 +1598,21 @@ class Transport:
         self._wire_version = version
 
 
-def _encoded_size(event: dict[str, Any]) -> int:
-    try:
-        payload = _normalize_envelope_payload(event)
-        return len(_json.dumps(payload, separators=(",", ":")).encode("utf-8"))
-    except Exception:
-        return 0
+@dataclass(frozen=True)
+class _PreparedEvent:
+    item_type: str
+    body: bytes
+    attachments: tuple[tuple[str, str, bytes], ...]
+
+
+def _prepare_event(event: dict[str, Any]) -> _PreparedEvent:
+    item_type = _envelope_item_type(event)
+    payload, attachments = _attachment_parts(_normalize_envelope_payload(event, item_type))
+    return _PreparedEvent(
+        item_type,
+        _json.dumps_bytes(payload),
+        tuple(attachments),
+    )
 
 
 _ENVELOPE_ITEM_TYPES = {
@@ -1299,9 +1664,7 @@ def _attachment_parts(
             continue
         name = str(attachment.get("name") or "attachment")
         name = name.replace("\\", "/").rsplit("/", 1)[-1] or "attachment"
-        content_type = str(
-            attachment.get("content_type") or "application/octet-stream"
-        )
+        content_type = str(attachment.get("content_type") or "application/octet-stream")
         emitted.append((name, content_type, raw))
     if not emitted:
         return event, []
@@ -1365,9 +1728,7 @@ def _normalize_session(payload: dict[str, Any]) -> dict[str, Any]:
         result["did"] = str(did)
     result["init"] = bool(result.get("init", True))
     duration = result.get("duration")
-    duration_value = (
-        max(0.0, float(duration)) if isinstance(duration, (int, float)) else 0.0
-    )
+    duration_value = max(0.0, float(duration)) if isinstance(duration, (int, float)) else 0.0
     result["duration"] = duration_value
     timestamp = _timestamp_seconds(result.get("timestamp"))
     started = result.get("started")
@@ -1413,8 +1774,11 @@ def _normalize_check_in(payload: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-def _normalize_envelope_payload(event: dict[str, Any]) -> dict[str, Any]:
-    item_type = _envelope_item_type(event)
+def _normalize_envelope_payload(
+    event: dict[str, Any],
+    item_type: Optional[str] = None,
+) -> dict[str, Any]:
+    item_type = item_type or _envelope_item_type(event)
     if item_type == "session":
         return _normalize_session(event)
     if item_type == "check_in":
@@ -1422,20 +1786,22 @@ def _normalize_envelope_payload(event: dict[str, Any]) -> dict[str, Any]:
     return event
 
 
-def _encode_envelope(events: list[dict[str, Any]]) -> bytes:
+def _encode_envelope(
+    events: list[dict[str, Any]],
+    prepared: Optional[list[_PreparedEvent]] = None,
+) -> bytes:
     header = {
         "event_id": str(events[0].get("event_id") or uuid.uuid4().hex),
         "sent_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "sdk": {"name": "strelton-python", "version": __version__},
     }
-    chunks = [_json.dumps(header, separators=(",", ":")).encode("utf-8")]
-    for event in events:
-        payload, attachments = _attachment_parts(_normalize_envelope_payload(event))
-        body = _json.dumps(payload, separators=(",", ":")).encode("utf-8")
-        item = {"type": _envelope_item_type(payload), "length": len(body)}
-        chunks.append(_json.dumps(item, separators=(",", ":")).encode("utf-8"))
-        chunks.append(body)
-        for name, content_type, data in attachments:
+    chunks = [_json.dumps_bytes(header)]
+    items = prepared if prepared is not None else [_prepare_event(event) for event in events]
+    for item in items:
+        item_header = {"type": item.item_type, "length": len(item.body)}
+        chunks.append(_json.dumps_bytes(item_header))
+        chunks.append(item.body)
+        for name, content_type, data in item.attachments:
             attachment_item = {
                 "type": "attachment",
                 "length": len(data),
@@ -1443,37 +1809,37 @@ def _encode_envelope(events: list[dict[str, Any]]) -> bytes:
                 "content_type": content_type,
                 "attachment_type": "event.attachment",
             }
-            chunks.append(
-                _json.dumps(attachment_item, separators=(",", ":")).encode("utf-8")
-            )
+            chunks.append(_json.dumps_bytes(attachment_item))
             chunks.append(data)
     return b"\n".join(chunks) + b"\n"
 
 
 def _encode_client_report(reasons: dict[str, int]) -> bytes:
-    body = _json.dumps(
+    body = _json.dumps_bytes(
         {
             "timestamp": time.time(),
             "discarded_events": [
                 {"reason": reason, "category": "default", "quantity": count}
                 for reason, count in sorted(reasons.items())
             ],
-        },
-        separators=(",", ":"),
-    ).encode("utf-8")
+        }
+    )
     header = {
         "event_id": uuid.uuid4().hex,
         "sent_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "sdk": {"name": "strelton-python", "version": __version__},
     }
     item = {"type": "client_report", "length": len(body)}
-    return b"\n".join(
-        (
-            _json.dumps(header, separators=(",", ":")).encode("utf-8"),
-            _json.dumps(item, separators=(",", ":")).encode("utf-8"),
-            body,
+    return (
+        b"\n".join(
+            (
+                _json.dumps_bytes(header),
+                _json.dumps_bytes(item),
+                body,
+            )
         )
-    ) + b"\n"
+        + b"\n"
+    )
 
 
 def _retryable_status(status: int) -> bool:

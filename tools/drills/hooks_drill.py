@@ -74,7 +74,16 @@ def main() -> int:
         threading.excepthook = saved_threading
         sys.unraisablehook = saved_unraisable
         loop.close()
-    mechanisms = {call.get("mechanism") for call in calls}
+    mechanisms = {
+        value
+        for call in calls
+        for value in [
+            call.get("mechanism", {}).get("type")
+            if isinstance(call.get("mechanism"), dict)
+            else call.get("mechanism")
+        ]
+        if value
+    }
     message = capture_message("hello 0xdeadbeef", "warning")
     checks = {
         "excepthook": "excepthook" in mechanisms,

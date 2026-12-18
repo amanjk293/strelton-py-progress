@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import sys
 import threading
 from typing import Any, Optional
@@ -27,7 +28,27 @@ def install_framework_auto(
     _TRACING = tracing
     _DISABLED = {str(name).lower() for name in (disabled or ())}
     register_import_callback(_on_import)
-    for name in ("django", "flask", "fastapi", "starlette", "celery", "sqlalchemy"):
+    for name in (
+        "django",
+        "flask",
+        "fastapi",
+        "starlette",
+        "bottle",
+        "falcon",
+        "quart",
+        "litestar",
+        "aiohttp",
+        "tornado",
+        "sanic",
+        "celery",
+        "sqlalchemy",
+        "blacksheep",
+        "pyramid",
+        "cherrypy",
+        "hug",
+        "robyn",
+        "reflex",
+    ):
         if name in sys.modules:
             _on_import(name)
 
@@ -42,11 +63,12 @@ def _on_import(name: str) -> None:
     with _LOCK:
         if root in _DONE:
             return
-        try:
-            installer()
-        except Exception:
-            return
         _DONE.add(root)
+    try:
+        installer()
+    except Exception:
+        with _LOCK:
+            _DONE.discard(root)
 
 
 def _install_django() -> None:
@@ -156,13 +178,172 @@ def _install_sqlalchemy() -> None:
     install_sqlalchemy()
 
 
+def _patch_init(cls: Any, installer: Any) -> None:
+    original = cls.__init__
+    if getattr(original, "_strelton_auto", False):
+        return
+
+    @functools.wraps(original)
+    def _init(self: Any, *args: Any, **kwargs: Any) -> None:
+        original(self, *args, **kwargs)
+        installer(self)
+
+    _init._strelton_auto = True
+    cls.__init__ = _init
+
+
+def _install_bottle() -> None:
+    import bottle
+
+    from .frameworks import install_bottle
+
+    _patch_init(bottle.Bottle, install_bottle)
+
+
+def _install_falcon() -> None:
+    import falcon
+
+    from .frameworks import install_falcon
+
+    app_cls = getattr(falcon, "App", None) or getattr(falcon, "API", None)
+    if app_cls is None:
+        raise RuntimeError("falcon is not ready")
+    _patch_init(app_cls, install_falcon)
+
+
+def _install_quart() -> None:
+    from quart import Quart
+
+    from .frameworks import install_quart
+
+    _patch_init(Quart, install_quart)
+
+
+def _install_litestar() -> None:
+    from litestar import Litestar
+
+    from .frameworks import install_litestar
+
+    _patch_init(Litestar, install_litestar)
+
+
+def _install_aiohttp() -> None:
+    from aiohttp import web
+
+    from .frameworks import aiohttp_middleware
+
+    original = web.Application.__init__
+    if getattr(original, "_strelton_auto", False):
+        return
+
+    @functools.wraps(original)
+    def _init(self: Any, *args: Any, **kwargs: Any) -> None:
+        original(self, *args, **kwargs)
+        if getattr(self, "_strelton_auto", False):
+            return
+        if any(getattr(item, "_strelton_auto", False) for item in self.middlewares):
+            return
+        self.middlewares.append(aiohttp_middleware(handler=_HANDLER, tracing=_TRACING))
+        self._strelton_auto = True
+
+    _init._strelton_auto = True
+    web.Application.__init__ = _init
+
+
+def _install_blacksheep() -> None:
+    from blacksheep.server.application import Application
+
+    from .frameworks import install_blacksheep
+
+    _patch_init(Application, install_blacksheep)
+
+
+def _install_pyramid() -> None:
+    from pyramid.config import Configurator
+
+    from .frameworks import install_pyramid
+
+    _patch_init(Configurator, install_pyramid)
+
+
+def _install_cherrypy() -> None:
+    from .frameworks import install_cherrypy
+
+    install_cherrypy()
+
+
+def _install_hug() -> None:
+    import hug
+
+    from .frameworks import install_hug
+
+    _patch_init(hug.API, install_hug)
+
+
+def _install_robyn() -> None:
+    from robyn.app import App
+
+    from .frameworks import install_robyn
+
+    _patch_init(App, install_robyn)
+
+
+def _install_reflex() -> None:
+    from reflex.app import App
+
+    from .frameworks import reflex_instrument
+
+    _patch_init(
+        App,
+        lambda app: reflex_instrument(
+            app,
+            handler=_HANDLER,
+            tracing=_TRACING,
+        ),
+    )
+
+
+def _install_tornado() -> None:
+    from .frameworks import install_tornado
+
+    install_tornado()
+
+
+def _install_sanic() -> None:
+    from sanic import Sanic
+
+    from .frameworks import sanic_instrument
+
+    _patch_init(
+        Sanic,
+        lambda app: sanic_instrument(
+            app,
+            handler=_HANDLER,
+            tracing=_TRACING,
+        ),
+    )
+
+
 _INSTALLERS = {
     "django": _install_django,
     "flask": _install_flask,
     "fastapi": _install_fastapi,
     "starlette": _install_starlette,
+    "bottle": _install_bottle,
+    "falcon": _install_falcon,
+    "quart": _install_quart,
+    "litestar": _install_litestar,
+    "aiohttp": _install_aiohttp,
+    "tornado": _install_tornado,
+    "sanic": _install_sanic,
     "celery": _install_celery,
     "sqlalchemy": _install_sqlalchemy,
+    "blacksheep": _install_blacksheep,
+    "pyramid": _install_pyramid,
+    "cherrypy": _install_cherrypy,
+    "hug": _install_hug,
+    "robyn": _install_robyn,
+    "reflex": _install_reflex,
 }
 
 
