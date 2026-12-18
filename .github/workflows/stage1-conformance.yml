@@ -239,6 +239,32 @@ jobs:
           tests/test_framework_error_conformance.py
           tests/test_claims.py
 
+  release-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install gate dependencies
+        run: python -m pip install --upgrade pip pytest
+      - name: Run mandatory latency, privacy and recovery gates
+        env:
+          PYTHONPATH: packages:tools
+        run: |
+          python tools/release_quality_gate.py \
+            --events 5000 \
+            --json-out release-gate.json
+      - name: Upload gate evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-gate
+          path: release-gate.json
+          retention-days: 90
+
+
   python-matrix:
     name: python-${{ matrix.python-version }}
     runs-on: ubuntu-22.04

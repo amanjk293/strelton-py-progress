@@ -45,6 +45,13 @@ class _Sink:
     def endpoint(self) -> str:
         return f"http://127.0.0.1:{self.httpd.server_address[1]}/api/1/envelope/"
 
+    @property
+    def dsn_endpoint(self) -> str:
+        return (
+            f"http://bra_test_{'a' * 24}@127.0.0.1:"
+            f"{self.httpd.server_address[1]}/api/1/envelope/"
+        )
+
     def __enter__(self) -> "_Sink":
         self.thread.start()
         return self
@@ -164,3 +171,48 @@ def test_retry_does_not_repeat_an_accepted_event() -> None:
     assert [event["event_id"] for event in accepted] == ["retry-once"]
     assert stats["retries"] == 1
     assert stats["delivered"] == 1
+
+
+_TERM_CHILD = r'''
+import os
+import signal
+import sys
+import time
+import strelton
+
+strelton.init(
+    dsn=sys.argv[1],
+    mode="thread",
+    wire_format="event",
+    compress=False,
+    batch_size=10,
+    workers=1,
+    max_queue=1000,
+    max_retries=0,
+    breaker_threshold=1000,
+)
+for index in range(50):
+    strelton.capture_message(f"term event {index}")
+print("queued", flush=True)
+os.kill(os.getpid(), signal.SIGTERM)
+time.sleep(10)
+'''
+
+
+def test_sigterm_flushes_queued_events() -> None:
+    with _Sink() as sink:
+        env = dict(os.environ)
+        packages = str(Path(__file__).resolve().parents[1] / "packages")
+        env["PYTHONPATH"] = packages + os.pathsep + env.get("PYTHONPATH", "")
+        child = subprocess.run(
+            [sys.executable, "-c", _TERM_CHILD, sink.dsn_endpoint],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        assert "queued" in child.stdout, child.stderr
+        assert child.returncode in (-15, 0), (child.returncode, child.stderr)
+        events = sink.events
+    assert len(events) == 50
+    assert len({event["event_id"] for event in events}) == 50
