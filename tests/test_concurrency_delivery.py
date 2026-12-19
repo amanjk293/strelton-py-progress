@@ -173,8 +173,13 @@ def test_queue_wait_is_measured_separately_from_capture() -> None:
             transport.close(5.0)
         assert stats["queue_wait_count"] == total
         assert stats["queue_wait_avg_ms"] >= 0.0
-        assert stats["queue_wait_p99_ms"] >= 0.0
-        assert stats["queue_wait_max_ms"] >= stats["queue_wait_p99_ms"]
+        assert stats["queue_wait_p50_ms"] >= 0.0
+        assert stats["queue_wait_p95_ms"] >= stats["queue_wait_p50_ms"]
+        assert stats["queue_wait_p99_ms"] >= stats["queue_wait_p95_ms"]
+        assert stats["queue_wait_p999_ms"] >= stats["queue_wait_p99_ms"]
+        assert stats["queue_wait_max_ms"] >= stats["queue_wait_p999_ms"]
+        assert stats["queue_depth"] >= 0
+        assert stats["inflight_deliveries"] >= 0
         assert sum(len(request["items"]) for request in server.requests) == total
 
 

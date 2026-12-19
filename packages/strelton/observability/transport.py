@@ -4,14 +4,18 @@ import atexit
 import base64
 import contextlib
 import gzip
+import http.client
 import itertools
 import logging
+import os
 import queue
 import random
+import ssl
 import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 import zlib
@@ -63,6 +67,7 @@ class TransportConfig:
     adaptive_batching: bool = True
     adaptive_immediate_depth: int = 1
     adaptive_hysteresis: int = 3
+    reuse_connections: bool = True
     compress: bool = True
     wire_format: str = "envelope"
     spool_dir: str = ""
@@ -134,6 +139,11 @@ class Transport:
         self._adaptive_switches = 0
         self._last_batch_limit = self._config.batch_size
         self._last_batch_window = self._config.batch_window
+        self._connections = threading.local()
+        self._connection_registry: list[http.client.HTTPConnection] = []
+        self._connection_registry_lock = threading.Lock()
+        self._connections_opened = 0
+        self._connection_reuses = 0
         self._finalize_lock = threading.Lock()
         self._spool_lock = threading.Lock()
         self._spool_handoff: Optional[queue.Queue[dict[str, Any] | bytes]] = None
@@ -846,6 +856,7 @@ class Transport:
         result["memory_only"] = unsaved
         result["lossless"] = stats["dropped"] == 0 and stats["rejected"] == 0 and unsaved == 0
         result["stopped"] = True
+        self._close_connections()
         return result
 
     def after_fork(self) -> None:
@@ -857,6 +868,11 @@ class Transport:
         self._adaptive_switches = 0
         self._last_batch_limit = self._config.batch_size
         self._last_batch_window = self._config.batch_window
+        self._connections = threading.local()
+        self._connection_registry = []
+        self._connection_registry_lock = threading.Lock()
+        self._connections_opened = 0
+        self._connection_reuses = 0
         self._finalize_lock = threading.Lock()
         self._spool_lock = threading.Lock()
         self._spool_handoff = None
@@ -1029,6 +1045,8 @@ class Transport:
                     else 0.0
                 ),
                 "queue_wait_max_ms": round(self._queue_wait_max, 4),
+                "active_events": self._active,
+                "inflight_deliveries": self._inflight_deliveries,
                 "last_status": self._last_status,
                 "last_error": self._last_error,
                 "last_retry_after": self._last_retry_after,
@@ -1043,6 +1061,9 @@ class Transport:
                 "adaptive_switches": self._adaptive_switches,
                 "last_batch_limit": self._last_batch_limit,
                 "last_batch_window": self._last_batch_window,
+                "reuse_connections": self._config.reuse_connections,
+                "connections_opened": self._connections_opened,
+                "connection_reuses": self._connection_reuses,
                 "wire_format": self._config.wire_format,
                 "wire_version": self._wire_version,
                 "rate_limited": self._rate_limited,
@@ -1069,7 +1090,10 @@ class Transport:
                     else "closed"
                 ),
             }
+        result["queue_wait_p50_ms"] = _percentile_ms(queue_wait_samples, 0.50)
+        result["queue_wait_p95_ms"] = _percentile_ms(queue_wait_samples, 0.95)
         result["queue_wait_p99_ms"] = _percentile_ms(queue_wait_samples, 0.99)
+        result["queue_wait_p999_ms"] = _percentile_ms(queue_wait_samples, 0.999)
         if result["breaker_state"] == "open" or result["rate_limited"]:
             result["health"] = "failing"
             result["health_reason"] = (
@@ -1709,6 +1733,164 @@ class Transport:
         batch_size: int = 1,
         retry: bool = False,
     ) -> tuple[bool, Optional[float], bool, int]:
+        if self._config.reuse_connections and not _proxy_configured():
+            return self._request_reused(
+                endpoint,
+                payload,
+                headers,
+                batch_size=batch_size,
+                retry=retry,
+            )
+        return self._request_urllib(
+            endpoint,
+            payload,
+            headers,
+            batch_size=batch_size,
+            retry=retry,
+        )
+
+    def _request_reused(
+        self,
+        endpoint: str,
+        payload: bytes,
+        headers: dict[str, str],
+        *,
+        batch_size: int = 1,
+        retry: bool = False,
+    ) -> tuple[bool, Optional[float], bool, int]:
+        with self._lock:
+            self._http_attempts += 1
+            if retry:
+                self._http_retries += 1
+            else:
+                self._http_initial += 1
+            self._http_bytes += len(payload)
+        last_error: Optional[BaseException] = None
+        for attempt in range(2):
+            connection, path = self._persistent_connection(endpoint)
+            try:
+                with _suppress_http_requests():
+                    connection.request("POST", path, body=payload, headers=headers)
+                    response = connection.getresponse()
+                    response.read()
+                status = int(response.status)
+                will_close = bool(response.will_close)
+                response_headers = response.headers
+                break
+            except (http.client.HTTPException, OSError) as exc:
+                last_error = exc
+                self._close_connection()
+                if attempt == 0:
+                    continue
+                with self._lock:
+                    self._last_status = None
+                    self._last_error = type(exc).__name__
+                    self._last_retry_after = None
+                return False, None, True, 0
+        else:
+            with self._lock:
+                self._last_status = None
+                self._last_error = type(last_error).__name__ if last_error else "unknown"
+                self._last_retry_after = None
+            return False, None, True, 0
+        if will_close:
+            self._close_connection()
+        self._negotiate_wire(response_headers.get("X-Strelton-Wire"))
+        accepted = 200 <= status < 300
+        if accepted:
+            with self._lock:
+                self._http_accepted += 1
+                self._server_events += max(0, batch_size)
+                self._last_status = status
+                self._last_error = ""
+                self._last_retry_after = None
+            return True, None, False, status
+        retry_after = _retry_after(response_headers.get("Retry-After"))
+        header = None
+        for name, value in response_headers.items():
+            if name.lower().endswith("rate-limits"):
+                header = value
+                break
+        header_seconds = _rate_limit_seconds(header)
+        if status == 429 or header_seconds is not None:
+            seconds = max(retry_after or 0.0, header_seconds or 0.0)
+            if seconds > 0:
+                self._apply_rate_limit(seconds, f"http_{status}")
+        with self._lock:
+            self._last_status = status
+            self._last_error = f"http_{status}"
+            self._last_retry_after = retry_after
+        return False, retry_after, _retryable_status(status), status
+
+    def _persistent_connection(
+        self, endpoint: str
+    ) -> tuple[http.client.HTTPConnection, str]:
+        parsed = urllib.parse.urlsplit(endpoint)
+        scheme = parsed.scheme.lower()
+        host = parsed.hostname or ""
+        if scheme not in {"http", "https"} or not host:
+            raise ValueError("unsupported endpoint")
+        port = parsed.port or (443 if scheme == "https" else 80)
+        key = (scheme, host, port)
+        path = parsed.path or "/"
+        if parsed.query:
+            path = f"{path}?{parsed.query}"
+        connection = getattr(self._connections, "connection", None)
+        if connection is not None and getattr(self._connections, "key", None) == key:
+            with self._lock:
+                self._connection_reuses += 1
+            return connection, path
+        self._close_connection()
+        if scheme == "https":
+            connection = http.client.HTTPSConnection(
+                host,
+                port,
+                timeout=self._config.timeout,
+                context=ssl.create_default_context(),
+            )
+        else:
+            connection = http.client.HTTPConnection(
+                host,
+                port,
+                timeout=self._config.timeout,
+            )
+        self._connections.connection = connection
+        self._connections.key = key
+        with self._connection_registry_lock:
+            self._connection_registry.append(connection)
+        with self._lock:
+            self._connections_opened += 1
+        return connection, path
+
+    def _close_connection(self) -> None:
+        connection = getattr(self._connections, "connection", None)
+        if connection is None:
+            return
+        with contextlib.suppress(Exception):
+            connection.close()
+        self._connections.connection = None
+        self._connections.key = None
+        with self._connection_registry_lock, contextlib.suppress(ValueError):
+            self._connection_registry.remove(connection)
+
+    def _close_connections(self) -> None:
+        self._close_connection()
+        with self._connection_registry_lock:
+            connections = list(self._connection_registry)
+            self._connection_registry.clear()
+        for connection in connections:
+            with contextlib.suppress(Exception):
+                connection.close()
+
+    def _request_urllib(
+        self,
+        endpoint: str,
+        payload: bytes,
+        headers: dict[str, str],
+        *,
+        batch_size: int = 1,
+        retry: bool = False,
+    ) -> tuple[bool, Optional[float], bool, int]:
         request = urllib.request.Request(
             endpoint,
             data=payload,
@@ -1848,6 +2030,7 @@ _ENVELOPE_ITEM_TYPES = {
     "profiling": "profile",
     "replay": "replay_event",
     "replay_event": "replay_event",
+    "feedback": "feedback",
     "client_report": "client_report",
 }
 
@@ -2098,6 +2281,20 @@ def _percentile_ms(values: Optional[list[float]], fraction: float) -> float:
     ordered = sorted(values)
     index = min(len(ordered) - 1, max(0, round(fraction * (len(ordered) - 1))))
     return round(ordered[index], 4)
+
+
+def _proxy_configured() -> bool:
+    return any(
+        os.environ.get(name)
+        for name in (
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "ALL_PROXY",
+            "http_proxy",
+            "https_proxy",
+            "all_proxy",
+        )
+    )
 
 
 def _retry_after(value: Optional[str]) -> Optional[float]:

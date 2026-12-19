@@ -5,3 +5,4 @@
 - [Datadog](datadog.md)
 - [New Relic](newrelic.md)
 - [OpenTelemetry](opentelemetry.md)
+- [Removed compatibility imports](removed-compat.md)

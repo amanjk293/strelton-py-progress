@@ -16,7 +16,7 @@ CODES: dict[str, dict[str, str]] = {
     },
     "STR-1003": {
         "title": "Unknown profile",
-        "fix": "Use profile='strict', 'recommended' or 'minimal'.",
+        "fix": "Use profile='strict', 'recommended', 'minimal', 'latency' or 'throughput'.",
     },
     "STR-1004": {
         "title": "Ingest host unreachable",
