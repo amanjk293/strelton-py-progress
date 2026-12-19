@@ -265,8 +265,6 @@ class _EnvelopeServer:
         return _EnvelopeRecorder.requests
 
 
-
-
 def _send(status: int, retries: int = 3) -> tuple[bool, dict[str, Any], int]:
     with _Server(status) as server:
         transport = Transport(
@@ -358,7 +356,6 @@ def test_envelope_fallback_sends_raw_batch() -> None:
         assert len(server.requests) == 12
 
 
-
 def test_at_exit_flushes_spool(tmp_path: Path) -> None:
     with _EnvelopeServer() as server:
         transport = Transport(
@@ -375,9 +372,7 @@ def test_at_exit_flushes_spool(tmp_path: Path) -> None:
         finally:
             transport.close()
         assert stats["spool_events"] == 0
-        assert [request["items"] for request in server.requests] == [
-            [{"event_id": "spooled"}]
-        ]
+        assert [request["items"] for request in server.requests] == [[{"event_id": "spooled"}]]
 
 
 def test_server_errors_are_retried() -> None:
@@ -501,6 +496,89 @@ def test_enqueue_timeout_applies_backpressure() -> None:
             transport.close()
         assert stats["dropped"] == 0
         assert stats["sent"] == 10
+
+
+def test_finalizer_runs_once_across_retries() -> None:
+    with _SequenceServer([500, 200]) as server:
+        calls: list[str] = []
+
+        def finalize(event: dict[str, Any]) -> dict[str, Any]:
+            calls.append(str(event["event_id"]))
+            prepared = dict(event)
+            prepared["message"] = "finalized"
+            return prepared
+
+        transport = Transport(
+            TransportConfig(
+                endpoint=server.endpoint,
+                mode="thread",
+                workers=1,
+                batch_size=1,
+                max_retries=3,
+                base_backoff=0.01,
+                max_backoff=0.02,
+                compress=False,
+                finalize=finalize,
+            )
+        )
+        try:
+            assert transport.send({"event_id": "evt-1", "message": "raw"})
+            assert transport.flush(10.0) is True
+            stats = transport.stats()
+        finally:
+            transport.close()
+        assert calls == ["evt-1"]
+        assert stats["sent"] == 1
+        assert any(b"finalized" in request["body"] for request in server.requests)
+
+
+def test_finalizer_runs_off_capture_thread() -> None:
+    threads: list[str] = []
+
+    def finalize(event: dict[str, Any]) -> dict[str, Any]:
+        threads.append(threading.current_thread().name)
+        return event
+
+    with _EnvelopeServer() as server:
+        transport = Transport(
+            TransportConfig(
+                endpoint=server.endpoint,
+                mode="thread",
+                workers=1,
+                batch_size=1,
+                finalize=finalize,
+            )
+        )
+        try:
+            assert transport.send({"event_id": "evt-1"})
+            assert transport.flush(10.0) is True
+        finally:
+            transport.close()
+    assert threads
+    assert threads[0] != threading.current_thread().name
+
+
+def test_spool_persists_only_finalized_events(tmp_path: Path) -> None:
+    def finalize(event: dict[str, Any]) -> dict[str, Any]:
+        prepared = dict(event)
+        prepared["message"] = str(prepared["message"]).replace("hunter2", "[Filtered]")
+        return prepared
+
+    transport = Transport(
+        TransportConfig(
+            endpoint="http://127.0.0.1:9",
+            mode="thread",
+            spool_dir=tmp_path,
+            finalize=finalize,
+        )
+    )
+    try:
+        assert transport._spool_event({"event_id": "evt-1", "message": "password=hunter2"})
+    finally:
+        transport.close()
+    contents = b"".join(path.read_bytes() for path in tmp_path.rglob("*") if path.is_file())
+    assert b"hunter2" not in contents
+    assert b"[Filtered]" in contents
 
 
 def test_success_is_sent_once() -> None:
@@ -648,11 +726,7 @@ def test_envelope_items_use_standard_telemetry_types() -> None:
             assert transport.flush(10.0) is True
         finally:
             transport.close()
-        headers = [
-            header
-            for request in server.requests
-            for header in request["item_headers"]
-        ]
+        headers = [header for request in server.requests for header in request["item_headers"]]
         assert [header["type"] for header in headers] == [
             "event",
             "transaction",
@@ -829,9 +903,7 @@ def test_envelope_fallback_keeps_raw_event_receivers_working() -> None:
         finally:
             transport.close()
         raw = [
-            request
-            for request in server.requests
-            if request["content_type"] == "application/json"
+            request for request in server.requests if request["content_type"] == "application/json"
         ]
         assert len(raw) == 20
         assert stats["sent"] == 20
@@ -975,16 +1047,12 @@ def test_spool_overflow_is_not_duplicated(tmp_path: Path) -> None:
         finally:
             transport.close()
         delivered = sum(
-            len(request["items"]) or (1 if request["body"] else 0)
-            for request in server.requests
+            len(request["items"]) or (1 if request["body"] else 0) for request in server.requests
         )
         assert stats["sent"] == 200
         assert stats["dropped"] == 0
         assert stats["spooled"] > 0
         assert delivered == 200
-
-
-
 
 
 def test_envelope_uses_standard_path_and_accept() -> None:
@@ -1011,10 +1079,7 @@ def test_envelope_uses_standard_path_and_accept() -> None:
         ]
         assert envelopes
         assert all(request["path"] == "/api/demo/envelope/" for request in envelopes)
-        assert all(
-            request["accept"] == "application/x-strelton-envelope"
-            for request in envelopes
-        )
+        assert all(request["accept"] == "application/x-strelton-envelope" for request in envelopes)
 
 
 def test_envelope_falls_back_to_no_slash_path() -> None:
@@ -1125,7 +1190,6 @@ def test_attachment_metadata_is_redacted(monkeypatch: Any) -> None:
     assert "[Filtered]" in attachments
 
 
-
 def test_ten_thousand_randomized_events_reach_server_exactly_once() -> None:
     randomizer = random.Random(20261213)
     total = 10_000
@@ -1149,11 +1213,7 @@ def test_ten_thousand_randomized_events_reach_server_exactly_once() -> None:
                     "event_id": f"{randomizer.getrandbits(64):016x}",
                     "message": "x" * randomizer.randint(1, 50),
                 }
-                priority = (
-                    Priority.ERROR
-                    if randomizer.random() < 0.2
-                    else Priority.DEFAULT
-                )
+                priority = Priority.ERROR if randomizer.random() < 0.2 else Priority.DEFAULT
                 assert transport.send(event, priority) is True
             assert transport.flush(120.0) is True
             stats = transport.stats()
@@ -1382,9 +1442,7 @@ def test_outage_backlog_survives_close_and_restart(tmp_path: Path) -> None:
             finally:
                 live.close(5.0)
             delivered = [
-                item["event_id"]
-                for request in server.requests
-                for item in request["items"]
+                item["event_id"] for request in server.requests for item in request["items"]
             ]
         assert len(delivered) == 10000, len(delivered)
         assert len(set(delivered)) == 10000

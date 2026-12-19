@@ -1549,10 +1549,10 @@ def _deliver(
         return enriched
     _yield_gil(state)
     state.last_event_id = str(enriched.get("event_id", "")) or None
-    if not state.transport.send(enriched, priority):
-        _reject("queue_full")
-    else:
+    if state.transport.send(enriched, priority):
         telemetry.TELEMETRY.increment("capture_admitted")
+    elif not enriched.get("_dropped"):
+        _reject("queue_full")
     telemetry.TELEMETRY.increment("events_enqueued")
     return enriched
 
@@ -1563,7 +1563,7 @@ def _finalize_event(state: _State, event: dict[str, Any]) -> dict[str, Any]:
         attachments = enriched.pop("attachments", None)
         redacted = state.redactor.redact(enriched)
         if not isinstance(redacted, dict):
-            telemetry.TELEMETRY.drop("redaction")
+            _reject("redaction")
             enriched["_dropped"] = True
             return enriched
         enriched = redacted
@@ -1575,10 +1575,12 @@ def _finalize_event(state: _State, event: dict[str, Any]) -> dict[str, Any]:
             try:
                 scrubbed = scrubber(dict(enriched))
             except Exception:
-                telemetry.TELEMETRY.drop("event_scrubber")
+                _reject("event_scrubber")
+                enriched["_dropped"] = True
                 return enriched
             if not isinstance(scrubbed, dict):
-                telemetry.TELEMETRY.drop("event_scrubber")
+                _reject("event_scrubber")
+                enriched["_dropped"] = True
                 return enriched
             enriched = scrubbed
         for processor in state.event_processors:
@@ -1593,7 +1595,7 @@ def _finalize_event(state: _State, event: dict[str, Any]) -> dict[str, Any]:
                 telemetry.TELEMETRY.drop("event_processor")
                 continue
             if processed is None:
-                telemetry.TELEMETRY.drop("event_processor")
+                _reject("event_processor")
                 enriched["_dropped"] = True
                 return enriched
             if isinstance(processed, dict):
@@ -1612,14 +1614,16 @@ def _finalize_event(state: _State, event: dict[str, Any]) -> dict[str, Any]:
                     state.hook_timeout,
                 )
             except Exception:
-                telemetry.TELEMETRY.drop("before_send")
+                _reject("before_send")
+                enriched["_dropped"] = True
                 return enriched
             if processed is None:
-                telemetry.TELEMETRY.drop("before_send")
+                _reject("before_send")
                 enriched["_dropped"] = True
                 return enriched
             if not isinstance(processed, dict):
-                telemetry.TELEMETRY.drop("before_send")
+                _reject("before_send")
+                enriched["_dropped"] = True
                 return enriched
             enriched = processed
         state.last_event_id = str(enriched.get("event_id", "")) or None
@@ -1627,10 +1631,10 @@ def _finalize_event(state: _State, event: dict[str, Any]) -> dict[str, Any]:
             try:
                 state.handler(enriched)
             except Exception:
-                telemetry.TELEMETRY.drop("handler")
+                _reject("handler")
         return enriched
     except Exception:
-        telemetry.TELEMETRY.drop("finalize")
+        _reject("finalize")
         event["_dropped"] = True
         return event
 
