@@ -451,21 +451,21 @@ class Redactor:
         safe: bool = False,
     ) -> Any:
         context.ops += 1
-        if (context.ops == 1 or context.ops & 63 == 0) and _expired(context):
-            return _MARKER
         if value is None:
             return value
         value_type = type(value)
         if value_type is bool or value_type is int or value_type is float:
             return value
+        if isinstance(value, (bool, int, float)):
+            return value
+        if (context.ops == 1 or context.ops & 63 == 0) and _expired(context):
+            return _MARKER
         if value_type is str:
             if safe:
                 return _truncate_string(value, self._policy.max_string, context)
             return self._string(value, context)
         if value_type is bytes or value_type is bytearray:
             return {"__type__": value_type.__name__, "length": len(value)}
-        if isinstance(value, (bool, int, float)):
-            return value
         if isinstance(value, str):
             if safe:
                 return _truncate_string(value, self._policy.max_string, context)
