@@ -12,6 +12,15 @@ No unreleased changes.
 
 ## [1.5.7] - 2026-12-19
 
+### Added
+
+- Adaptive batching in the transport. The sender starts in batch mode, switches
+  to single-event immediate delivery after the queue stays at or below
+  `adaptive_immediate_depth` for `adaptive_hysteresis` collections, and returns
+  to batching when depth rises. The mode, switch count and effective batch
+  limit/window are exposed in `transport.stats()`; configure with
+  `adaptive_batching`, `adaptive_immediate_depth` and `adaptive_hysteresis`.
+
 ### Fixed
 
 - Restore the 1.5.5 drop semantics for events that fail finalization. An
@@ -36,6 +45,11 @@ No unreleased changes.
 - Record the tested baseline of 8 transport workers on the 4-vCPU benchmark
   host. More workers are not universally faster; 16 workers showed unstable
   capture latency on that host.
+
+### Removed
+
+- Remove vendor-specific compatibility shims, import names and migration
+  commands. The public surface and wire format are vendor-neutral under R-10.
 
 ## [1.5.6] - 2026-12-19
 
@@ -140,10 +154,6 @@ No unreleased changes.
   Pyramid, CherryPy, Hug, Robyn and Reflex join Django, Flask, FastAPI,
   Starlette, Bottle, Falcon, Quart, Litestar, aiohttp, Tornado, Sanic, Celery
   and SQLAlchemy.
-- The Sentry compatibility layer exposes common `sentry_sdk` submodules
-  (`api`, `client`, `envelope`, `hub`, `monitor`, `scope`, `serializer`,
-  `spotlight`, `tracing`, `utils`) and emits the standard
-  `application/x-sentry-envelope` media type.
 - Async exception reports include the task name, await chain and cancelled or
   un-awaited task details.
 - Client-side grouping normalizes numbers and opaque IDs so equivalent
@@ -212,10 +222,6 @@ No unreleased changes.
 - The dependency import timer uses a PEP 451 meta-path finder instead of
   replacing `builtins.__import__`; the finder is removed on exit and guards
   against recursive wrapping when another Strelton finder is installed.
-- Sentry migration now has an API facade at `strelton.compat.sentry_sdk` for
-  common `init`, capture, scope, breadcrumb, transaction, span, flush and close
-  names, with mapping for the common Sentry options and integration class
-  names. The source importer remains the permanent rewrite path.
 - Package metadata now uses the SPDX `license = "MIT"` expression and
   `license-files = ["LICENSE"]`; built wheels emit `License-Expression: MIT`.
 - Strelton Cloud publishes an OpenAPI 3.1 document at
