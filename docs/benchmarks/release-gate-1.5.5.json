@@ -1,0 +1,131 @@
+{
+  "ok": true,
+  "checks": [
+    {
+      "name": "dead_sink_p999",
+      "ok": true,
+      "detail": "p99.9=0.072 ms (limit 0.25)"
+    },
+    {
+      "name": "slow_sink_p999",
+      "ok": true,
+      "detail": "median p99.9=0.2 ms (limit 0.360)"
+    },
+    {
+      "name": "slow_sink_batch_fill",
+      "ok": true,
+      "detail": "median fill=0.9867 (minimum 0.95)"
+    },
+    {
+      "name": "slow_sink_accounting",
+      "ok": true,
+      "detail": "balanced=True unaccounted=0"
+    },
+    {
+      "name": "slow_sink_accounting",
+      "ok": true,
+      "detail": "balanced=True unaccounted=0"
+    },
+    {
+      "name": "slow_sink_accounting",
+      "ok": true,
+      "detail": "balanced=True unaccounted=0"
+    },
+    {
+      "name": "dead_sink_p50",
+      "ok": true,
+      "detail": "p50=0.009 ms (limit 0.1)"
+    },
+    {
+      "name": "slow_sink_p50",
+      "ok": true,
+      "detail": "median p50=0.009 ms (limit 0.1)"
+    },
+    {
+      "name": "slow_sink_events_per_request",
+      "ok": true,
+      "detail": "median=63.15 events/request (minimum 50)"
+    },
+    {
+      "name": "slow_sink_redaction",
+      "ok": true,
+      "detail": "redaction_enabled=True"
+    },
+    {
+      "name": "slow_sink_zero_loss",
+      "ok": true,
+      "detail": "zero_loss=True"
+    },
+    {
+      "name": "rejecting_sink_p999",
+      "ok": true,
+      "detail": "p99.9=0.091 ms (limit 0.25)"
+    },
+    {
+      "name": "rejecting_sink_accounting",
+      "ok": true,
+      "detail": "balanced=True unaccounted=0"
+    },
+    {
+      "name": "dead_sink_accounting",
+      "ok": true,
+      "detail": "balanced=True unaccounted=0"
+    },
+    {
+      "name": "soak_passed",
+      "ok": true,
+      "detail": "/workspace/strelton-stage1/docs/workbook/EVIDENCE/soak/20261213T111500Z/result.json passed=True"
+    },
+    {
+      "name": "soak_sdk_growth",
+      "ok": true,
+      "detail": "0.0341 MiB (limit 8.0)"
+    },
+    {
+      "name": "soak_sdk_slope",
+      "ok": true,
+      "detail": "0.0031 MiB/h (limit 1.0)"
+    },
+    {
+      "name": "soak_rss_growth",
+      "ok": true,
+      "detail": "7.149 MiB (limit 16.0)"
+    },
+    {
+      "name": "soak_rss_slope",
+      "ok": true,
+      "detail": "0.234 MiB/h (limit 10.0)"
+    },
+    {
+      "name": "soak_threads",
+      "ok": true,
+      "detail": "peak=6 (limit 16)"
+    },
+    {
+      "name": "soak_accounting",
+      "ok": true,
+      "detail": "balanced=True"
+    },
+    {
+      "name": "privacy_leakage",
+      "ok": true,
+      "detail": "10 passed in 1.17s"
+    },
+    {
+      "name": "crash_restart",
+      "ok": true,
+      "detail": "4 passed in 6.16s"
+    },
+    {
+      "name": "transport_faults",
+      "ok": true,
+      "detail": "2 passed in 2.17s"
+    },
+    {
+      "name": "doctor_actionable",
+      "ok": true,
+      "detail": "exit=2 actionable=True"
+    }
+  ],
+  "soak_result": "/workspace/strelton-stage1/docs/workbook/EVIDENCE/soak/20261213T111500Z/result.json"
+}
