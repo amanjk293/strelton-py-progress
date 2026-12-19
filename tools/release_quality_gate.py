@@ -25,6 +25,48 @@ def _slow_p999_limit(dead_p999_ms: float) -> float:
     return max(0.25, dead_p999_ms * 5.0)
 
 
+TARGET_P50_MS = 0.1
+TARGET_EVENTS_PER_REQUEST = 50
+DEAD_P999_LIMIT_MS = 0.25
+
+
+def _target_checks(
+    dead: dict[str, Any], slow_runs: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    slow_p50 = statistics.median(run["p50_ms"] for run in slow_runs)
+    events_per_request = statistics.median(run["events_per_request"] for run in slow_runs)
+    redaction = all(run["redaction_enabled"] for run in slow_runs)
+    zero_loss = all(run["zero_loss"] for run in slow_runs)
+    return [
+        _check(
+            "dead_sink_p50",
+            dead["p50_ms"] < TARGET_P50_MS,
+            f"p50={dead['p50_ms']} ms (limit {TARGET_P50_MS})",
+        ),
+        _check(
+            "slow_sink_p50",
+            slow_p50 < TARGET_P50_MS,
+            f"median p50={slow_p50} ms (limit {TARGET_P50_MS})",
+        ),
+        _check(
+            "slow_sink_events_per_request",
+            events_per_request >= TARGET_EVENTS_PER_REQUEST,
+            f"median={events_per_request} events/request "
+            f"(minimum {TARGET_EVENTS_PER_REQUEST})",
+        ),
+        _check(
+            "slow_sink_redaction",
+            redaction,
+            f"redaction_enabled={redaction}",
+        ),
+        _check(
+            "slow_sink_zero_loss",
+            zero_loss,
+            f"zero_loss={zero_loss}",
+        ),
+    ]
+
+
 def _benchmark_gates(events: int) -> list[dict[str, Any]]:
     from bench_capture import _run
 
@@ -40,8 +82,8 @@ def _benchmark_gates(events: int) -> list[dict[str, Any]]:
     checks.append(
         _check(
             "dead_sink_p999",
-            dead["p999_ms"] < 1.0,
-            f"p99.9={dead['p999_ms']} ms (limit 1.0)",
+            dead["p999_ms"] < DEAD_P999_LIMIT_MS,
+            f"p99.9={dead['p999_ms']} ms (limit {DEAD_P999_LIMIT_MS})",
         )
     )
     slow_runs = [
@@ -80,6 +122,7 @@ def _benchmark_gates(events: int) -> list[dict[str, Any]]:
                 f"balanced={run['balanced']} unaccounted={run['unaccounted']}",
             )
         )
+    checks.extend(_target_checks(dead, slow_runs))
 
     rejecting = _run(
         mode="reject",
