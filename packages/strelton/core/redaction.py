@@ -18,6 +18,29 @@ _MAX_DEPTH = 8
 _MAX_ITEMS = 200
 _BUDGET_SECONDS = 0.05
 
+_VALUE_SAFE_KEYS = frozenset(
+    {
+        "arch",
+        "build",
+        "compiler",
+        "eventid",
+        "eventtype",
+        "family",
+        "implementation",
+        "kernelversion",
+        "mechanism",
+        "model",
+        "pid",
+        "process",
+        "processid",
+        "processorcount",
+        "sdk",
+        "timestamp",
+        "transactionsource",
+        "version",
+    }
+)
+
 _SAFE_STRUCTURAL_KEYS = frozenset(
     {
         "dist",
@@ -340,9 +363,7 @@ class Redactor:
         else:
             tokens = {
                 token
-                for token in _KEY_SEPARATOR.split(
-                    _CAMEL_BOUNDARY.sub("_", raw_key).lower()
-                )
+                for token in _KEY_SEPARATOR.split(_CAMEL_BOUNDARY.sub("_", raw_key).lower())
                 if token
             }
             result = any(token in _SENSITIVE_HINTS for token in tokens) or any(
@@ -411,9 +432,12 @@ class Redactor:
             for key, item in value.items():
                 raw = key if type(key) is str else _key_text(key)
                 normalized = _normalize_key(raw)
+                if normalized in _VALUE_SAFE_KEYS:
+                    continue
                 if self._key_is_sensitive(raw, normalized):
                     self._collect_strings(item, found, depth + 1)
-                self._collect_sensitive(item, found, depth + 1)
+                if isinstance(item, (Mapping, list, tuple, set, frozenset)):
+                    self._collect_sensitive(item, found, depth + 1)
         elif isinstance(value, (list, tuple, set, frozenset)):
             for item in value:
                 self._collect_sensitive(item, found, depth + 1)
@@ -470,7 +494,12 @@ class Redactor:
                         result[text_key] = self._redact_sensitive(item, context, depth + 1)
                         context.stats["keys"] += 1
                     else:
-                        result[text_key] = self._walk(item, context, depth + 1)
+                        result[text_key] = self._walk(
+                            item,
+                            context,
+                            depth + 1,
+                            safe or normalized in _VALUE_SAFE_KEYS,
+                        )
             finally:
                 context.seen.discard(marker)
             return result
@@ -539,6 +568,8 @@ class Redactor:
                 )
             )
         ):
+            return _truncate_string(scan, self._policy.max_string, context)
+        if not self._patterns and _VERSION_BUILD.fullmatch(scan) and not _IPV4.fullmatch(scan):
             return _truncate_string(scan, self._policy.max_string, context)
         digit_count = len(_DIGITS.findall(scan))
         lower = None

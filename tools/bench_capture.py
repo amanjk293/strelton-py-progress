@@ -41,6 +41,15 @@ def _sink(port_queue: mp.Queue[str], mode: str, delay: float) -> None:
     server.serve_forever()
 
 
+def _zero_loss(report: dict[str, Any]) -> bool:
+    return (
+        report.get("dropped", 0) == 0
+        and report.get("rejected", 0) == 0
+        and report.get("unaccounted", 0) == 0
+        and report.get("pending", 0) == 0
+    )
+
+
 def _percentile(values: list[float], q: float) -> float:
     if not values:
         return 0.0
@@ -57,6 +66,9 @@ def _run(
     spool: bool,
     max_queue: int,
     transport_workers: int = 8,
+    warmup: int | None = None,
+    redaction_enabled: bool = True,
+    flush_timeout: float = 0.2,
 ) -> dict[str, Any]:
     import strelton
 
@@ -75,7 +87,7 @@ def _run(
         max_queue=max_queue,
         spool_on_overflow=spool,
         batch_size=batch_size,
-        redaction_enabled=True,
+        redaction_enabled=redaction_enabled,
         client_reports=False,
         timeout=30.0 if mode == "dead" else 2.0,
         max_retries=0,
@@ -86,8 +98,8 @@ def _run(
         process.terminate()
         raise RuntimeError("strelton.init returned False")
 
-    warmup = max_queue + transport_workers * 64 + 1000
-    for index in range(warmup):
+    warmup_count = warmup if warmup is not None else max_queue + transport_workers * 64 + 1000
+    for index in range(warmup_count):
         strelton.capture_message(f"warm-{index}")
 
     per_thread = max(1, events // workers)
@@ -111,11 +123,11 @@ def _run(
     for thread in threads:
         thread.join()
 
-    report = strelton.flush_report(0.2)
+    report = strelton.flush_report(flush_timeout)
     events_per_request = (
         round(report["delivered"] / report["batches"], 2) if report["batches"] else 0.0
     )
-    zero_loss = report["dropped"] == 0 and report["unaccounted"] == 0
+    zero_loss = _zero_loss(report)
     telemetry = strelton.get_telemetry()
     strelton.close(0.5)
     process.terminate()
@@ -130,7 +142,7 @@ def _run(
         "spool": spool,
         "max_queue": max_queue,
         "batch_size": batch_size,
-        "redaction_enabled": True,
+        "redaction_enabled": redaction_enabled,
         "p50_ms": round(_percentile(latencies, 0.50), 3),
         "p95_ms": round(_percentile(latencies, 0.95), 3),
         "p99_ms": round(_percentile(latencies, 0.99), 3),
