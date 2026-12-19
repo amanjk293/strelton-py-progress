@@ -10,6 +10,36 @@ Entries are newest first and describe work landed in this repository.
 
 No unreleased changes.
 
+## [1.5.9] - 2026-12-20
+
+### Added
+
+- Session replay lifecycle. `start_replay()`, `stop_replay()`,
+  `capture_replay_event()`, `flush_replay()`, `get_replay_id()` and
+  `get_replay_stats()` record bounded segments with default text and input
+  masking, sensitive-key filtering, sampling and error linking. Replay can be
+  enabled with `replays_session_sample_rate` or
+  `STRELTON_REPLAYS_SESSION_SAMPLE_RATE`.
+- A runnable privacy audit corpus in `tools/privacy_audit.py` covering
+  exceptions, stack locals, request headers and queries, breadcrumbs,
+  contexts, tags, attachments and spans.
+- Platform primitives for issue merge and activity, alert maintenance windows,
+  notification retries and escalation, release health comparison, RBAC roles,
+  audit queries, error-budget and throughput helpers, and status-page incident
+  updates.
+- Integration, performance, production-readiness, troubleshooting and Sentry
+  comparison guides.
+
+### Changed
+
+- Adaptive batching now uses a one-observation hysteresis by default. Sparse
+  events are delivered immediately instead of paying a fixed batch-window
+  delay; sustained load still coalesces into batches.
+
+### Fixed
+
+- Removed an unreachable duplicate return in `Dashboard.error_rate`.
+
 ## [1.5.8] - 2026-12-19
 
 ### Added

@@ -45,6 +45,7 @@ from .core.scopes import isolation_scope as _isolation_scope_view
 from .core.scopes import scope as _scope
 from .core.stack import capture_exception as exception_snapshot
 from .observability.logging_bridge import StreltonLoggingHandler, install_logging, uninstall_logging
+from .observability.session_replay import ReplayRecorder
 from .observability.transport import Priority, Transport, TransportConfig
 from .ops.inventory import install_exit_hook
 from .ops.remote_config import RemoteConfig
@@ -84,6 +85,14 @@ _KNOWN_INIT_OPTIONS = frozenset(
         "max_breadcrumbs",
         "profiles_sample_rate",
         "profiling",
+        "replays_session_sample_rate",
+        "replays_on_error_sample_rate",
+        "auto_start_replay",
+        "replay_max_events",
+        "replay_max_bytes",
+        "replay_segment_size",
+        "replay_mask_all_text",
+        "replay_mask_all_inputs",
         "send_default_pii",
         "server_name",
         "traces_sampler",
@@ -136,6 +145,14 @@ _INIT_OPTION_ENV: dict[str, str] = {
     "tracing": "STRELTON_TRACING",
     "traces_sample_rate": "STRELTON_TRACES_SAMPLE_RATE",
     "profiling": "STRELTON_PROFILING",
+    "replays_session_sample_rate": "STRELTON_REPLAYS_SESSION_SAMPLE_RATE",
+    "replays_on_error_sample_rate": "STRELTON_REPLAYS_ON_ERROR_SAMPLE_RATE",
+    "auto_start_replay": "STRELTON_AUTO_START_REPLAY",
+    "replay_max_events": "STRELTON_REPLAY_MAX_EVENTS",
+    "replay_max_bytes": "STRELTON_REPLAY_MAX_BYTES",
+    "replay_segment_size": "STRELTON_REPLAY_SEGMENT_SIZE",
+    "replay_mask_all_text": "STRELTON_REPLAY_MASK_ALL_TEXT",
+    "replay_mask_all_inputs": "STRELTON_REPLAY_MASK_ALL_INPUTS",
     "max_breadcrumbs": "STRELTON_MAX_BREADCRUMBS",
     "dedupe_window": "STRELTON_DEDUPE_WINDOW",
     "dedupe_max_entries": "STRELTON_DEDUPE_MAX_ENTRIES",
@@ -160,6 +177,8 @@ _NUMERIC_OPTIONS = frozenset(
         "sample_rate",
         "traces_sample_rate",
         "profiles_sample_rate",
+        "replays_session_sample_rate",
+        "replays_on_error_sample_rate",
         "base_backoff",
         "max_backoff",
         "breaker_reset",
@@ -185,6 +204,9 @@ _INTEGER_OPTIONS = frozenset(
         "queue_compact_min_bytes",
         "queue_wait_sample_limit",
         "wire_version",
+        "replay_max_events",
+        "replay_max_bytes",
+        "replay_segment_size",
     }
 )
 _BOOLEAN_OPTIONS = frozenset(
@@ -205,9 +227,20 @@ _BOOLEAN_OPTIONS = frozenset(
         "redaction_enabled",
         "adaptive_batching",
         "reuse_connections",
+        "auto_start_replay",
+        "replay_mask_all_text",
+        "replay_mask_all_inputs",
     }
 )
-_UNIT_INTERVAL_OPTIONS = frozenset({"sample_rate", "traces_sample_rate", "profiles_sample_rate"})
+_UNIT_INTERVAL_OPTIONS = frozenset(
+    {
+        "sample_rate",
+        "traces_sample_rate",
+        "profiles_sample_rate",
+        "replays_session_sample_rate",
+        "replays_on_error_sample_rate",
+    }
+)
 _POSITIVE_OPTIONS = frozenset(
     {
         "batch_size",
@@ -223,6 +256,9 @@ _POSITIVE_OPTIONS = frozenset(
         "base_backoff",
         "max_backoff",
         "breaker_reset",
+        "replay_max_events",
+        "replay_max_bytes",
+        "replay_segment_size",
     }
 )
 
@@ -370,6 +406,7 @@ class _State:
         server_name: str = "",
         dist: str = "",
         options: Optional[dict[str, Any]] = None,
+        replay: Optional[ReplayRecorder] = None,
     ) -> None:
         self.config = config
         self.transport = transport
@@ -393,6 +430,7 @@ class _State:
         self.server_name = server_name
         self.dist = dist
         self.options = options or {}
+        self.replay = replay
         self.last_event_id: Optional[str] = None
 
 
@@ -724,6 +762,34 @@ def _init_impl(
         if config.breadcrumbs_logging
         else None
     )
+    def _replay_option(name: str, default: Any) -> Any:
+        value = options.get(name)
+        if value is None:
+            value = env.get(_INIT_OPTION_ENV[name])
+        if value is None:
+            return default
+        if isinstance(default, bool):
+            return _truthy(value)
+        if isinstance(default, int):
+            return int(value)
+        if isinstance(default, float):
+            return float(value)
+        return value
+
+    replay = ReplayRecorder(
+        lambda payload: capture_replay(
+            payload,
+            replay_id=str(payload.get("replay_id") or ""),
+            segment_id=int(payload.get("segment_id", 0)),
+        ),
+        max_events=_replay_option("replay_max_events", 100),
+        max_bytes=_replay_option("replay_max_bytes", 256 * 1024),
+        segment_size=_replay_option("replay_segment_size", 100),
+        mask_all_text=_replay_option("replay_mask_all_text", True),
+        mask_all_inputs=_replay_option("replay_mask_all_inputs", True),
+        sample_rate=_replay_option("replays_session_sample_rate", 0.0),
+        on_error_sample_rate=_replay_option("replays_on_error_sample_rate", 0.0),
+    )
     state = _State(
         config,
         transport,
@@ -747,6 +813,7 @@ def _init_impl(
         server_name=str(options.get("server_name") or ""),
         dist=str(options.get("dist") or ""),
         options=dict(options),
+        replay=replay,
     )
     transport.set_finalizer(lambda event: _finalize_event(state, event))
     global _state
@@ -761,6 +828,8 @@ def _init_impl(
             ):
                 uninstall_logging(previous.breadcrumb_handler)
             previous.transport.close()
+    if replay.sample_rate > 0 and _replay_option("auto_start_replay", True):
+        replay.start()
     for integration in options.get("integrations") or ():
         setup = getattr(integration, "setup", None) or getattr(integration, "setup_once", None)
         if callable(setup):
@@ -877,12 +946,16 @@ def capture_exception(
             exc = candidate
     if not isinstance(exc, BaseException):
         raise TypeError("capture_exception requires an exception")
+    if state.replay is not None and not state.replay.active:
+        state.replay.start_on_error()
     event = exception_snapshot(exc)
     event["event_type"] = "exception"
     event.setdefault("level", "error")
     event.update(extra)
     _apply_scope(event, scope)
     enriched = _deliver(state, event, Priority.ERROR)
+    if state.replay is not None and state.replay.active:
+        state.replay.record({"type": "error", "event_id": enriched.get("event_id", "")})
     with contextlib.suppress(Exception):
         exc.__dict__["__strelton_captured__"] = True
     return str(enriched["event_id"])
@@ -984,6 +1057,64 @@ def capture_replay(
     _apply_scope(event, scope)
     enriched = _deliver(state, event, Priority.DEFAULT)
     return str(enriched["event_id"])
+
+
+def start_replay(
+    replay_id: Optional[str] = None,
+    *,
+    user: Optional[dict[str, Any]] = None,
+    tags: Optional[dict[str, Any]] = None,
+    timestamp: Optional[float] = None,
+) -> Optional[str]:
+    state = _state
+    if state is None or state.replay is None:
+        return None
+    return state.replay.start(replay_id, user=user, tags=tags, timestamp=timestamp)
+
+
+def stop_replay(
+    *,
+    status: str = "ok",
+    timestamp: Optional[float] = None,
+) -> bool:
+    state = _state
+    if state is None or state.replay is None:
+        return False
+    return state.replay.stop(status=status, timestamp=timestamp)
+
+
+def capture_replay_event(
+    event: dict[str, Any],
+    *,
+    timestamp: Optional[float] = None,
+) -> bool:
+    state = _state
+    if state is None or state.replay is None:
+        return False
+    if not isinstance(event, dict):
+        raise TypeError("capture_replay_event requires a mapping")
+    return state.replay.record(event, timestamp=timestamp)
+
+
+def flush_replay() -> int:
+    state = _state
+    if state is None or state.replay is None:
+        return 0
+    return state.replay.flush()
+
+
+def get_replay_id() -> Optional[str]:
+    state = _state
+    if state is None or state.replay is None:
+        return None
+    return state.replay.replay_id
+
+
+def get_replay_stats() -> dict[str, Any]:
+    state = _state
+    if state is None or state.replay is None:
+        return {"active": False}
+    return state.replay.stats()
 
 
 def _apply_scope(event: dict[str, Any], scope: Optional[Any]) -> None:
@@ -1398,6 +1529,8 @@ def close(timeout: Optional[float] = 5.0) -> dict[str, Any]:
         if state is not None:
             state.hooks.uninstall()
             uninstall_logging(state.breadcrumb_handler)
+            if state.replay is not None:
+                state.replay.stop()
             result = state.transport.close(remaining_timeout)
     breadcrumb_clear()
     _isolation_scope_view().clear()
@@ -2115,6 +2248,7 @@ __all__ = [
     "capture_feedback",
     "capture_message",
     "capture_replay",
+    "capture_replay_event",
     "clear_breadcrumbs",
     "clear_dedupe",
     "close",
@@ -2122,6 +2256,7 @@ __all__ = [
     "end_session",
     "flush",
     "flush_async",
+    "flush_replay",
     "flush_report",
     "get_baggage",
     "get_breadcrumbs",
@@ -2133,6 +2268,8 @@ __all__ = [
     "get_init_diagnostics",
     "get_isolation_scope",
     "get_remote_config",
+    "get_replay_id",
+    "get_replay_stats",
     "get_telemetry",
     "get_traceparent",
     "init",
@@ -2155,7 +2292,9 @@ __all__ = [
     "set_tenant",
     "set_transaction_name",
     "set_user",
+    "start_replay",
     "start_session",
     "stats",
+    "stop_replay",
     "withdraw_consent",
 ]

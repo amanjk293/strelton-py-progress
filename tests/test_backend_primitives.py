@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import time
+
 from strelton.server import (
     AlertManager,
     AlertRule,
@@ -9,6 +11,7 @@ from strelton.server import (
     LogStore,
     MetricStore,
     QuotaManager,
+    StatusPage,
     TraceStore,
     triage,
 )
@@ -116,3 +119,79 @@ def test_sqlite_storage_retention_and_projects():
         assert storage.purge_before(10**12) == 2
     finally:
         storage.close()
+
+
+def test_issue_merge_activity_and_release_health():
+    from strelton.server import ReleaseStore
+
+    store = IssueStore()
+    primary = store.ingest(_event("primary", user={"id": "u1"}))
+    duplicate = store.ingest(_event("duplicate", user={"id": "u2"}))
+    store.comment(primary.id, "ana", "triaged")
+    merged = store.merge(primary.id, [duplicate.id])
+    assert merged.count == 2
+    assert merged.users == {"u1", "u2"}
+    assert store.get(duplicate.id).status == "merged"
+    assert store.get(duplicate.id).merged_into == primary.id
+    assert [entry["kind"] for entry in store.activity(primary.id)] == ["state", "comment"]
+
+    releases = ReleaseStore()
+    releases.add("1.0", commit="a" * 40, deployed_at=100)
+    releases.add("1.1", commit="b" * 40, deployed_at=200)
+    releases.record_session("1.0", user="u1", crashed=True)
+    releases.record_session("1.0", user="u2")
+    releases.record_session("1.1", user="u1")
+    comparison = releases.compare("1.0", "1.1")
+    assert comparison["crash_free_sessions_delta"] > 0
+    assert releases.list()[0]["version"] == "1.1"
+
+
+def test_alert_maintenance_retries_and_escalation():
+    store = IssueStore()
+    issue = store.ingest(_event())
+    attempts: list[int] = []
+
+    def flaky(event):
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise RuntimeError("transient")
+
+    escalated: list[dict] = []
+    alerts = AlertManager()
+    alerts.add_maintenance(time.time() - 1, time.time() + 60, "change window")
+    rule = AlertRule("new", [flaky], dedupe_seconds=0, retries=1, escalation=[escalated.append])
+    alerts.add(rule)
+    assert alerts.evaluate(issue) == []
+    alerts.maintenance.clear()
+    fired = alerts.evaluate(issue)
+    assert fired and fired[0]["delivered"] == [True]
+    assert fired[0]["escalated"] == [True]
+    assert len(attempts) == 2
+    assert escalated
+
+
+def test_dashboard_budget_quota_roles_status_and_audit():
+    assert Dashboard.percentiles([1, 2, 3])["p999"] == 3
+    assert Dashboard.error_budget_remaining(0, 1000) == 1.0
+    assert Dashboard.error_budget_remaining(2, 1000) < 1.0
+    assert Dashboard.throughput(100, 2) == 50.0
+
+    quota = QuotaManager(limit=5)
+    quota.record("p", 2)
+    assert quota.remaining("p") == 3
+    quota.reset("p")
+    assert quota.usage("p")["used"] == 0
+
+    auth = AuthStore()
+    auth.add_token("secret", [])
+    auth.add_role("viewer", ["events:read", "issues:read"])
+    auth.assign_role("secret", "viewer")
+    assert auth.authorize("secret", "events:read")
+    assert not auth.authorize("secret", "events:write")
+    assert len(auth.audit(1)) == 1
+
+    page = StatusPage()
+    page.incident("degraded", "investigating")
+    page.update_incident(0, "resolved", "fixed")
+    assert page.incidents[0]["status"] == "resolved"
+    assert page.incidents[0]["body"] == "fixed"
