@@ -66,7 +66,7 @@ class TransportConfig:
     batch_window: float = 0.02
     adaptive_batching: bool = True
     adaptive_immediate_depth: int = 1
-    adaptive_hysteresis: int = 3
+    adaptive_hysteresis: int = 1
     reuse_connections: bool = True
     compress: bool = True
     wire_format: str = "envelope"

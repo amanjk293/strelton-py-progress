@@ -15,6 +15,7 @@ def test_batch_window_groups_rapid_events_into_one_request():
                 workers=1,
                 batch_size=10,
                 batch_window=0.2,
+                adaptive_hysteresis=3,
             )
         )
         try:

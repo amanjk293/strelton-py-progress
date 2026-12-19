@@ -61,6 +61,7 @@ The same API covers:
 | Metrics | `strelton.metrics.count`, `gauge`, `distribution`, `timing` | VERIFIED |
 | Profiling | `strelton.profiler.start_profiler`, `stop_profiler`, `current_profiler` | EXPERIMENTAL |
 | Sessions | `start_session`, `end_session`, `request_session`, `process_session` | VERIFIED |
+| Session replay | `start_replay`, `stop_replay`, `capture_replay_event`, `capture_replay` | VERIFIED |
 | Background jobs | `monitor`, `capture_check_in`, `capture_checkin` | VERIFIED |
 | Web frameworks | Django, Flask, FastAPI, Starlette, ASGI, WSGI, aiohttp, Sanic, Tornado | VERIFIED for native hooks; EXPERIMENTAL for middleware-only adapters (see table) |
 | Job and queue integrations | Celery, APScheduler, RQ, Dramatiq, Huey, ARQ, Kafka, RabbitMQ | EXPERIMENTAL, optional |
@@ -971,6 +972,12 @@ use a `.pth` file or `sitecustomize`.
 
 - [API reference](https://github.com/strelton/py/blob/HEAD/docs/reference/API.md)
 - [Compatibility matrix](https://github.com/strelton/py/blob/HEAD/docs/workbook/COMPAT.md)
+- [Framework and library integrations](https://github.com/strelton/py/blob/HEAD/docs/integrations/README.md)
+- [Session replay](https://github.com/strelton/py/blob/HEAD/docs/guides/session-replay.md)
+- [Performance tuning](https://github.com/strelton/py/blob/HEAD/docs/guides/performance.md)
+- [Production readiness](https://github.com/strelton/py/blob/HEAD/docs/guides/production-readiness.md)
+- [Troubleshooting](https://github.com/strelton/py/blob/HEAD/docs/guides/troubleshooting.md)
+- [Comparison with Sentry](https://github.com/strelton/py/blob/HEAD/docs/comparison/sentry.md)
 - [Architecture decisions](https://github.com/strelton/py/tree/HEAD/docs/adr)
 - [Changelog](https://github.com/strelton/py/blob/HEAD/CHANGELOG.md)
 - [Roadmap and progress](https://github.com/strelton/py/blob/HEAD/docs/workbook/PROGRESS.md)

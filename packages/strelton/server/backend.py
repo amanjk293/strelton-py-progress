@@ -50,6 +50,7 @@ class Issue:
     comments: list[dict[str, Any]] = field(default_factory=list)
     links: list[str] = field(default_factory=list)
     regressions: int = 0
+    merged_into: Optional[str] = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -67,6 +68,7 @@ class Issue:
             "comments": list(self.comments),
             "links": list(self.links),
             "regressions": self.regressions,
+            "merged_into": self.merged_into,
         }
 
 
@@ -127,6 +129,39 @@ class IssueStore:
         issue.links.append(url)
         return issue
 
+    def merge(self, primary_id: str, duplicate_ids: Iterable[str]) -> Issue:
+        primary = self._issues[primary_id]
+        for duplicate_id in duplicate_ids:
+            if duplicate_id == primary_id:
+                continue
+            duplicate = self._issues[duplicate_id]
+            primary.count += duplicate.count
+            primary.users |= duplicate.users
+            primary.releases |= duplicate.releases
+            primary.environments |= duplicate.environments
+            primary.comments.extend(duplicate.comments)
+            primary.links.extend(duplicate.links)
+            primary.regressions += duplicate.regressions
+            duplicate.status = "merged"
+            duplicate.merged_into = primary_id
+            self._by_fingerprint[duplicate.fingerprint] = primary_id
+        return primary
+
+    def activity(self, issue_id: str) -> list[dict[str, Any]]:
+        issue = self._issues[issue_id]
+        entries = [
+            {"kind": "comment", **comment} for comment in issue.comments
+        ]
+        entries.append(
+            {
+                "kind": "state",
+                "status": issue.status,
+                "assignee": issue.assignee,
+                "at": issue.last_seen,
+            }
+        )
+        return sorted(entries, key=lambda item: float(item.get("at", 0.0)))
+
     def save_search(self, name: str, **filters: Any) -> None:
         self._saved[name] = dict(filters)
 
@@ -167,12 +202,45 @@ class AlertRule:
     quiet_hours: tuple[int, int] = (0, 0)
     dedupe_seconds: float = 300.0
     last_fired: float = 0.0
+    retries: int = 0
+    escalation: list[Callable[[dict[str, Any]], Any]] = field(default_factory=list)
+
+
+@dataclass
+class MaintenanceWindow:
+    start: float
+    end: float
+    reason: str = ""
 
 
 class AlertManager:
     def __init__(self) -> None:
         self.rules: list[AlertRule] = []
         self.history: list[dict[str, Any]] = []
+        self.maintenance: list[MaintenanceWindow] = []
+
+    def add_maintenance(self, start: float, end: float, reason: str = "") -> MaintenanceWindow:
+        window = MaintenanceWindow(start, end, reason)
+        self.maintenance.append(window)
+        return window
+
+    def _maintenance(self, now: float) -> bool:
+        return any(window.start <= now < window.end for window in self.maintenance)
+
+    def _notify(
+        self,
+        channel: Callable[[dict[str, Any]], Any],
+        event: dict[str, Any],
+        retries: int,
+    ) -> bool:
+        for attempt in range(max(0, retries) + 1):
+            try:
+                channel(event)
+                return True
+            except Exception:
+                if attempt >= retries:
+                    return False
+        return False
 
     def add(self, rule: AlertRule) -> AlertRule:
         self.rules.append(rule)
@@ -189,7 +257,9 @@ class AlertManager:
         self, issue: Issue, now: Optional[float] = None, rate: Optional[float] = None
     ) -> list[dict[str, Any]]:
         moment = time.time() if now is None else now
-        fired = []
+        fired: list[dict[str, Any]] = []
+        if self._maintenance(moment):
+            return fired
         for rule in self.rules:
             if self._quiet(rule, moment):
                 continue
@@ -208,8 +278,14 @@ class AlertManager:
             if not triggered:
                 continue
             event = {"rule": rule.kind, "issue": issue.to_dict(), "at": moment}
-            for channel in rule.channels:
-                channel(event)
+            delivered = [
+                self._notify(channel, event, rule.retries) for channel in rule.channels
+            ]
+            escalated = [
+                self._notify(channel, event, rule.retries) for channel in rule.escalation
+            ]
+            event["delivered"] = delivered
+            event["escalated"] = escalated
             rule.last_fired = moment
             self.history.append(event)
             fired.append(event)
@@ -227,12 +303,17 @@ class Dashboard:
     def percentiles(values: Iterable[float]) -> dict[str, float]:
         ordered = sorted(values)
         if not ordered:
-            return {"p50": 0.0, "p95": 0.0, "p99": 0.0}
+            return {"p50": 0.0, "p95": 0.0, "p99": 0.0, "p999": 0.0}
 
         def at(q: float) -> float:
             return ordered[min(len(ordered) - 1, round((len(ordered) - 1) * q))]
 
-        return {"p50": at(0.50), "p95": at(0.95), "p99": at(0.99)}
+        return {
+            "p50": at(0.50),
+            "p95": at(0.95),
+            "p99": at(0.99),
+            "p999": at(0.999),
+        }
 
     @staticmethod
     def error_rate(events: list[dict[str, Any]]) -> float:
@@ -257,6 +338,17 @@ class Dashboard:
             return 0.0
         allowed = max(1e-9, (1 - objective) * total)
         return errors / allowed
+
+    @staticmethod
+    def error_budget_remaining(errors: int, total: int, objective: float = 0.999) -> float:
+        if total <= 0:
+            return 1.0
+        allowed = max(0.0, (1 - objective) * total)
+        return max(0.0, (allowed - errors) / allowed) if allowed else 0.0
+
+    @staticmethod
+    def throughput(events: int, seconds: float) -> float:
+        return events / seconds if seconds > 0 else 0.0
 
 
 class TraceStore:
@@ -304,6 +396,104 @@ class MetricStore:
             (float(item.get("timestamp", 0.0)), float(item.get("value", 0.0)))
             for item in self._metrics
             if item.get("name") == name
+        ]
+
+
+@dataclass
+class Release:
+    version: str
+    commit: str = ""
+    environment: str = ""
+    deployed_at: float = field(default_factory=time.time)
+    sessions: int = 0
+    crash_sessions: int = 0
+    users: set[str] = field(default_factory=set)
+    crash_users: set[str] = field(default_factory=set)
+
+    @property
+    def crash_free_sessions(self) -> float:
+        return 1.0 if self.sessions == 0 else 1.0 - self.crash_sessions / self.sessions
+
+    @property
+    def crash_free_users(self) -> float:
+        return 1.0 if not self.users else 1.0 - len(self.crash_users) / len(self.users)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "version": self.version,
+            "commit": self.commit,
+            "environment": self.environment,
+            "deployed_at": self.deployed_at,
+            "sessions": self.sessions,
+            "crash_sessions": self.crash_sessions,
+            "users": len(self.users),
+            "crash_users": len(self.crash_users),
+            "crash_free_sessions": round(self.crash_free_sessions, 6),
+            "crash_free_users": round(self.crash_free_users, 6),
+        }
+
+
+class ReleaseStore:
+    def __init__(self) -> None:
+        self._releases: dict[str, Release] = {}
+
+    def add(
+        self,
+        version: str,
+        *,
+        commit: str = "",
+        environment: str = "",
+        deployed_at: Optional[float] = None,
+    ) -> Release:
+        release = Release(
+            version,
+            commit=commit,
+            environment=environment,
+            deployed_at=time.time() if deployed_at is None else deployed_at,
+        )
+        self._releases[version] = release
+        return release
+
+    def get(self, version: str) -> Optional[Release]:
+        return self._releases.get(version)
+
+    def record_session(
+        self,
+        version: str,
+        *,
+        user: Optional[str] = None,
+        crashed: bool = False,
+    ) -> Release:
+        release = self._releases[version]
+        release.sessions += 1
+        if user:
+            release.users.add(str(user))
+        if crashed:
+            release.crash_sessions += 1
+            if user:
+                release.crash_users.add(str(user))
+        return release
+
+    def compare(self, older: str, newer: str) -> dict[str, Any]:
+        left = self._releases[older].to_dict()
+        right = self._releases[newer].to_dict()
+        return {
+            "older": left,
+            "newer": right,
+            "crash_free_sessions_delta": round(
+                right["crash_free_sessions"] - left["crash_free_sessions"], 6
+            ),
+            "crash_free_users_delta": round(
+                right["crash_free_users"] - left["crash_free_users"], 6
+            ),
+        }
+
+    def list(self) -> list[dict[str, Any]]:
+        return [
+            release.to_dict()
+            for release in sorted(
+                self._releases.values(), key=lambda item: item.deployed_at, reverse=True
+            )
         ]
 
 
@@ -359,11 +549,22 @@ class QuotaManager:
     def usage(self, project: str) -> dict[str, int]:
         return {"used": self._usage.get(project, 0), "limit": self.limit}
 
+    def remaining(self, project: str) -> int:
+        return max(0, self.limit - self._usage.get(project, 0))
+
+    def reset(self, project: Optional[str] = None) -> None:
+        if project is None:
+            self._usage.clear()
+        else:
+            self._usage.pop(project, None)
+
 
 class AuthStore:
     def __init__(self) -> None:
         self.orgs: dict[str, dict[str, Any]] = {}
         self.tokens: dict[str, set[str]] = {}
+        self.token_roles: dict[str, set[str]] = {}
+        self.roles: dict[str, set[str]] = {}
         self.audit_log: list[dict[str, Any]] = []
 
     def add_org(self, org: str, teams: Optional[list[str]] = None) -> None:
@@ -375,13 +576,28 @@ class AuthStore:
     def add_token(self, token: str, scopes: Iterable[str]) -> None:
         self.tokens[token] = set(scopes)
 
+    def add_role(self, role: str, scopes: Iterable[str]) -> None:
+        self.roles[role] = set(scopes)
+
+    def assign_role(self, token: str, role: str) -> None:
+        self.token_roles.setdefault(token, set()).add(role)
+
+    def granted_scopes(self, token: str) -> set[str]:
+        scopes = set(self.tokens.get(token, set()))
+        for role in self.token_roles.get(token, set()):
+            scopes |= self.roles.get(role, set())
+        return scopes
+
     def authorize(self, token: str, scope: str) -> bool:
-        granted = self.tokens.get(token, set())
+        granted = self.granted_scopes(token)
         allowed = scope in granted or "*" in granted
         self.audit_log.append(
             {"token": token[-4:], "scope": scope, "allowed": allowed, "at": time.time()}
         )
         return allowed
+
+    def audit(self, limit: int = 100) -> list[dict[str, Any]]:
+        return self.audit_log[-max(0, limit) :]
 
 
 def triage(issue: Issue, known: Optional[list[Issue]] = None) -> dict[str, Any]:
@@ -443,6 +659,16 @@ class StatusPage:
     def incident(self, title: str, status: str, body: str = "") -> dict[str, Any]:
         entry = {"title": title, "status": status, "body": body, "at": time.time()}
         self.incidents.append(entry)
+        return entry
+
+    def update_incident(
+        self, index: int, status: str, body: Optional[str] = None
+    ) -> dict[str, Any]:
+        entry = self.incidents[index]
+        entry["status"] = status
+        if body is not None:
+            entry["body"] = body
+        entry["updated_at"] = time.time()
         return entry
 
     def healthy(self) -> bool:
@@ -518,9 +744,12 @@ __all__ = [
     "Issue",
     "IssueStore",
     "LogStore",
+    "MaintenanceWindow",
     "MetricStore",
     "Ownership",
     "QuotaManager",
+    "Release",
+    "ReleaseStore",
     "StatusPage",
     "SyntheticCheck",
     "TraceStore",

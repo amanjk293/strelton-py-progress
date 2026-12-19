@@ -12,8 +12,8 @@ Generated from `strelton.__all__` and live signatures by `tools/gen_reference.py
 | `Span` | class | `(trace_id: 'str', span_id: 'str', parent_span_id: 'str', name: 'str', op: 'str', sampled: 'bool', tracestate: 'str' = '', baggage: 'Optional[Mapping[str, str]]' = None) -> 'None'` | `strelton.observability.tracing` |
 | `TraceContext` | class | `(trace_id: 'str', parent_span_id: 'str', sampled: 'bool' = True, tracestate: 'str' = '', baggage: 'Mapping[str, str]' = <factory>) -> None` | `strelton.observability.tracing` |
 | `Transport` | class | `(config: 'TransportConfig') -> 'None'` | `strelton.observability.transport` |
-| `TransportConfig` | class | `(endpoint: 'str', mode: 'str' = 'thread', max_queue: 'int' = 10000, timeout: 'float' = 2.0, max_retries: 'int' = 3, retry_budget: 'float' = 0.1, retry_budget_min: 'int' = 10, adaptive_concurrency: 'bool' = True, base_backoff: 'float' = 0.05, max_backoff: 'float' = 1.0, breaker_threshold: 'int' = 5, breaker_reset: 'float' = 5.0, headers: 'dict[str, str]' = <factory>, key: 'str' = '', wire_version: 'str' = 'auto', envelope_type: 'str' = 'application/x-strelton-envelope', workers: 'int' = 4, batch_size: 'int' = 64, batch_bytes: 'int' = 524288, batch_window: 'float' = 0.02, adaptive_batching: 'bool' = True, adaptive_immediate_depth: 'int' = 1, adaptive_hysteresis: 'int' = 3, reuse_connections: 'bool' = True, compress: 'bool' = True, wire_format: 'str' = 'envelope', spool_dir: 'str' = '', spool_max_events: 'int' = 100000, spool_max_bytes: 'int' = 104857600, spool_fsync: 'bool' = False, client_reports: 'bool' = True, queue_policy: 'str' = 'drop_newest', enqueue_timeout: 'float' = 0.0, spool_on_overflow: 'bool' = True, collect_queue_wait: 'bool' = False, queue_encoding: 'str' = 'auto', queue_compact_after: 'int' = 16, queue_compact_min_bytes: 'int' = 2048, queue_wait_sample_limit: 'int' = 4096, finalize: 'Optional[Callable[[dict[str, Any]], dict[str, Any]]]' = None) -> None` | `strelton.observability.transport` |
-| `__version__` | constant | `'1.5.8'` | `strelton` |
+| `TransportConfig` | class | `(endpoint: 'str', mode: 'str' = 'thread', max_queue: 'int' = 10000, timeout: 'float' = 2.0, max_retries: 'int' = 3, retry_budget: 'float' = 0.1, retry_budget_min: 'int' = 10, adaptive_concurrency: 'bool' = True, base_backoff: 'float' = 0.05, max_backoff: 'float' = 1.0, breaker_threshold: 'int' = 5, breaker_reset: 'float' = 5.0, headers: 'dict[str, str]' = <factory>, key: 'str' = '', wire_version: 'str' = 'auto', envelope_type: 'str' = 'application/x-strelton-envelope', workers: 'int' = 4, batch_size: 'int' = 64, batch_bytes: 'int' = 524288, batch_window: 'float' = 0.02, adaptive_batching: 'bool' = True, adaptive_immediate_depth: 'int' = 1, adaptive_hysteresis: 'int' = 1, reuse_connections: 'bool' = True, compress: 'bool' = True, wire_format: 'str' = 'envelope', spool_dir: 'str' = '', spool_max_events: 'int' = 100000, spool_max_bytes: 'int' = 104857600, spool_fsync: 'bool' = False, client_reports: 'bool' = True, queue_policy: 'str' = 'drop_newest', enqueue_timeout: 'float' = 0.0, spool_on_overflow: 'bool' = True, collect_queue_wait: 'bool' = False, queue_encoding: 'str' = 'auto', queue_compact_after: 'int' = 16, queue_compact_min_bytes: 'int' = 2048, queue_wait_sample_limit: 'int' = 4096, finalize: 'Optional[Callable[[dict[str, Any]], dict[str, Any]]]' = None) -> None` | `strelton.observability.transport` |
+| `__version__` | constant | `'1.5.9'` | `strelton` |
 | `active_span_count` | function | `() -> int` | `strelton` |
 | `add_attachment` | function | `(data: 'Any' = None, filename: 'Optional[str]' = None, path: 'Optional[str]' = None, content_type: 'Optional[str]' = None, **options: 'Any') -> 'None'` | `strelton._facade` |
 | `add_breadcrumb` | function | `(category: str = 'default', message: Any = '', *, level: str = 'info', data: Optional[dict[str, Any]] = None, timestamp: Optional[float] = None, crumb: Optional[dict[str, Any]] = None, hint: Optional[dict[str, Any]] = None, **kwargs: Any) -> bool` | `strelton` |
@@ -27,6 +27,7 @@ Generated from `strelton.__all__` and live signatures by `tools/gen_reference.py
 | `capture_log` | function | `(message: str, level: str = 'info', **kwargs: Any) -> Optional[str]` | `strelton` |
 | `capture_message` | function | `(message: str, severity: Optional[str] = None, **extra: Any) -> Optional[str]` | `strelton` |
 | `capture_replay` | function | `(payload: 'dict[str, Any]', *, replay_id: 'Optional[str]' = None, segment_id: 'int' = 0, scope: 'Optional[Any]' = None, **extra: 'Any') -> 'Optional[str]'` | `strelton._facade` |
+| `capture_replay_event` | function | `(event: 'dict[str, Any]', *, timestamp: 'Optional[float]' = None) -> 'bool'` | `strelton._facade` |
 | `capture_session` | function | `(name: str, status: str, **kwargs: Any) -> Optional[str]` | `strelton` |
 | `clear_breadcrumbs` | function | `() -> None` | `strelton` |
 | `clear_dedupe` | function | `() -> None` | `strelton` |
@@ -37,6 +38,7 @@ Generated from `strelton.__all__` and live signatures by `tools/gen_reference.py
 | `end_session` | function | `(status: 'str' = 'ok') -> 'None'` | `strelton._facade` |
 | `flush` | function | `(timeout: Optional[float] = None) -> bool` | `strelton` |
 | `flush_async` | function | `(timeout: 'Optional[float]' = None, callback: 'Optional[Callable[..., Any]]' = None) -> 'bool'` | `strelton._facade` |
+| `flush_replay` | function | `() -> 'int'` | `strelton._facade` |
 | `flush_report` | function | `(timeout: Optional[float] = None) -> dict[str, Any]` | `strelton` |
 | `get_baggage` | function | `() -> 'Optional[str]'` | `strelton._facade` |
 | `get_breadcrumbs` | function | `() -> tuple[dict[str, Any], ...]` | `strelton` |
@@ -48,6 +50,8 @@ Generated from `strelton.__all__` and live signatures by `tools/gen_reference.py
 | `get_init_diagnostics` | function | `() -> dict[str, Any]` | `strelton` |
 | `get_isolation_scope` | function | `() -> 'Scope'` | `strelton._facade` |
 | `get_remote_config` | function | `() -> dict[str, Any]` | `strelton` |
+| `get_replay_id` | function | `() -> 'Optional[str]'` | `strelton._facade` |
+| `get_replay_stats` | function | `() -> 'dict[str, Any]'` | `strelton._facade` |
 | `get_telemetry` | function | `() -> dict[str, Any]` | `strelton` |
 | `get_traceparent` | function | `() -> 'Optional[str]'` | `strelton._facade` |
 | `init` | function | `(dsn: Optional[str] = None, *, environment: Optional[str] = None, release: Optional[str] = None, debug: Optional[bool] = None, dry_run: Optional[bool] = None, sample_rate: Optional[float] = None, mode: Optional[str] = None, tracing: Optional[bool] = None, traces_sample_rate: Optional[float] = None, allowed_hosts: Optional[collections.abc.Sequence[str]] = None, handler: Optional[collections.abc.Callable[[dict[str, Any]], None]] = None, remote_config: Any = None, strict: bool = False, **options: Any) -> bool` | `strelton` |
@@ -83,9 +87,11 @@ Generated from `strelton.__all__` and live signatures by `tools/gen_reference.py
 | `set_tenant` | function | `(tenant_id: 'Any', *, name: 'Optional[str]' = None) -> 'None'` | `strelton._facade` |
 | `set_transaction_name` | function | `(name: 'str', source: 'Optional[str]' = None) -> 'None'` | `strelton._facade` |
 | `set_user` | function | `(value: 'Optional[dict[str, Any]]') -> 'None'` | `strelton._facade` |
+| `start_replay` | function | `(replay_id: 'Optional[str]' = None, *, user: 'Optional[dict[str, Any]]' = None, tags: 'Optional[dict[str, Any]]' = None, timestamp: 'Optional[float]' = None) -> 'Optional[str]'` | `strelton._facade` |
 | `start_session` | function | `(session_mode: 'str' = 'application') -> 'Any'` | `strelton._facade` |
 | `start_span` | function | `(name: str = '', op: str = 'function', attributes: Optional[collections.abc.Mapping[str, Any]] = None, links: Optional[collections.abc.Sequence[collections.abc.Mapping[str, Any]]] = None, sampled: Optional[bool] = None, start_timestamp: Optional[float] = None, bind: bool = True, parent_span: Any = None) -> Any` | `strelton` |
 | `start_transaction` | function | `(name: str = '', op: str = 'http.server', attributes: Optional[collections.abc.Mapping[str, Any]] = None, links: Optional[collections.abc.Sequence[collections.abc.Mapping[str, Any]]] = None, trace_context: Optional[Any] = None, sampled: Optional[bool] = None, start_timestamp: Optional[float] = None, bind: bool = True, parent_span: Any = None, source: Optional[str] = None, transaction: Optional[str] = None, **options: Any) -> Any` | `strelton` |
 | `stats` | function | `() -> dict[str, Any]` | `strelton` |
+| `stop_replay` | function | `(*, status: 'str' = 'ok', timestamp: 'Optional[float]' = None) -> 'bool'` | `strelton._facade` |
 | `trace` | function | `(func: Any = None, *, name: Optional[str] = None, op: str = 'function', attributes: Optional[collections.abc.Mapping[str, Any]] = None, active: bool = True) -> Any` | `strelton` |
 | `withdraw_consent` | function | `(categories: Optional[collections.abc.Iterable[str]] = None) -> None` | `strelton` |

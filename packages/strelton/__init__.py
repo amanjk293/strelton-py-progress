@@ -2,7 +2,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Optional
 
-__version__ = "1.5.8"
+__version__ = "1.5.9"
 
 __path__.append(str(Path(__file__).with_name("_compat")))
 
@@ -25,13 +25,17 @@ _LAZY = {
     "add_attachment": ("_facade", "add_attachment"),
     "capture_feedback": ("_facade", "capture_feedback"),
     "capture_replay": ("_facade", "capture_replay"),
+    "capture_replay_event": ("_facade", "capture_replay_event"),
     "end_session": ("_facade", "end_session"),
     "flush_async": ("_facade", "flush_async"),
+    "flush_replay": ("_facade", "flush_replay"),
     "get_baggage": ("_facade", "get_baggage"),
     "get_current_scope": ("_facade", "get_current_scope"),
     "get_current_span": ("_facade", "get_current_span"),
     "get_global_scope": ("_facade", "get_global_scope"),
     "get_isolation_scope": ("_facade", "get_isolation_scope"),
+    "get_replay_id": ("_facade", "get_replay_id"),
+    "get_replay_stats": ("_facade", "get_replay_stats"),
     "get_traceparent": ("_facade", "get_traceparent"),
     "isolation_scope": ("_facade", "isolation_scope"),
     "last_event_id": ("_facade", "last_event_id"),
@@ -49,7 +53,9 @@ _LAZY = {
     "set_tenant": ("_facade", "set_tenant"),
     "set_transaction_name": ("_facade", "set_transaction_name"),
     "set_user": ("_facade", "set_user"),
+    "start_replay": ("_facade", "start_replay"),
     "start_session": ("_facade", "start_session"),
+    "stop_replay": ("_facade", "stop_replay"),
     "isolation": ("scopes", "isolation"),
     "merged": ("scopes", "merged"),
     "scope": ("scopes", "scope"),
@@ -510,6 +516,7 @@ __all__ = [
     "capture_log",
     "capture_message",
     "capture_replay",
+    "capture_replay_event",
     "capture_session",
     "clear_breadcrumbs",
     "clear_dedupe",
@@ -520,6 +527,7 @@ __all__ = [
     "end_session",
     "flush",
     "flush_async",
+    "flush_replay",
     "flush_report",
     "get_baggage",
     "get_breadcrumbs",
@@ -531,6 +539,8 @@ __all__ = [
     "get_init_diagnostics",
     "get_isolation_scope",
     "get_remote_config",
+    "get_replay_id",
+    "get_replay_stats",
     "get_telemetry",
     "get_traceparent",
     "init",
@@ -566,10 +576,12 @@ __all__ = [
     "set_tenant",
     "set_transaction_name",
     "set_user",
+    "start_replay",
     "start_session",
     "start_span",
     "start_transaction",
     "stats",
+    "stop_replay",
     "trace",
     "withdraw_consent",
 ]

@@ -605,6 +605,7 @@ def test_batches_stay_full_under_backpressure() -> None:
                 workers=2,
                 batch_size=16,
                 batch_window=0.05,
+                adaptive_batching=False,
                 max_queue=500,
                 max_retries=0,
                 timeout=1.0,
