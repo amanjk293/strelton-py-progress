@@ -25,18 +25,24 @@ def test_slow_before_send_is_bounded_and_event_is_kept() -> None:
     assert events[0]["message"] == "kept"
 
 
-def test_raising_before_send_is_contained_with_timeout_enabled() -> None:
+def test_raising_before_send_drops_event_with_timeout_enabled() -> None:
     events: list[dict] = []
 
     def broken(event: dict, hint: dict) -> dict:
         raise RuntimeError("hook failed")
 
-    strelton.init(dsn=DSN, dry_run=True, handler=events.append, hook_timeout=0.5)
+    strelton.init(
+        dsn=DSN,
+        dry_run=True,
+        handler=events.append,
+        hook_timeout=0.5,
+        before_send=broken,
+    )
     try:
-        strelton.capture_event({"type": "message", "message": "still delivered"})
+        strelton.capture_event({"type": "message", "message": "must not leak"})
     finally:
         strelton.close(0.1)
-    assert events[0]["message"] == "still delivered"
+    assert events == []
 
 
 def test_event_processors_run_before_before_send() -> None:

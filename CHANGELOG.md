@@ -10,6 +10,33 @@ Entries are newest first and describe work landed in this repository.
 
 No unreleased changes.
 
+## [1.5.7] - 2026-12-19
+
+### Fixed
+
+- Restore the 1.5.5 drop semantics for events that fail finalization. An
+  `event_scrubber` or `before_send` hook that raises or returns a non-dict now
+  marks the event dropped instead of transmitting the unmodified payload.
+  Processor and handler exceptions keep the previous behavior: processor
+  failures skip that processor, handler failures do not drop the event.
+- Preserve scalar values when the redaction budget expires. The deadline check
+  now runs after the int, float and bool fast paths, so a slow or instrumented
+  host cannot turn a scalar into `[Filtered]`.
+- Add regression tests for finalization ordering, drop-on-hook-failure,
+  once-per-event finalization across retries, transport-thread execution,
+  spool privacy, and redaction across message, log, exception and attachment
+  event types.
+
+### Changed
+
+- Document the asynchronous finalization boundary: redaction, processors,
+  `before_send` and handlers run on transport workers, so producer
+  thread-locals and context variables are not available inside those hooks.
+  Use explicit event fields or `set_extra` when a hook needs request context.
+- Record the tested baseline of 8 transport workers on the 4-vCPU benchmark
+  host. More workers are not universally faster; 16 workers showed unstable
+  capture latency on that host.
+
 ## [1.5.6] - 2026-12-19
 
 ### Fixed
