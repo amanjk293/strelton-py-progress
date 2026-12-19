@@ -1,6 +1,6 @@
 [project]
 name = "strelton-workspace"
-version = "1.5.4"
+version = "1.5.5"
 description = "Strelton Python SDK monorepo"
 requires-python = ">=3.9"
 license = "MIT"

@@ -10,6 +10,17 @@ Entries are newest first and describe work landed in this repository.
 
 No unreleased changes.
 
+## [1.5.5] - 2026-12-19
+
+### Changed
+
+- The release gate now enforces the 1.5.5 performance and safety targets:
+  at least 50 events per request with redaction enabled, capture p50 below
+  0.1 ms, zero event loss, zero privacy leakage, and no dead-sink regression.
+- `tools/bench_capture.py` reports events per request, zero-loss status,
+  batch size and explicit redaction state.
+- Added release-gate tests for the new target checks.
+
 ## [1.5.4] - 2026-12-13
 
 ### Fixed
