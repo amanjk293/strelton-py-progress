@@ -10,6 +10,30 @@ Entries are newest first and describe work landed in this repository.
 
 No unreleased changes.
 
+## [1.5.6] - 2026-12-19
+
+### Fixed
+
+- Redaction, event scrubbers, processors, `before_send` hooks and handlers now
+  run in the transport finalization stage instead of the synchronous capture
+  path. Capture enqueues the enriched event immediately, so 100 concurrent
+  producers no longer serialize behind CPU-heavy redaction. Events are
+  finalized before they enter the wire or the disk spool, so raw payloads are
+  never persisted or transmitted.
+- Transport batch assembly is serialized across workers, so one worker fills a
+  full batch instead of every worker flushing a partially filled batch. The
+  high-rate 100-worker benchmark now reaches 63+ events per request with
+  redaction enabled, up from roughly 8.
+- Redaction skips expensive string scans for SDK-generated structural metadata
+  (`event_id`, `process`, `sdk`, runtime/OS build fields) while continuing to
+  scan user-controlled structural fields such as `transaction`, `environment`,
+  `release`, `server_name` and `type`.
+- The release gate now counts `rejected` and `pending` captures as loss, uses a
+  200,000-event queue for its zero-loss target, and adds a 100-worker high-rate
+  case that checks events per request, redaction, zero loss and capture p50.
+  The old gate could report `zero_loss=True` while rejecting thousands of
+  captures.
+
 ## [1.5.5] - 2026-12-19
 
 ### Changed

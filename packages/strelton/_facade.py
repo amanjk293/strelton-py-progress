@@ -696,6 +696,7 @@ def _init_impl(
         dist=str(options.get("dist") or ""),
         options=dict(options),
     )
+    transport.set_finalizer(lambda event: _finalize_event(state, event))
     global _state
     with _LOCK:
         previous = _state
@@ -1547,81 +1548,91 @@ def _deliver(
         _reject(reason)
         return enriched
     _yield_gil(state)
-    attachments = enriched.pop("attachments", None)
-    redacted = state.redactor.redact(enriched)
-    if not isinstance(redacted, dict):
-        _reject("redaction")
-        return {
-            "event_id": str(enriched.get("event_id", "")),
-            "type": "redaction_error",
-            "_dropped": True,
-        }
-    enriched = redacted
-    if attachments is not None:
-        enriched["attachments"] = _redact_attachment_metadata(state.redactor, attachments)
-    _apply_runtime_metadata(enriched)
-    scrubber = state.event_scrubber
-    if scrubber is not None:
-        try:
-            scrubbed = scrubber(dict(enriched))
-        except Exception:
-            _reject("event_scrubber")
-            return enriched
-        if not isinstance(scrubbed, dict):
-            _reject("event_scrubber")
-            return enriched
-        enriched = scrubbed
-    for processor in state.event_processors:
-        try:
-            processed = _run_hook(
-                processor,
-                dict(enriched),
-                {"event_id": enriched.get("event_id")},
-                state.hook_timeout,
-            )
-        except Exception:
-            telemetry.TELEMETRY.drop("event_processor")
-            continue
-        if processed is None:
-            _reject("event_processor")
-            enriched["_dropped"] = True
-            return enriched
-        if isinstance(processed, dict):
-            enriched = processed
-    hook = (
-        state.before_send_transaction if enriched.get("event_type") == "span" else state.before_send
-    )
-    if hook is not None:
-        try:
-            processed = _run_hook(
-                hook,
-                dict(enriched),
-                {"event_id": enriched.get("event_id")},
-                state.hook_timeout,
-            )
-        except Exception:
-            _reject("before_send")
-            return enriched
-        if processed is None:
-            _reject("before_send")
-            enriched["_dropped"] = True
-            return enriched
-        if not isinstance(processed, dict):
-            _reject("before_send")
-            return enriched
-        enriched = processed
     state.last_event_id = str(enriched.get("event_id", "")) or None
-    if state.handler is not None:
-        try:
-            state.handler(enriched)
-        except Exception:
-            telemetry.TELEMETRY.drop("handler")
     if not state.transport.send(enriched, priority):
         _reject("queue_full")
     else:
         telemetry.TELEMETRY.increment("capture_admitted")
     telemetry.TELEMETRY.increment("events_enqueued")
     return enriched
+
+
+def _finalize_event(state: _State, event: dict[str, Any]) -> dict[str, Any]:
+    enriched = event
+    try:
+        attachments = enriched.pop("attachments", None)
+        redacted = state.redactor.redact(enriched)
+        if not isinstance(redacted, dict):
+            telemetry.TELEMETRY.drop("redaction")
+            enriched["_dropped"] = True
+            return enriched
+        enriched = redacted
+        if attachments is not None:
+            enriched["attachments"] = _redact_attachment_metadata(state.redactor, attachments)
+        _apply_runtime_metadata(enriched)
+        scrubber = state.event_scrubber
+        if scrubber is not None:
+            try:
+                scrubbed = scrubber(dict(enriched))
+            except Exception:
+                telemetry.TELEMETRY.drop("event_scrubber")
+                return enriched
+            if not isinstance(scrubbed, dict):
+                telemetry.TELEMETRY.drop("event_scrubber")
+                return enriched
+            enriched = scrubbed
+        for processor in state.event_processors:
+            try:
+                processed = _run_hook(
+                    processor,
+                    dict(enriched),
+                    {"event_id": enriched.get("event_id")},
+                    state.hook_timeout,
+                )
+            except Exception:
+                telemetry.TELEMETRY.drop("event_processor")
+                continue
+            if processed is None:
+                telemetry.TELEMETRY.drop("event_processor")
+                enriched["_dropped"] = True
+                return enriched
+            if isinstance(processed, dict):
+                enriched = processed
+        hook = (
+            state.before_send_transaction
+            if enriched.get("event_type") == "span"
+            else state.before_send
+        )
+        if hook is not None:
+            try:
+                processed = _run_hook(
+                    hook,
+                    dict(enriched),
+                    {"event_id": enriched.get("event_id")},
+                    state.hook_timeout,
+                )
+            except Exception:
+                telemetry.TELEMETRY.drop("before_send")
+                return enriched
+            if processed is None:
+                telemetry.TELEMETRY.drop("before_send")
+                enriched["_dropped"] = True
+                return enriched
+            if not isinstance(processed, dict):
+                telemetry.TELEMETRY.drop("before_send")
+                return enriched
+            enriched = processed
+        state.last_event_id = str(enriched.get("event_id", "")) or None
+        if state.handler is not None:
+            try:
+                state.handler(enriched)
+            except Exception:
+                telemetry.TELEMETRY.drop("handler")
+        return enriched
+    except Exception:
+        telemetry.TELEMETRY.drop("finalize")
+        event["_dropped"] = True
+        return event
 
 
 def _default_transaction(event: dict[str, Any]) -> str:

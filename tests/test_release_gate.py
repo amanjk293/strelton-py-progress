@@ -37,6 +37,8 @@ def _bench(**overrides: object) -> dict[str, object]:
         "balanced": True,
         "unaccounted": 0,
         "dropped": 0,
+        "rejected": 0,
+        "pending": 0,
     }
     data.update(overrides)
     return data
@@ -76,6 +78,14 @@ def test_committed_soak_summary_passes_the_gate() -> None:
 def test_slow_sink_limit_stays_strict_on_quiet_hosts() -> None:
     assert release_gate._slow_p999_limit(0.04) == 0.25
     assert release_gate._slow_p999_limit(0.08) == 0.4
+
+
+def test_zero_loss_counts_rejected_and_pending_events() -> None:
+    from tools.bench_capture import _zero_loss
+
+    assert _zero_loss({"dropped": 0, "rejected": 0, "unaccounted": 0, "pending": 0})
+    assert not _zero_loss({"dropped": 0, "rejected": 1, "unaccounted": 0, "pending": 0})
+    assert not _zero_loss({"dropped": 0, "rejected": 0, "unaccounted": 0, "pending": 1})
 
 
 def test_target_checks_accept_the_release_target() -> None:

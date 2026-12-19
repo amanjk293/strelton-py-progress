@@ -18,7 +18,7 @@ import zlib
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import IntEnum
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from strelton import __version__, _json
 
@@ -28,6 +28,7 @@ from .tracing import _suppress_http_requests
 _LOGGER = logging.getLogger("strelton.transport")
 _ENVELOPE_FALLBACK = frozenset({400, 404, 405, 413, 415, 422})
 _ENVELOPE_TYPE = "application/x-strelton-envelope"
+_FINALIZED_KEY = "__strelton_finalized__"
 
 
 class Priority(IntEnum):
@@ -74,6 +75,7 @@ class TransportConfig:
     queue_compact_after: int = 16
     queue_compact_min_bytes: int = 2048
     queue_wait_sample_limit: int = 4096
+    finalize: Optional[Callable[[dict[str, Any]], dict[str, Any]]] = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         if self.mode not in {"inline", "thread", "at_exit", "dry_run"}:
@@ -113,10 +115,13 @@ class TransportConfig:
 class Transport:
     def __init__(self, config: TransportConfig) -> None:
         self._config = config
+        self._finalize = config.finalize
         self._queue: queue.PriorityQueue[tuple[int, int, dict[str, Any] | bytes]] = (
             queue.PriorityQueue(maxsize=config.max_queue)
         )
         self._lock = threading.Lock()
+        self._batch_lock = threading.Lock()
+        self._finalize_lock = threading.Lock()
         self._spool_lock = threading.Lock()
         self._spool_handoff: Optional[queue.Queue[dict[str, Any] | bytes]] = None
         self._spool_stop = threading.Event()
@@ -143,6 +148,7 @@ class Transport:
         self._attempted = 0
         self._invariant_warned = False
         self._rejected = 0
+        self._filtered = 0
         self._never_attempted = 0
         self._http_attempts = 0
         self._http_initial = 0
@@ -248,8 +254,10 @@ class Transport:
             try:
                 if self._spool is None:
                     raise RuntimeError("spool unavailable")
-                event = self._decode_queue_payload(event)
-                self._spool.enqueue(event)
+                prepared = self._finalize_one(self._decode_queue_payload(event))
+                if prepared is None:
+                    raise ValueError("finalize failed")
+                self._spool.enqueue(prepared)
                 with self._lock:
                     self._spooled += 1
             except Exception:
@@ -268,8 +276,11 @@ class Transport:
         handoff = self._spool_handoff
         if handoff is None:
             return False
+        prepared = self._finalize_one(event)
+        if prepared is None:
+            return False
         try:
-            handoff.put_nowait(event)
+            handoff.put_nowait(prepared)
         except queue.Full:
             return False
         if self._idle.is_set():
@@ -291,6 +302,9 @@ class Transport:
     @property
     def mode(self) -> str:
         return self._config.mode
+
+    def set_finalizer(self, finalize: Optional[Callable[[dict[str, Any]], dict[str, Any]]]) -> None:
+        self._finalize = finalize
 
     def queue_depth(self) -> int:
         return self._queue.qsize()
@@ -352,9 +366,11 @@ class Transport:
             self._generated += 1
         if self._config.mode == "inline":
             result = self._deliver_batch([event])[0]
+            dropped = bool(event.get("_dropped"))
             with self._lock:
-                self._admitted += 1
-            return result
+                if not dropped:
+                    self._admitted += 1
+            return result and not dropped
         if self._config.mode == "at_exit":
             payload = self._encode_queue_payload(event, force=True)
             with self._lock:
@@ -362,10 +378,12 @@ class Transport:
                 self._admitted += 1
             return True
         if self._config.mode == "dry_run":
+            finalized, _, dropped_indexes = self._finalize_batch([event])
             with self._lock:
-                self._sent += 1
-                self._admitted += 1
-            return True
+                self._generated = max(0, self._generated - len(dropped_indexes))
+                self._sent += len(finalized)
+                self._admitted += len(finalized)
+            return not dropped_indexes
         if self._stop.is_set():
             with self._lock:
                 self._never_attempted += 1
@@ -485,8 +503,11 @@ class Transport:
     def _spool_event(self, event: dict[str, Any]) -> bool:
         if self._spool is None:
             return False
+        prepared = self._finalize_one(event)
+        if prepared is None:
+            return False
         try:
-            self._spool.enqueue(event)
+            self._spool.enqueue(prepared)
         except Exception:
             return False
         with self._lock:
@@ -503,8 +524,15 @@ class Transport:
             return False
         preserved = 0
         direct = 0
+        failed = 0
         handoff = self._spool_handoff
         for event in events:
+            prepared = self._finalize_one(event)
+            if prepared is None:
+                failed += 1
+                self._record_drop(reason, 1)
+                continue
+            event = prepared
             if handoff is not None:
                 try:
                     handoff.put_nowait(event)
@@ -524,10 +552,10 @@ class Transport:
                 self._spooled += direct
         if preserved and self._idle.is_set():
             self._idle.clear()
-        if preserved < len(events):
-            self._record_drop("spool_overflow", len(events) - preserved)
+        if preserved + failed < len(events):
+            self._record_drop("spool_overflow", len(events) - preserved - failed)
             return False
-        return True
+        return failed == 0
 
     def _record_drop(self, reason: str, count: int = 1) -> None:
         if count <= 0:
@@ -677,6 +705,12 @@ class Transport:
                 handoff.task_done()
                 unsaved += 1
                 continue
+            prepared = self._finalize_one(event)
+            if prepared is None:
+                handoff.task_done()
+                unsaved += 1
+                continue
+            event = prepared
             try:
                 if (
                     self._spool is not None
@@ -704,7 +738,10 @@ class Transport:
             self._forget_enqueue_time(sequence)
             self._queue.task_done()
             try:
-                event = self._decode_queue_payload(payload)
+                prepared = self._finalize_one(self._decode_queue_payload(payload))
+                if prepared is None:
+                    raise ValueError("finalize failed")
+                event = prepared
                 if (
                     self._spool is not None
                     and self._spool_explicit
@@ -722,7 +759,10 @@ class Transport:
             self._at_exit.clear()
         for item in at_exit:
             try:
-                event = self._decode_queue_payload(item)
+                prepared = self._finalize_one(self._decode_queue_payload(item))
+                if prepared is None:
+                    raise ValueError("finalize failed")
+                event = prepared
                 if (
                     self._spool is not None
                     and self._spool_explicit
@@ -789,9 +829,7 @@ class Transport:
         result["rejected"] = stats["rejected"]
         result["pending"] = stats["pending"]
         result["spool_events"] = stats["spool_events"]
-        result["durable"] = unsaved == 0 and (
-            stats["pending"] == 0 or self._spool_explicit
-        )
+        result["durable"] = unsaved == 0 and (stats["pending"] == 0 or self._spool_explicit)
         result["memory_only"] = unsaved
         result["lossless"] = stats["dropped"] == 0 and stats["rejected"] == 0 and unsaved == 0
         result["stopped"] = True
@@ -799,6 +837,8 @@ class Transport:
 
     def after_fork(self) -> None:
         self._lock = threading.Lock()
+        self._batch_lock = threading.Lock()
+        self._finalize_lock = threading.Lock()
         self._spool_lock = threading.Lock()
         self._spool_handoff = None
         self._spool_recovered = 0
@@ -832,6 +872,7 @@ class Transport:
         self._attempted = 0
         self._invariant_warned = False
         self._rejected = 0
+        self._filtered = 0
         self._never_attempted = 0
         self._http_attempts = 0
         self._http_initial = 0
@@ -889,7 +930,7 @@ class Transport:
                 queued_payloads = [item[2] for item in self._queue.queue]
             queue_bytes = sum(_payload_size(payload) for payload in queued_payloads)
             total = self._generated + self._spool_recovered
-            accounted = self._sent + self._dropped + self._rejected + pending
+            accounted = self._sent + self._dropped + self._rejected + self._filtered + pending
             unaccounted = total - accounted
             result = {
                 "generated": self._generated,
@@ -928,6 +969,7 @@ class Transport:
                 "balanced": unaccounted == 0,
                 "attempted": self._attempted,
                 "rejected": self._rejected,
+                "filtered": self._filtered,
                 "never_attempted": self._never_attempted,
                 "http_attempts": self._http_attempts,
                 "initial_http_requests": self._http_initial,
@@ -1064,84 +1106,94 @@ class Transport:
                 self._partial_batches += 1
                 self._partial_batch_reasons[reason] = self._partial_batch_reasons.get(reason, 0) + 1
 
+    def _collect_batch(self) -> Optional[tuple[list[dict[str, Any]], bool]]:
+        try:
+            _, sequence, payload = self._queue.get(timeout=0.1)
+            self._record_queue_wait(sequence)
+        except queue.Empty:
+            if self._drain_spool():
+                return None
+            self._maybe_idle()
+            return None
+        try:
+            event = self._decode_queue_payload(payload)
+        except Exception:
+            self._queue.task_done()
+            self._record_drop("queue_decode")
+            self._maybe_idle()
+            return None
+        with self._lock:
+            self._active += 1
+        if event.get("__stop__"):
+            self._queue.task_done()
+            with self._lock:
+                self._active -= 1
+            return [], True
+        batch = [event]
+        stopped = False
+        deadline = (
+            time.monotonic() + self._config.batch_window if self._config.batch_window > 0 else 0.0
+        )
+        while (
+            len(batch) < self._config.batch_size
+            and not self._rate_limit_active()
+            and not self._breaker_open()
+        ):
+            try:
+                if deadline:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    _, following_sequence, following_payload = self._queue.get(timeout=remaining)
+                    self._record_queue_wait(following_sequence)
+                else:
+                    _, following_sequence, following_payload = self._queue.get_nowait()
+                    self._record_queue_wait(following_sequence)
+            except queue.Empty:
+                break
+            try:
+                following = self._decode_queue_payload(following_payload)
+            except Exception:
+                self._queue.task_done()
+                self._record_drop("queue_decode")
+                continue
+            if following.get("__stop__"):
+                self._queue.task_done()
+                stopped = True
+                break
+            batch.append(following)
+            with self._lock:
+                self._active += 1
+        reason = (
+            "full"
+            if len(batch) >= self._config.batch_size
+            else "shutdown"
+            if stopped
+            else "rate_limited"
+            if self._rate_limit_active() or self._breaker_open()
+            else "window"
+            if self._config.batch_window > 0
+            else "queue_empty"
+        )
+        self._record_batch(len(batch), reason)
+        return batch, stopped
+
     def _worker(self) -> None:
         while not self._stop.is_set():
             if self._rate_limit_active() or self._breaker_open():
                 self._stop.wait(0.05)
                 continue
-            try:
-                _, sequence, payload = self._queue.get(timeout=0.1)
-                self._record_queue_wait(sequence)
-            except queue.Empty:
-                if self._drain_spool():
-                    continue
-                self._maybe_idle()
+            if not self._batch_lock.acquire(timeout=0.1):
                 continue
             try:
-                event = self._decode_queue_payload(payload)
-            except Exception:
-                self._queue.task_done()
-                self._record_drop("queue_decode")
-                self._maybe_idle()
+                collected = self._collect_batch()
+            finally:
+                self._batch_lock.release()
+            if collected is None:
                 continue
-            with self._lock:
-                self._active += 1
-            if event.get("__stop__"):
-                self._queue.task_done()
-                with self._lock:
-                    self._active -= 1
+            batch, stopped = collected
+            if stopped:
                 return
-            batch = [event]
-            stopped = False
-            deadline = (
-                time.monotonic() + self._config.batch_window
-                if self._config.batch_window > 0
-                else 0.0
-            )
-            while (
-                len(batch) < self._config.batch_size
-                and not self._rate_limit_active()
-                and not self._breaker_open()
-            ):
-                try:
-                    if deadline:
-                        remaining = deadline - time.monotonic()
-                        if remaining <= 0:
-                            break
-                        _, following_sequence, following_payload = self._queue.get(
-                            timeout=remaining
-                        )
-                        self._record_queue_wait(following_sequence)
-                    else:
-                        _, following_sequence, following_payload = self._queue.get_nowait()
-                        self._record_queue_wait(following_sequence)
-                except queue.Empty:
-                    break
-                try:
-                    following = self._decode_queue_payload(following_payload)
-                except Exception:
-                    self._queue.task_done()
-                    self._record_drop("queue_decode")
-                    continue
-                if following.get("__stop__"):
-                    self._queue.task_done()
-                    stopped = True
-                    break
-                batch.append(following)
-                with self._lock:
-                    self._active += 1
-            reason = (
-                "full"
-                if len(batch) >= self._config.batch_size
-                else "shutdown"
-                if stopped
-                else "rate_limited"
-                if self._rate_limit_active() or self._breaker_open()
-                else "window"
-                if self._config.batch_window > 0
-                else "queue_empty"
-            )
-            self._record_batch(len(batch), reason)
             self._acquire_delivery_slot()
             try:
                 ok = self._deliver_batch(batch)[0]
@@ -1277,6 +1329,41 @@ class Transport:
         except Exception:
             return False
 
+    def _finalize_one(self, event: dict[str, Any]) -> Optional[dict[str, Any]]:
+        if event.get(_FINALIZED_KEY):
+            return event
+        if self._finalize is None:
+            return event
+        try:
+            result = self._finalize(event)
+        except Exception:
+            return None
+        if not isinstance(result, dict) or result.get("_dropped"):
+            return None
+        result = dict(result)
+        result[_FINALIZED_KEY] = True
+        return result
+
+    def _finalize_batch(
+        self,
+        events: list[dict[str, Any]],
+    ) -> tuple[list[dict[str, Any]], list[int], list[int]]:
+        if self._finalize is None:
+            return events, list(range(len(events))), []
+        finalized: list[dict[str, Any]] = []
+        positions: list[int] = []
+        dropped: list[int] = []
+        with self._finalize_lock:
+            for index, event in enumerate(events):
+                result = self._finalize_one(event)
+                if result is None:
+                    event["_dropped"] = True
+                    dropped.append(index)
+                else:
+                    finalized.append(result)
+                    positions.append(index)
+        return finalized, positions, dropped
+
     def _deliver_batch(
         self,
         events: list[dict[str, Any]],
@@ -1292,12 +1379,18 @@ class Transport:
             if record_failure:
                 self._preserve_events(events, "backpressure")
             return False, False, [False] * len(events)
+        finalized, positions, dropped = self._finalize_batch(events)
+        if dropped:
+            with self._lock:
+                self._filtered += len(dropped)
+        if not finalized:
+            return True, False, [True] * len(events)
         with self._lock:
-            self._attempted += len(events)
-            self._serialized += len(events)
-        ok, permanent, results = self._send_batch(events)
+            self._attempted += len(finalized)
+            self._serialized += len(finalized)
+        ok, permanent, results = self._send_batch(finalized)
         sent = sum(1 for result in results if result)
-        failed = len(events) - sent
+        failed = len(finalized) - sent
         retryable_failed: list[dict[str, Any]] = []
         self._refill_retry_budget(sent)
         with self._lock:
@@ -1308,7 +1401,7 @@ class Transport:
                     self._rejected += failed
                 else:
                     retryable_failed = [
-                        event for event, delivered in zip(events, results) if not delivered
+                        event for event, delivered in zip(finalized, results) if not delivered
                     ]
                     self._failures += 1
                     if self._failures >= self._config.breaker_threshold:
@@ -1319,7 +1412,10 @@ class Transport:
                 self._open_until = 0.0
         if retryable_failed and record_failure:
             self._preserve_events(retryable_failed, "send_failed")
-        return ok, permanent, results
+        merged = [True] * len(events)
+        for position, delivered in zip(positions, results):
+            merged[position] = delivered
+        return ok, permanent, merged
 
     def _breaker_open(self) -> bool:
         if self._open_until <= time.monotonic():
@@ -1469,7 +1565,7 @@ class Transport:
         retry: bool = False,
     ) -> tuple[bool, Optional[float], bool]:
         try:
-            payload = _json.dumps(event, separators=(",", ":")).encode("utf-8")
+            payload = _json.dumps(_wire_event(event), separators=(",", ":")).encode("utf-8")
         except Exception:
             return False, None, False
         return self._post_bytes(
@@ -1675,9 +1771,17 @@ class _PreparedEvent:
     attachments: tuple[tuple[str, str, bytes], ...]
 
 
+def _wire_event(event: dict[str, Any]) -> dict[str, Any]:
+    if _FINALIZED_KEY not in event:
+        return event
+    return {key: value for key, value in event.items() if key != _FINALIZED_KEY}
+
+
 def _prepare_event(event: dict[str, Any]) -> _PreparedEvent:
     item_type = _envelope_item_type(event)
-    payload, attachments = _attachment_parts(_normalize_envelope_payload(event, item_type))
+    payload, attachments = _attachment_parts(
+        _normalize_envelope_payload(_wire_event(event), item_type)
+    )
     return _PreparedEvent(
         item_type,
         _json.dumps_bytes(payload),

@@ -28,11 +28,13 @@ def _slow_p999_limit(dead_p999_ms: float) -> float:
 TARGET_P50_MS = 0.1
 TARGET_EVENTS_PER_REQUEST = 50
 DEAD_P999_LIMIT_MS = 0.25
+TARGET_MAX_QUEUE = 200_000
+TARGET_WARMUP = 1_000
+HIGH_RATE_EVENTS = 20_000
+HIGH_RATE_TRANSPORT_WORKERS = 16
 
 
-def _target_checks(
-    dead: dict[str, Any], slow_runs: list[dict[str, Any]]
-) -> list[dict[str, Any]]:
+def _target_checks(dead: dict[str, Any], slow_runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     slow_p50 = statistics.median(run["p50_ms"] for run in slow_runs)
     events_per_request = statistics.median(run["events_per_request"] for run in slow_runs)
     redaction = all(run["redaction_enabled"] for run in slow_runs)
@@ -51,8 +53,7 @@ def _target_checks(
         _check(
             "slow_sink_events_per_request",
             events_per_request >= TARGET_EVENTS_PER_REQUEST,
-            f"median={events_per_request} events/request "
-            f"(minimum {TARGET_EVENTS_PER_REQUEST})",
+            f"median={events_per_request} events/request (minimum {TARGET_EVENTS_PER_REQUEST})",
         ),
         _check(
             "slow_sink_redaction",
@@ -93,18 +94,42 @@ def _benchmark_gates(events: int) -> list[dict[str, Any]]:
             workers=100,
             events=min(events, 3000),
             spool=False,
-            max_queue=1000,
+            max_queue=TARGET_MAX_QUEUE,
+            warmup=TARGET_WARMUP,
+            flush_timeout=2.0,
         )
         for _ in range(3)
     ]
-    slow_p999 = statistics.median(run["p999_ms"] for run in slow_runs)
+    slow_backpressure = _run(
+        mode="slow",
+        delay=0.05,
+        workers=100,
+        events=min(events, 3000),
+        spool=False,
+        max_queue=1000,
+    )
+    high_rate_runs = [
+        _run(
+            mode="fast",
+            delay=0.0,
+            workers=100,
+            events=min(events, HIGH_RATE_EVENTS),
+            spool=False,
+            max_queue=TARGET_MAX_QUEUE,
+            transport_workers=HIGH_RATE_TRANSPORT_WORKERS,
+            warmup=TARGET_WARMUP,
+            flush_timeout=2.0,
+        )
+        for _ in range(3)
+    ]
+    backpressure_p999 = slow_backpressure["p999_ms"]
     slow_fill = statistics.median(run["batch_fill_ratio"] for run in slow_runs)
     slow_limit = _slow_p999_limit(dead["p999_ms"])
     checks.append(
         _check(
             "slow_sink_p999",
-            slow_p999 < slow_limit,
-            f"median p99.9={slow_p999} ms (limit {slow_limit:.3f})",
+            backpressure_p999 < slow_limit,
+            f"backpressure p99.9={backpressure_p999} ms (limit {slow_limit:.3f})",
         )
     )
     checks.append(
@@ -122,7 +147,43 @@ def _benchmark_gates(events: int) -> list[dict[str, Any]]:
                 f"balanced={run['balanced']} unaccounted={run['unaccounted']}",
             )
         )
+    checks.append(
+        _check(
+            "slow_backpressure_accounting",
+            slow_backpressure["balanced"] and slow_backpressure["unaccounted"] == 0,
+            f"balanced={slow_backpressure['balanced']} "
+            f"unaccounted={slow_backpressure['unaccounted']}",
+        )
+    )
     checks.extend(_target_checks(dead, slow_runs))
+    high_rate = statistics.median(run["events_per_request"] for run in high_rate_runs)
+    high_rate_lossless = all(run["zero_loss"] for run in high_rate_runs)
+    high_rate_redaction = all(run["redaction_enabled"] for run in high_rate_runs)
+    high_rate_p50 = statistics.median(run["p50_ms"] for run in high_rate_runs)
+    checks.extend(
+        [
+            _check(
+                "high_rate_events_per_request",
+                high_rate >= TARGET_EVENTS_PER_REQUEST,
+                f"median={high_rate} events/request (minimum {TARGET_EVENTS_PER_REQUEST})",
+            ),
+            _check(
+                "high_rate_zero_loss",
+                high_rate_lossless,
+                f"zero_loss={high_rate_lossless} (rejected counts as loss)",
+            ),
+            _check(
+                "high_rate_redaction",
+                high_rate_redaction,
+                f"redaction_enabled={high_rate_redaction}",
+            ),
+            _check(
+                "high_rate_p50",
+                high_rate_p50 < TARGET_P50_MS,
+                f"median p50={high_rate_p50} ms (limit {TARGET_P50_MS})",
+            ),
+        ]
+    )
 
     rejecting = _run(
         mode="reject",

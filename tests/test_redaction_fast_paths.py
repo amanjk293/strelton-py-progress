@@ -63,6 +63,7 @@ def test_build_ids_are_preserved():
 def test_zero_budget_fails_closed():
     redactor = Redactor(RedactionPolicy(budget_seconds=0.0))
     assert redactor.redact({"message": "hello"}) == "[Filtered]"
+    assert redactor.redact(7) == 7
 
 
 def test_repeated_long_string_uses_same_redacted_value():
