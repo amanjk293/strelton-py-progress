@@ -2,7 +2,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Optional
 
-__version__ = "1.5.7"
+__version__ = "1.5.8"
 
 __path__.append(str(Path(__file__).with_name("_compat")))
 
@@ -23,6 +23,8 @@ _LAZY = {
     "Transport": ("transport", "Transport"),
     "TransportConfig": ("transport", "TransportConfig"),
     "add_attachment": ("_facade", "add_attachment"),
+    "capture_feedback": ("_facade", "capture_feedback"),
+    "capture_replay": ("_facade", "capture_replay"),
     "end_session": ("_facade", "end_session"),
     "flush_async": ("_facade", "flush_async"),
     "get_baggage": ("_facade", "get_baggage"),
@@ -504,8 +506,10 @@ __all__ = [
     "capture_checkin",
     "capture_event",
     "capture_exception",
+    "capture_feedback",
     "capture_log",
     "capture_message",
+    "capture_replay",
     "capture_session",
     "clear_breadcrumbs",
     "clear_dedupe",

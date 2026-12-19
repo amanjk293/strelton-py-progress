@@ -10,6 +10,32 @@ Entries are newest first and describe work landed in this repository.
 
 No unreleased changes.
 
+## [1.5.8] - 2026-12-19
+
+### Added
+
+- Persistent HTTP and HTTPS connection reuse. The transport keeps one
+  connection per worker and reconnects transparently after a dropped socket.
+  Proxy environments continue to use the standard library request path.
+  `reuse_connections` is enabled by default and exposed through
+  `STRELTON_REUSE_CONNECTIONS`; `transport.stats()` reports
+  `connections_opened` and `connection_reuses`.
+- A `latency` init profile that sets `adaptive_hysteresis=1` and a 1 ms batch
+  window for latency-sensitive sparse traffic. General workloads keep the
+  three-sample hysteresis default.
+- A `throughput` init profile that pins `adaptive_batching=False` for
+  high-rate workloads that should stay in batch mode.
+- Queue-wait percentiles (`p50`, `p95`, `p99`, `p999`) plus `queue_depth`,
+  `active_events` and `inflight_deliveries` in `transport.stats()` for tail
+  latency investigation.
+- `capture_feedback()` for user feedback and `capture_replay()` for raw
+  replay segments, with `feedback` and `replay_event` envelope item types.
+- A migration guide for the removed compatibility imports.
+
+### Fixed
+
+- Added connection-reset, timeout and spooled-payload redaction coverage.
+
 ## [1.5.7] - 2026-12-19
 
 ### Added

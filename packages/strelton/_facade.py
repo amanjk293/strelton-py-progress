@@ -112,6 +112,7 @@ _KNOWN_INIT_OPTIONS = frozenset(
         "queue_compact_after",
         "queue_compact_min_bytes",
         "queue_wait_sample_limit",
+        "reuse_connections",
         "spool_fsync",
         "spool_max_bytes",
         "spool_max_events",
@@ -148,6 +149,7 @@ _INIT_OPTION_ENV: dict[str, str] = {
     "adaptive_batching": "STRELTON_ADAPTIVE_BATCHING",
     "adaptive_immediate_depth": "STRELTON_ADAPTIVE_IMMEDIATE_DEPTH",
     "adaptive_hysteresis": "STRELTON_ADAPTIVE_HYSTERESIS",
+    "reuse_connections": "STRELTON_REUSE_CONNECTIONS",
     "sample_preset": "STRELTON_SAMPLE_PRESET",
     "profile": "STRELTON_PROFILE",
     "allow_source_context": "STRELTON_ALLOW_SOURCE_CONTEXT",
@@ -202,6 +204,7 @@ _BOOLEAN_OPTIONS = frozenset(
         "attach_stacktrace",
         "redaction_enabled",
         "adaptive_batching",
+        "reuse_connections",
     }
 )
 _UNIT_INTERVAL_OPTIONS = frozenset({"sample_rate", "traces_sample_rate", "profiles_sample_rate"})
@@ -470,8 +473,17 @@ def _init_impl(
     **options: Any,
 ) -> bool:
     duplicate = _record_init_attempt()
-    if profile is not None and profile not in {"strict", "recommended", "minimal"}:
-        raise ValueError("strelton.init: profile must be 'strict', 'recommended' or 'minimal'")
+    if profile is not None and profile not in {
+        "strict",
+        "recommended",
+        "minimal",
+        "latency",
+        "throughput",
+    }:
+        raise ValueError(
+            "strelton.init: profile must be 'strict', 'recommended', 'minimal', "
+            "'latency' or 'throughput'"
+        )
     _warn_unknown_options(options, strict=strict)
     _validate_init_options(
         {
@@ -548,6 +560,8 @@ def _init_impl(
         env["STRELTON_ADAPTIVE_IMMEDIATE_DEPTH"] = str(options["adaptive_immediate_depth"])
     if options.get("adaptive_hysteresis") is not None:
         env["STRELTON_ADAPTIVE_HYSTERESIS"] = str(options["adaptive_hysteresis"])
+    if options.get("reuse_connections") is not None:
+        env["STRELTON_REUSE_CONNECTIONS"] = "1" if options["reuse_connections"] else "0"
     if options.get("max_breadcrumbs") is not None:
         env["STRELTON_MAX_BREADCRUMBS"] = str(options["max_breadcrumbs"])
     if profile is not None:
@@ -556,6 +570,11 @@ def _init_impl(
             env.setdefault("STRELTON_ALLOW_SOURCE_CONTEXT", "1")
             env.setdefault("STRELTON_ALLOW_LOCALS", "1")
             env.setdefault("STRELTON_MAX_BREADCRUMBS", "100")
+        elif profile == "latency":
+            env.setdefault("STRELTON_ADAPTIVE_HYSTERESIS", "1")
+            env.setdefault("STRELTON_BATCH_WINDOW", "0.001")
+        elif profile == "throughput":
+            env.setdefault("STRELTON_ADAPTIVE_BATCHING", "0")
         elif profile in {"strict", "minimal"}:
             env["STRELTON_ALLOW_SOURCE_CONTEXT"] = "0"
             env["STRELTON_ALLOW_LOCALS"] = "0"
@@ -627,6 +646,7 @@ def _init_impl(
             "queue_compact_after",
             "queue_compact_min_bytes",
             "queue_wait_sample_limit",
+            "reuse_connections",
             "spool_fsync",
             "spool_max_bytes",
             "spool_max_events",
@@ -653,6 +673,8 @@ def _init_impl(
         "STRELTON_ADAPTIVE_HYSTERESIS"
     ):
         transport_options["adaptive_hysteresis"] = int(env["STRELTON_ADAPTIVE_HYSTERESIS"])
+    if "reuse_connections" not in transport_options and env.get("STRELTON_REUSE_CONNECTIONS"):
+        transport_options["reuse_connections"] = _truthy(env["STRELTON_REUSE_CONNECTIONS"])
     if "queue_encoding" not in transport_options and env.get("STRELTON_QUEUE_ENCODING"):
         transport_options["queue_encoding"] = str(env["STRELTON_QUEUE_ENCODING"])
     if "queue_compact_after" not in transport_options and env.get("STRELTON_QUEUE_COMPACT_AFTER"):
@@ -905,6 +927,62 @@ def capture_event(
     prepared.update(scope_kwargs)
     _apply_scope(prepared, scope)
     enriched = _deliver(state, prepared, priority)
+    return str(enriched["event_id"])
+
+
+def capture_feedback(
+    message: str,
+    *,
+    email: Optional[str] = None,
+    name: Optional[str] = None,
+    contact_email: Optional[str] = None,
+    event_id: Optional[str] = None,
+    scope: Optional[Any] = None,
+    **extra: Any,
+) -> Optional[str]:
+    state = _state
+    if state is None:
+        return None
+    feedback: dict[str, Any] = {"message": str(message)}
+    if email or contact_email:
+        feedback["contact_email"] = email or contact_email
+    if name:
+        feedback["name"] = str(name)
+    event: dict[str, Any] = {
+        "event_type": "feedback",
+        "level": "info",
+        "timestamp": time.time(),
+        "feedback": feedback,
+    }
+    if event_id:
+        event["event_id"] = str(event_id)
+    event.update(extra)
+    _apply_scope(event, scope)
+    enriched = _deliver(state, event, Priority.DEFAULT)
+    return str(enriched["event_id"])
+
+
+def capture_replay(
+    payload: dict[str, Any],
+    *,
+    replay_id: Optional[str] = None,
+    segment_id: int = 0,
+    scope: Optional[Any] = None,
+    **extra: Any,
+) -> Optional[str]:
+    state = _state
+    if state is None:
+        return None
+    if not isinstance(payload, dict):
+        raise TypeError("capture_replay requires a mapping payload")
+    event: dict[str, Any] = dict(payload)
+    event["event_type"] = "replay_event"
+    event["timestamp"] = event.get("timestamp") or time.time()
+    event["replay_id"] = replay_id or event.get("replay_id") or ""
+    event["segment_id"] = int(segment_id)
+    event.update(extra)
+    _apply_scope(event, scope)
+    enriched = _deliver(state, event, Priority.DEFAULT)
     return str(enriched["event_id"])
 
 
@@ -1960,8 +2038,17 @@ def init(
     preset = options.get("sample_preset")
     if preset is not None and preset not in _SAMPLE_PRESETS:
         raise ValueError("sample_preset must be 'errors-only', 'balanced' or 'debug'")
-    if profile is not None and profile not in {"strict", "recommended", "minimal"}:
-        raise ValueError("strelton.init: profile must be 'strict', 'recommended' or 'minimal'")
+    if profile is not None and profile not in {
+        "strict",
+        "recommended",
+        "minimal",
+        "latency",
+        "throughput",
+    }:
+        raise ValueError(
+            "strelton.init: profile must be 'strict', 'recommended', 'minimal', "
+            "'latency' or 'throughput'"
+        )
     validation = {
         "dsn": dsn,
         "environment": environment,
@@ -2025,7 +2112,9 @@ __all__ = [
     "apply_remote_config",
     "capture_event",
     "capture_exception",
+    "capture_feedback",
     "capture_message",
+    "capture_replay",
     "clear_breadcrumbs",
     "clear_dedupe",
     "close",

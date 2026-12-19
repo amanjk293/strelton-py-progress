@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, ClassVar
 
@@ -235,3 +236,33 @@ def test_real_chained_exception_is_redacted() -> None:
     assert PASSWORD not in payload
     assert TOKEN not in payload
     assert events[0]["type"] == "RuntimeError"
+
+
+def test_spooled_payloads_are_redacted(tmp_path) -> None:
+    assert strelton.init(
+        dsn=f"https://bra_test_{'f' * 24}@127.0.0.1:1/1",
+        mode="thread",
+        workers=1,
+        queue_dir=str(tmp_path),
+        max_queue=1,
+        batch_size=1,
+        timeout=0.05,
+        max_retries=0,
+        strict=True,
+    )
+    try:
+        for index in range(40):
+            strelton.capture_message(f"spooled {index} password={PASSWORD} token={TOKEN}")
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline:
+            if any(tmp_path.glob("*.item")):
+                break
+            time.sleep(0.01)
+    finally:
+        strelton.close(0.5)
+    files = list(tmp_path.glob("*.item"))
+    assert files, "no redacted payload reached the disk spool"
+    raw = b"".join(path.read_bytes() for path in files)
+    assert PASSWORD.encode() not in raw
+    assert TOKEN.encode() not in raw
+    assert b"[Filtered]" in raw

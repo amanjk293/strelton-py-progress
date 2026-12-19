@@ -122,3 +122,28 @@ def test_doctor_cli_verbose_returns_full_report(
     assert main(["doctor", "--verbose"]) == 1
     captured = capsys.readouterr()
     assert "config_error" in captured.out
+
+
+def test_latency_profile_tunes_adaptive_transport():
+    import strelton._facade as facade
+
+    strelton.init(dsn=DSN, dry_run=True, profile="latency", strict=True)
+    try:
+        config = facade._state.transport._config
+        assert config.adaptive_hysteresis == 1
+        assert config.batch_window == 0.001
+        assert strelton.get_init_diagnostics()["profile"] == "latency"
+    finally:
+        strelton.close(0.1)
+
+
+def test_throughput_profile_keeps_batch_mode():
+    import strelton._facade as facade
+
+    strelton.init(dsn=DSN, dry_run=True, profile="throughput", strict=True)
+    try:
+        config = facade._state.transport._config
+        assert config.adaptive_batching is False
+        assert strelton.get_init_diagnostics()["profile"] == "throughput"
+    finally:
+        strelton.close(0.1)
