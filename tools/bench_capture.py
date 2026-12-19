@@ -66,6 +66,7 @@ def _run(
     port = port_queue.get(timeout=10)
     key = "bra_test_" + "c" * 24
     dsn = f"http://{key}@127.0.0.1:{port}/1"
+    batch_size = 64
     initialized = strelton.init(
         dsn=dsn,
         mode="thread",
@@ -73,7 +74,9 @@ def _run(
         workers=transport_workers,
         max_queue=max_queue,
         spool_on_overflow=spool,
-        batch_size=64,
+        batch_size=batch_size,
+        redaction_enabled=True,
+        client_reports=False,
         timeout=30.0 if mode == "dead" else 2.0,
         max_retries=0,
         dedupe_window=0,
@@ -109,6 +112,10 @@ def _run(
         thread.join()
 
     report = strelton.flush_report(0.2)
+    events_per_request = (
+        round(report["delivered"] / report["batches"], 2) if report["batches"] else 0.0
+    )
+    zero_loss = report["dropped"] == 0 and report["unaccounted"] == 0
     telemetry = strelton.get_telemetry()
     strelton.close(0.5)
     process.terminate()
@@ -122,6 +129,8 @@ def _run(
         "events": len(latencies),
         "spool": spool,
         "max_queue": max_queue,
+        "batch_size": batch_size,
+        "redaction_enabled": True,
         "p50_ms": round(_percentile(latencies, 0.50), 3),
         "p95_ms": round(_percentile(latencies, 0.95), 3),
         "p99_ms": round(_percentile(latencies, 0.99), 3),
@@ -143,6 +152,8 @@ def _run(
         "partial_batches": report["partial_batches"],
         "partial_batch_reasons": report["partial_batch_reasons"],
         "batch_fill_ratio": report["batch_fill_ratio"],
+        "events_per_request": events_per_request,
+        "zero_loss": zero_loss,
         "concurrency_limit": report["concurrency_limit"],
         "accounting": telemetry["accounting"],
     }

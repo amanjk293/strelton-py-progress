@@ -27,6 +27,21 @@ def _soak(**overrides: object) -> dict[str, object]:
     return data
 
 
+def _bench(**overrides: object) -> dict[str, object]:
+    data: dict[str, object] = {
+        "p50_ms": 0.01,
+        "p999_ms": 0.08,
+        "events_per_request": 62.0,
+        "redaction_enabled": True,
+        "zero_loss": True,
+        "balanced": True,
+        "unaccounted": 0,
+        "dropped": 0,
+    }
+    data.update(overrides)
+    return data
+
+
 def _write(tmp_path: Path, data: dict[str, object]) -> Path:
     path = tmp_path / "result.json"
     path.write_text(json.dumps(data), encoding="utf-8")
@@ -61,6 +76,29 @@ def test_committed_soak_summary_passes_the_gate() -> None:
 def test_slow_sink_limit_stays_strict_on_quiet_hosts() -> None:
     assert release_gate._slow_p999_limit(0.04) == 0.25
     assert release_gate._slow_p999_limit(0.08) == 0.4
+
+
+def test_target_checks_accept_the_release_target() -> None:
+    checks = release_gate._target_checks(_bench(), [_bench(), _bench()])
+    assert all(check["ok"] for check in checks), checks
+
+
+def test_target_checks_reject_latency_batch_and_loss_regressions() -> None:
+    dead = _bench(p50_ms=0.2)
+    slow = [
+        _bench(events_per_request=49.0, p50_ms=0.15),
+        _bench(events_per_request=49.0, p50_ms=0.15, zero_loss=False),
+        _bench(redaction_enabled=False),
+    ]
+    checks = release_gate._target_checks(dead, slow)
+    failures = {check["name"] for check in checks if not check["ok"]}
+    assert failures == {
+        "dead_sink_p50",
+        "slow_sink_p50",
+        "slow_sink_events_per_request",
+        "slow_sink_redaction",
+        "slow_sink_zero_loss",
+    }
 
 
 def test_doctor_gate_has_an_actionable_next_step() -> None:
