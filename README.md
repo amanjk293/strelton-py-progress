@@ -1,23 +1,95 @@
-# Strelton
+<p align="center">
+  <a href="https://pypi.org/project/strelton/" target="_blank">
+    <picture>
+      <source srcset="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NjAgMTY4IiB3aWR0aD0iNTYwIiBoZWlnaHQ9IjE2OCIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJTdHJlbHRvbiI+CiAgPHRpdGxlPlN0cmVsdG9uPC90aXRsZT4KICA8ZyBmaWxsPSIjYjhlZTEwIiB0cmFuc2Zvcm09InRyYW5zbGF0ZSgyMCAyNCkgc2NhbGUoMC4xMzMpIHRyYW5zbGF0ZSgtMTI4LjQ4IC00My4zNSkiPjxwYXRoIGQ9Ik0xMjguNDgsNjAwLjQ2TDEyOC40OCwzNzcuMjRDMTI4LjQ4LDM1Mi43NSAxNDEuNTQsMzMwLjEyIDE2Mi43NSwzMTcuODhMNjE3LjQ2LDU1LjI0QzYzOC4wNCw0My4zNSA2NjMuNDAsNDMuMzUgNjgzLjk4LDU1LjI0TDgzMy4yMiwxNDEuNDFDODU2LjkyLDE1NS4wOSA4NzEuNTIsMTgwLjM4IDg3MS41MiwyMDcuNzVMODcxLjUyLDI5OC4zMEM4NzEuNTIsMjgzLjg5IDg2My44NCwyNzAuNTggODUxLjM2LDI2My4zOEw3NjUuOTIsMjE0LjA1Qzc1My40NCwyMDYuODUgNzM4LjA4LDIwNi44NSA3MjUuNjAsMjE0LjA1TDQyMy4yMCwzODguNjRMMTY0Ljc3LDUzNy42MUMxNDIuMzEsNTUwLjU3IDEyOC40OCw1NzQuNTMgMTI4LjQ4LDYwMC40NloiLz48cGF0aCBkPSJNMTI4LjQ4LDYyMS41OEMxMjguNDgsNTk1LjY1IDE0Mi4zMSw1NzEuNjkgMTY0Ljc3LDU1OC43M0w0MTIuNjQsNDE1LjYyTDQxMi42NCw5MTkuMzhDNDEyLjY0LDkzNS41MiAzOTUuMTcsOTQ1LjYwIDM4MS4xOSw5MzcuNTNMMTYxLjc0LDgxMC44NUMxNDEuMTYsNzk4Ljk3IDEyOC40OCw3NzcuMDEgMTI4LjQ4LDc1My4yNEwxMjguNDgsNjIxLjU4WiIvPjxwYXRoIGQ9Ik00MzMuNzYsNDAzLjY2TDcyNS42MCwyMzUuMTdDNzM4LjA4LDIyNy45NyA3NTMuNDQsMjI3Ljk3IDc2NS45MiwyMzUuMTdMODUxLjM2LDI4NC41MEM4NjMuODQsMjkxLjcwIDg3MS41MiwzMDUuMDEgODcxLjUyLDMxOS40Mkw4NzEuNTIsNDQxLjc5Qzg3MS41Miw0NjcuMDAgODU4LjA3LDQ5MC4yOSA4MzYuMjQsNTAyLjkwTDQzMy43Niw3MzUuMjVMNDMzLjc2LDQwMy42NloiLz48L2c+CiAgPHRleHQgeD0iMTQwIiB5PSIxMTYiIGZvbnQtZmFtaWx5PSJJbnRlciwgJ1NlZ29lIFVJJywgSGVsdmV0aWNhLCBBcmlhbCwgc2Fucy1zZXJpZiIgZm9udC1zaXplPSI4OCIgZm9udC13ZWlnaHQ9IjgwMCIgbGV0dGVyLXNwYWNpbmc9Ii0xLjUiIGZpbGw9IiNmZmZmZmYiPlN0cmVsdG9uPC90ZXh0Pgo8L3N2Zz4K" media="(prefers-color-scheme: dark)" />
+      <source srcset="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NjAgMTY4IiB3aWR0aD0iNTYwIiBoZWlnaHQ9IjE2OCIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJTdHJlbHRvbiI+CiAgPHRpdGxlPlN0cmVsdG9uPC90aXRsZT4KICA8ZyBmaWxsPSIjN2FhODAwIiB0cmFuc2Zvcm09InRyYW5zbGF0ZSgyMCAyNCkgc2NhbGUoMC4xMzMpIHRyYW5zbGF0ZSgtMTI4LjQ4IC00My4zNSkiPjxwYXRoIGQ9Ik0xMjguNDgsNjAwLjQ2TDEyOC40OCwzNzcuMjRDMTI4LjQ4LDM1Mi43NSAxNDEuNTQsMzMwLjEyIDE2Mi43NSwzMTcuODhMNjE3LjQ2LDU1LjI0QzYzOC4wNCw0My4zNSA2NjMuNDAsNDMuMzUgNjgzLjk4LDU1LjI0TDgzMy4yMiwxNDEuNDFDODU2LjkyLDE1NS4wOSA4NzEuNTIsMTgwLjM4IDg3MS41MiwyMDcuNzVMODcxLjUyLDI5OC4zMEM4NzEuNTIsMjgzLjg5IDg2My44NCwyNzAuNTggODUxLjM2LDI2My4zOEw3NjUuOTIsMjE0LjA1Qzc1My40NCwyMDYuODUgNzM4LjA4LDIwNi44NSA3MjUuNjAsMjE0LjA1TDQyMy4yMCwzODguNjRMMTY0Ljc3LDUzNy42MUMxNDIuMzEsNTUwLjU3IDEyOC40OCw1NzQuNTMgMTI4LjQ4LDYwMC40NloiLz48cGF0aCBkPSJNMTI4LjQ4LDYyMS41OEMxMjguNDgsNTk1LjY1IDE0Mi4zMSw1NzEuNjkgMTY0Ljc3LDU1OC43M0w0MTIuNjQsNDE1LjYyTDQxMi42NCw5MTkuMzhDNDEyLjY0LDkzNS41MiAzOTUuMTcsOTQ1LjYwIDM4MS4xOSw5MzcuNTNMMTYxLjc0LDgxMC44NUMxNDEuMTYsNzk4Ljk3IDEyOC40OCw3NzcuMDEgMTI4LjQ4LDc1My4yNEwxMjguNDgsNjIxLjU4WiIvPjxwYXRoIGQ9Ik00MzMuNzYsNDAzLjY2TDcyNS42MCwyMzUuMTdDNzM4LjA4LDIyNy45NyA3NTMuNDQsMjI3Ljk3IDc2NS45MiwyMzUuMTdMODUxLjM2LDI4NC41MEM4NjMuODQsMjkxLjcwIDg3MS41MiwzMDUuMDEgODcxLjUyLDMxOS40Mkw4NzEuNTIsNDQxLjc5Qzg3MS41Miw0NjcuMDAgODU4LjA3LDQ5MC4yOSA4MzYuMjQsNTAyLjkwTDQzMy43Niw3MzUuMjVMNDMzLjc2LDQwMy42NloiLz48L2c+CiAgPHRleHQgeD0iMTQwIiB5PSIxMTYiIGZvbnQtZmFtaWx5PSJJbnRlciwgJ1NlZ29lIFVJJywgSGVsdmV0aWNhLCBBcmlhbCwgc2Fucy1zZXJpZiIgZm9udC1zaXplPSI4OCIgZm9udC13ZWlnaHQ9IjgwMCIgbGV0dGVyLXNwYWNpbmc9Ii0xLjUiIGZpbGw9IiMwYjEzMDgiPlN0cmVsdG9uPC90ZXh0Pgo8L3N2Zz4K" media="(prefers-color-scheme: light), (prefers-color-scheme: no-preference)" />
+      <img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NjAgMTY4IiB3aWR0aD0iNTYwIiBoZWlnaHQ9IjE2OCIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJTdHJlbHRvbiI+CiAgPHRpdGxlPlN0cmVsdG9uPC90aXRsZT4KICA8ZyBmaWxsPSIjN2FhODAwIiB0cmFuc2Zvcm09InRyYW5zbGF0ZSgyMCAyNCkgc2NhbGUoMC4xMzMpIHRyYW5zbGF0ZSgtMTI4LjQ4IC00My4zNSkiPjxwYXRoIGQ9Ik0xMjguNDgsNjAwLjQ2TDEyOC40OCwzNzcuMjRDMTI4LjQ4LDM1Mi43NSAxNDEuNTQsMzMwLjEyIDE2Mi43NSwzMTcuODhMNjE3LjQ2LDU1LjI0QzYzOC4wNCw0My4zNSA2NjMuNDAsNDMuMzUgNjgzLjk4LDU1LjI0TDgzMy4yMiwxNDEuNDFDODU2LjkyLDE1NS4wOSA4NzEuNTIsMTgwLjM4IDg3MS41MiwyMDcuNzVMODcxLjUyLDI5OC4zMEM4NzEuNTIsMjgzLjg5IDg2My44NCwyNzAuNTggODUxLjM2LDI2My4zOEw3NjUuOTIsMjE0LjA1Qzc1My40NCwyMDYuODUgNzM4LjA4LDIwNi44NSA3MjUuNjAsMjE0LjA1TDQyMy4yMCwzODguNjRMMTY0Ljc3LDUzNy42MUMxNDIuMzEsNTUwLjU3IDEyOC40OCw1NzQuNTMgMTI4LjQ4LDYwMC40NloiLz48cGF0aCBkPSJNMTI4LjQ4LDYyMS41OEMxMjguNDgsNTk1LjY1IDE0Mi4zMSw1NzEuNjkgMTY0Ljc3LDU1OC43M0w0MTIuNjQsNDE1LjYyTDQxMi42NCw5MTkuMzhDNDEyLjY0LDkzNS41MiAzOTUuMTcsOTQ1LjYwIDM4MS4xOSw5MzcuNTNMMTYxLjc0LDgxMC44NUMxNDEuMTYsNzk4Ljk3IDEyOC40OCw3NzcuMDEgMTI4LjQ4LDc1My4yNEwxMjguNDgsNjIxLjU4WiIvPjxwYXRoIGQ9Ik00MzMuNzYsNDAzLjY2TDcyNS42MCwyMzUuMTdDNzM4LjA4LDIyNy45NyA3NTMuNDQsMjI3Ljk3IDc2NS45MiwyMzUuMTdMODUxLjM2LDI4NC41MEM4NjMuODQsMjkxLjcwIDg3MS41MiwzMDUuMDEgODcxLjUyLDMxOS40Mkw4NzEuNTIsNDQxLjc5Qzg3MS41Miw0NjcuMDAgODU4LjA3LDQ5MC4yOSA4MzYuMjQsNTAyLjkwTDQzMy43Niw3MzUuMjVMNDMzLjc2LDQwMy42NloiLz48L2c+CiAgPHRleHQgeD0iMTQwIiB5PSIxMTYiIGZvbnQtZmFtaWx5PSJJbnRlciwgJ1NlZ29lIFVJJywgSGVsdmV0aWNhLCBBcmlhbCwgc2Fucy1zZXJpZiIgZm9udC1zaXplPSI4OCIgZm9udC13ZWlnaHQ9IjgwMCIgbGV0dGVyLXNwYWNpbmc9Ii0xLjUiIGZpbGw9IiMwYjEzMDgiPlN0cmVsdG9uPC90ZXh0Pgo8L3N2Zz4K" alt="Strelton" width="280">
+    </picture>
+  </a>
+</p>
 
-**Pure-Python observability SDK for applications, jobs and AI/ML workloads.**
+<p align="center">
+  <em>Production breaks in quiet ways. Strelton is a pure-Python observability SDK that gives your apps, jobs and AI/ML
+  workloads one typed way to tell you what happened, with nothing extra to install.</em>
+</p>
 
-[![PyPI](https://img.shields.io/pypi/v/strelton.svg)](https://pypi.org/project/strelton/)
-[![Python](https://img.shields.io/badge/python-3.9%20%7C%203.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14%20%7C%203.15-blue.svg)](https://pypi.org/project/strelton/)
-[![Typed](https://img.shields.io/badge/typing-py.typed-blue.svg)](https://peps.python.org/pep-0561/)
+<p align="center">
+  <a href="https://pypi.org/project/strelton/"><img alt="PyPI version" src="https://img.shields.io/pypi/v/strelton?labelColor=0a0b09&color=b8ee10&logo=pypi&logoColor=b8ee10"></a>
+  <a href="https://pypi.org/project/strelton/"><img alt="Python 3.9 to 3.15" src="https://img.shields.io/badge/python-3.9%20%7C%203.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14%20%7C%203.15-b8ee10?labelColor=0a0b09&logo=python&logoColor=b8ee10"></a>
+  <a href="#installation"><img alt="Zero runtime dependencies" src="https://img.shields.io/badge/runtime%20deps-0-b8ee10?labelColor=0a0b09"></a>
+  <a href="https://peps.python.org/pep-0561/"><img alt="Typed" src="https://img.shields.io/badge/typing-py.typed-b8ee10?labelColor=0a0b09"></a>
+  <a href="#supported-python-versions"><img alt="Free-threaded builds supported" src="https://img.shields.io/badge/free--threaded-supported-b8ee10?labelColor=0a0b09"></a>
+</p>
 
-Strelton collects errors, logs, traces, metrics, jobs, sessions, replays and
-AI/ML telemetry behind one typed API. The core has no runtime dependencies;
-integrations are optional and load only when enabled.
+# Strelton SDK for Python
 
-## Install
+<a href="docs/reference/API.md" target="_blank">
+  <img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHhtbG5zOnhsaW5rPSJodHRwOi8vd3d3LnczLm9yZy8xOTk5L3hsaW5rIiB2aWV3Qm94PSIwIDAgMTYwMCA2NDAiIHdpZHRoPSIxNjAwIiBoZWlnaHQ9IjY0MCIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJTdHJlbHRvbiI+CiAgPHRpdGxlPlN0cmVsdG9uPC90aXRsZT4KICA8ZGVmcz4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iYmciIHgxPSIwIiB5MT0iMCIgeDI9IjEiIHkyPSIxIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjMDMxMDBhIi8+PHN0b3Agb2Zmc2V0PSIwLjYiIHN0b3AtY29sb3I9IiMwNjE5MGQiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiMwYzJkMTIiLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgICA8bGluZWFyR3JhZGllbnQgaWQ9ImdCYW5kIiB4MT0iMCIgeTE9IjAiIHgyPSIxIiB5Mj0iMSI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iI2YxZmY5YSIvPjxzdG9wIG9mZnNldD0iMC41IiBzdG9wLWNvbG9yPSIjZDRmZjNhIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjYjhlZTEwIi8+CiAgICA8L2xpbmVhckdyYWRpZW50PgogICAgPGxpbmVhckdyYWRpZW50IGlkPSJnRnJvbnQiIHgxPSIwIiB5MT0iMCIgeDI9IjAiIHkyPSIxIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjYzhmNTFhIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjNmZhZTA2Ii8+CiAgICA8L2xpbmVhckdyYWRpZW50PgogICAgPGxpbmVhckdyYWRpZW50IGlkPSJnUmlnaHQiIHgxPSIwIiB5MT0iMCIgeDI9IjEiIHkyPSIxIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjOGZjNzA4Ii8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMWY3YTFjIi8+CiAgICA8L2xpbmVhckdyYWRpZW50PgogICAgPGxpbmVhckdyYWRpZW50IGlkPSJnRGVlcCIgeDE9IjAiIHkxPSIwIiB4Mj0iMCIgeTI9IjEiPgogICAgICA8c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiMxNDVhMjQiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiMwNjI0MTIiLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgICA8bGluZWFyR3JhZGllbnQgaWQ9InZpZ25ldHRlIiB4MT0iMCIgeTE9IjAiIHgyPSIxIiB5Mj0iMCI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iIzAzMTAwYSIgc3RvcC1vcGFjaXR5PSIwLjg1Ii8+PHN0b3Agb2Zmc2V0PSIwLjUiIHN0b3AtY29sb3I9IiMwMzEwMGEiIHN0b3Atb3BhY2l0eT0iMCIvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iZ3JvdW5kIiB4MT0iMCIgeTE9IjAiIHgyPSIwIiB5Mj0iMSI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iI2I4ZWUxMCIgc3RvcC1vcGFjaXR5PSIwIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjYjhlZTEwIiBzdG9wLW9wYWNpdHk9IjAuMTAiLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgICA8ZyBpZD0iYmFuZCI+PHBhdGggZD0iTTEyOC40OCw2MDAuNDZMMTI4LjQ4LDM3Ny4yNEMxMjguNDgsMzUyLjc1IDE0MS41NCwzMzAuMTIgMTYyLjc1LDMxNy44OEw2MTcuNDYsNTUuMjRDNjM4LjA0LDQzLjM1IDY2My40MCw0My4zNSA2ODMuOTgsNTUuMjRMODMzLjIyLDE0MS40MUM4NTYuOTIsMTU1LjA5IDg3MS41MiwxODAuMzggODcxLjUyLDIwNy43NUw4NzEuNTIsMjk4LjMwQzg3MS41MiwyODMuODkgODYzLjg0LDI3MC41OCA4NTEuMzYsMjYzLjM4TDc2NS45MiwyMTQuMDVDNzUzLjQ0LDIwNi44NSA3MzguMDgsMjA2Ljg1IDcyNS42MCwyMTQuMDVMNDIzLjIwLDM4OC42NEwxNjQuNzcsNTM3LjYxQzE0Mi4zMSw1NTAuNTcgMTI4LjQ4LDU3NC41MyAxMjguNDgsNjAwLjQ2WiIvPjwvZz4KICAgIDxnIGlkPSJmcm9udCI+PHBhdGggZD0iTTEyOC40OCw2MjEuNThDMTI4LjQ4LDU5NS42NSAxNDIuMzEsNTcxLjY5IDE2NC43Nyw1NTguNzNMNDEyLjY0LDQxNS42Mkw0MTIuNjQsOTE5LjM4QzQxMi42NCw5MzUuNTIgMzk1LjE3LDk0NS42MCAzODEuMTksOTM3LjUzTDE2MS43NCw4MTAuODVDMTQxLjE2LDc5OC45NyAxMjguNDgsNzc3LjAxIDEyOC40OCw3NTMuMjRMMTI4LjQ4LDYyMS41OFoiLz48L2c+CiAgICA8ZyBpZD0icmlnaHQiPjxwYXRoIGQ9Ik00MzMuNzYsNDAzLjY2TDcyNS42MCwyMzUuMTdDNzM4LjA4LDIyNy45NyA3NTMuNDQsMjI3Ljk3IDc2NS45MiwyMzUuMTdMODUxLjM2LDI4NC41MEM4NjMuODQsMjkxLjcwIDg3MS41MiwzMDUuMDEgODcxLjUyLDMxOS40Mkw4NzEuNTIsNDQxLjc5Qzg3MS41Miw0NjcuMDAgODU4LjA3LDQ5MC4yOSA4MzYuMjQsNTAyLjkwTDQzMy43Niw3MzUuMjVMNDMzLjc2LDQwMy42NloiLz48L2c+CiAgICA8ZyBpZD0ibSI+PHVzZSB4bGluazpocmVmPSIjYmFuZCIgaHJlZj0iI2JhbmQiLz48dXNlIHhsaW5rOmhyZWY9IiNmcm9udCIgaHJlZj0iI2Zyb250Ii8+PHVzZSB4bGluazpocmVmPSIjcmlnaHQiIGhyZWY9IiNyaWdodCIvPjwvZz4KICAgIDxjbGlwUGF0aCBpZD0iZnJhbWUiPjxyZWN0IHdpZHRoPSIxNjAwIiBoZWlnaHQ9IjY0MCIgcng9IjI4Ii8+PC9jbGlwUGF0aD4KICA8L2RlZnM+CiAgPGcgY2xpcC1wYXRoPSJ1cmwoI2ZyYW1lKSI+CiAgICA8cmVjdCB3aWR0aD0iMTYwMCIgaGVpZ2h0PSI2NDAiIGZpbGw9InVybCgjYmcpIi8+CiAgICAgICAgPGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYjhlZTEwIiBzdHJva2Utb3BhY2l0eT0iMC4wNSIgc3Ryb2tlLXdpZHRoPSI5IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiB0cmFuc2Zvcm09InRyYW5zbGF0ZSgtMjIxLjAgLTE3Mi4wKSBzY2FsZSgwLjI4KSI+PHVzZSB4bGluazpocmVmPSIjbSIgaHJlZj0iI20iLz48L2c+CiAgICA8ZyBmaWxsPSJub25lIiBzdHJva2U9IiNiOGVlMTAiIHN0cm9rZS1vcGFjaXR5PSIwLjA3IiBzdHJva2Utd2lkdGg9IjkiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHRyYW5zZm9ybT0idHJhbnNsYXRlKDI5LjAgLTE3Mi4wKSBzY2FsZSgwLjI4KSI+PHVzZSB4bGluazpocmVmPSIjbSIgaHJlZj0iI20iLz48L2c+CiAgICA8ZyBmaWxsPSIjMGY0YTIyIiBmaWxsLW9wYWNpdHk9IjAuMzEiIHN0cm9rZT0iI2I4ZWUxMCIgc3Ryb2tlLW9wYWNpdHk9IjAuMTMiIHN0cm9rZS13aWR0aD0iOSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMjc5LjAgLTE3Mi4wKSBzY2FsZSgwLjI4KSI+PHVzZSB4bGluazpocmVmPSIjbSIgaHJlZj0iI20iLz48L2c+CiAgICA8ZyBmaWxsPSJub25lIiBzdHJva2U9IiNiOGVlMTAiIHN0cm9rZS1vcGFjaXR5PSIwLjE5IiBzdHJva2Utd2lkdGg9IjkiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHRyYW5zZm9ybT0idHJhbnNsYXRlKDUyOS4wIC0xNzIuMCkgc2NhbGUoMC4yOCkiPjx1c2UgeGxpbms6aHJlZj0iI20iIGhyZWY9IiNtIi8+PC9nPgogICAgPGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYjhlZTEwIiBzdHJva2Utb3BhY2l0eT0iMC4yNiIgc3Ryb2tlLXdpZHRoPSI5IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiB0cmFuc2Zvcm09InRyYW5zbGF0ZSg3NzkuMCAtMTcyLjApIHNjYWxlKDAuMjgpIj48dXNlIHhsaW5rOmhyZWY9IiNtIiBocmVmPSIjbSIvPjwvZz4KICAgIDxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2I4ZWUxMCIgc3Ryb2tlLW9wYWNpdHk9IjAuMDYiIHN0cm9rZS13aWR0aD0iOSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMTAyOS4wIC0xNzIuMCkgc2NhbGUoMC4yOCkiPjx1c2UgeGxpbms6aHJlZj0iI20iIGhyZWY9IiNtIi8+PC9nPgogICAgPGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYjhlZTEwIiBzdHJva2Utb3BhY2l0eT0iMC4wNiIgc3Ryb2tlLXdpZHRoPSI5IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiB0cmFuc2Zvcm09InRyYW5zbGF0ZSgxMjc5LjAgLTE3Mi4wKSBzY2FsZSgwLjI4KSI+PHVzZSB4bGluazpocmVmPSIjbSIgaHJlZj0iI20iLz48L2c+CiAgICA8ZyBmaWxsPSJub25lIiBzdHJva2U9IiNiOGVlMTAiIHN0cm9rZS1vcGFjaXR5PSIwLjA2IiBzdHJva2Utd2lkdGg9IjkiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHRyYW5zZm9ybT0idHJhbnNsYXRlKDE1MjkuMCAtMTcyLjApIHNjYWxlKDAuMjgpIj48dXNlIHhsaW5rOmhyZWY9IiNtIiBocmVmPSIjbSIvPjwvZz4KICAgIDxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2I4ZWUxMCIgc3Ryb2tlLW9wYWNpdHk9IjAuMDUiIHN0cm9rZS13aWR0aD0iOSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoLTM0Ni4wIC0yMi4wKSBzY2FsZSgwLjI4KSI+PHVzZSB4bGluazpocmVmPSIjbSIgaHJlZj0iI20iLz48L2c+CiAgICA8ZyBmaWxsPSIjMGY0YTIyIiBmaWxsLW9wYWNpdHk9IjAuMjIiIHN0cm9rZT0iI2I4ZWUxMCIgc3Ryb2tlLW9wYWNpdHk9IjAuMDUiIHN0cm9rZS13aWR0aD0iOSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoLTk2LjAgLTIyLjApIHNjYWxlKDAuMjgpIj48dXNlIHhsaW5rOmhyZWY9IiNtIiBocmVmPSIjbSIvPjwvZz4KICAgIDxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2I4ZWUxMCIgc3Ryb2tlLW9wYWNpdHk9IjAuMTAiIHN0cm9rZS13aWR0aD0iOSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMTU0LjAgLTIyLjApIHNjYWxlKDAuMjgpIj48dXNlIHhsaW5rOmhyZWY9IiNtIiBocmVmPSIjbSIvPjwvZz4KICAgIDxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2I4ZWUxMCIgc3Ryb2tlLW9wYWNpdHk9IjAuMTYiIHN0cm9rZS13aWR0aD0iOSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoNDA0LjAgLTIyLjApIHNjYWxlKDAuMjgpIj48dXNlIHhsaW5rOmhyZWY9IiNtIiBocmVmPSIjbSIvPjwvZz4KICAgIDxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2I4ZWUxMCIgc3Ryb2tlLW9wYWNpdHk9IjAuMjMiIHN0cm9rZS13aWR0aD0iOSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoNjU0LjAgLTIyLjApIHNjYWxlKDAuMjgpIj48dXNlIHhsaW5rOmhyZWY9IiNtIiBocmVmPSIjbSIvPjwvZz4KICAgIDxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2I4ZWUxMCIgc3Ryb2tlLW9wYWNpdHk9IjAuMDYiIHN0cm9rZS13aWR0aD0iOSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoOTA0LjAgLTIyLjApIHNjYWxlKDAuMjgpIj48dXNlIHhsaW5rOmhyZWY9IiNtIiBocmVmPSIjbSIvPjwvZz4KICAgIDxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2I4ZWUxMCIgc3Ryb2tlLW9wYWNpdHk9IjAuMDYiIHN0cm9rZS13aWR0aD0iOSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMTE1NC4wIC0yMi4wKSBzY2FsZSgwLjI4KSI+PHVzZSB4bGluazpocmVmPSIjbSIgaHJlZj0iI20iLz48L2c+CiAgICA8ZyBmaWxsPSJub25lIiBzdHJva2U9IiNiOGVlMTAiIHN0cm9rZS1vcGFjaXR5PSIwLjA2IiBzdHJva2Utd2lkdGg9IjkiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHRyYW5zZm9ybT0idHJhbnNsYXRlKDE0MDQuMCAtMjIuMCkgc2NhbGUoMC4yOCkiPjx1c2UgeGxpbms6aHJlZj0iI20iIGhyZWY9IiNtIi8+PC9nPgogICAgPGcgZmlsbD0iIzBmNGEyMiIgZmlsbC1vcGFjaXR5PSIwLjIyIiBzdHJva2U9IiNiOGVlMTAiIHN0cm9rZS1vcGFjaXR5PSIwLjA1IiBzdHJva2Utd2lkdGg9IjkiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHRyYW5zZm9ybT0idHJhbnNsYXRlKC0yMjEuMCAxMjguMCkgc2NhbGUoMC4yOCkiPjx1c2UgeGxpbms6aHJlZj0iI20iIGhyZWY9IiNtIi8+PC9nPgogICAgPGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYjhlZTEwIiBzdHJva2Utb3BhY2l0eT0iMC4wNyIgc3Ryb2tlLXdpZHRoPSI5IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiB0cmFuc2Zvcm09InRyYW5zbGF0ZSgyOS4wIDEyOC4wKSBzY2FsZSgwLjI4KSI+PHVzZSB4bGluazpocmVmPSIjbSIgaHJlZj0iI20iLz48L2c+CiAgICA8ZyBmaWxsPSJub25lIiBzdHJva2U9IiNiOGVlMTAiIHN0cm9rZS1vcGFjaXR5PSIwLjEzIiBzdHJva2Utd2lkdGg9IjkiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHRyYW5zZm9ybT0idHJhbnNsYXRlKDI3OS4wIDEyOC4wKSBzY2FsZSgwLjI4KSI+PHVzZSB4bGluazpocmVmPSIjbSIgaHJlZj0iI20iLz48L2c+CiAgICA8ZyBmaWxsPSJub25lIiBzdHJva2U9IiNiOGVlMTAiIHN0cm9rZS1vcGFjaXR5PSIwLjA2IiBzdHJva2Utd2lkdGg9IjkiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHRyYW5zZm9ybT0idHJhbnNsYXRlKDEwMjkuMCAxMjguMCkgc2NhbGUoMC4yOCkiPjx1c2UgeGxpbms6aHJlZj0iI20iIGhyZWY9IiNtIi8+PC9nPgogICAgPGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYjhlZTEwIiBzdHJva2Utb3BhY2l0eT0iMC4wNiIgc3Ryb2tlLXdpZHRoPSI5IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiB0cmFuc2Zvcm09InRyYW5zbGF0ZSgxMjc5LjAgMTI4LjApIHNjYWxlKDAuMjgpIj48dXNlIHhsaW5rOmhyZWY9IiNtIiBocmVmPSIjbSIvPjwvZz4KICAgIDxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2I4ZWUxMCIgc3Ryb2tlLW9wYWNpdHk9IjAuMDYiIHN0cm9rZS13aWR0aD0iOSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMTUyOS4wIDEyOC4wKSBzY2FsZSgwLjI4KSI+PHVzZSB4bGluazpocmVmPSIjbSIgaHJlZj0iI20iLz48L2c+CiAgICA8ZyBmaWxsPSJub25lIiBzdHJva2U9IiNiOGVlMTAiIHN0cm9rZS1vcGFjaXR5PSIwLjA1IiBzdHJva2Utd2lkdGg9IjkiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHRyYW5zZm9ybT0idHJhbnNsYXRlKC0zNDYuMCAyNzguMCkgc2NhbGUoMC4yOCkiPjx1c2UgeGxpbms6aHJlZj0iI20iIGhyZWY9IiNtIi8+PC9nPgogICAgPGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYjhlZTEwIiBzdHJva2Utb3BhY2l0eT0iMC4wNSIgc3Ryb2tlLXdpZHRoPSI5IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiB0cmFuc2Zvcm09InRyYW5zbGF0ZSgtOTYuMCAyNzguMCkgc2NhbGUoMC4yOCkiPjx1c2UgeGxpbms6aHJlZj0iI20iIGhyZWY9IiNtIi8+PC9nPgogICAgPGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYjhlZTEwIiBzdHJva2Utb3BhY2l0eT0iMC4xMCIgc3Ryb2tlLXdpZHRoPSI5IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiB0cmFuc2Zvcm09InRyYW5zbGF0ZSgxNTQuMCAyNzguMCkgc2NhbGUoMC4yOCkiPjx1c2UgeGxpbms6aHJlZj0iI20iIGhyZWY9IiNtIi8+PC9nPgogICAgPGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYjhlZTEwIiBzdHJva2Utb3BhY2l0eT0iMC4yMyIgc3Ryb2tlLXdpZHRoPSI5IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiB0cmFuc2Zvcm09InRyYW5zbGF0ZSg2NTQuMCAyNzguMCkgc2NhbGUoMC4yOCkiPjx1c2UgeGxpbms6aHJlZj0iI20iIGhyZWY9IiNtIi8+PC9nPgogICAgPGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYjhlZTEwIiBzdHJva2Utb3BhY2l0eT0iMC4wNiIgc3Ryb2tlLXdpZHRoPSI5IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiB0cmFuc2Zvcm09InRyYW5zbGF0ZSg5MDQuMCAyNzguMCkgc2NhbGUoMC4yOCkiPjx1c2UgeGxpbms6aHJlZj0iI20iIGhyZWY9IiNtIi8+PC9nPgogICAgPGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYjhlZTEwIiBzdHJva2Utb3BhY2l0eT0iMC4wNiIgc3Ryb2tlLXdpZHRoPSI5IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiB0cmFuc2Zvcm09InRyYW5zbGF0ZSgxMTU0LjAgMjc4LjApIHNjYWxlKDAuMjgpIj48dXNlIHhsaW5rOmhyZWY9IiNtIiBocmVmPSIjbSIvPjwvZz4KICAgIDxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2I4ZWUxMCIgc3Ryb2tlLW9wYWNpdHk9IjAuMDYiIHN0cm9rZS13aWR0aD0iOSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMTQwNC4wIDI3OC4wKSBzY2FsZSgwLjI4KSI+PHVzZSB4bGluazpocmVmPSIjbSIgaHJlZj0iI20iLz48L2c+CiAgICA8ZyBmaWxsPSJub25lIiBzdHJva2U9IiNiOGVlMTAiIHN0cm9rZS1vcGFjaXR5PSIwLjA1IiBzdHJva2Utd2lkdGg9IjkiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHRyYW5zZm9ybT0idHJhbnNsYXRlKC0yMjEuMCA0MjguMCkgc2NhbGUoMC4yOCkiPjx1c2UgeGxpbms6aHJlZj0iI20iIGhyZWY9IiNtIi8+PC9nPgogICAgPGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYjhlZTEwIiBzdHJva2Utb3BhY2l0eT0iMC4xOSIgc3Ryb2tlLXdpZHRoPSI5IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiB0cmFuc2Zvcm09InRyYW5zbGF0ZSg1MjkuMCA0MjguMCkgc2NhbGUoMC4yOCkiPjx1c2UgeGxpbms6aHJlZj0iI20iIGhyZWY9IiNtIi8+PC9nPgogICAgPGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYjhlZTEwIiBzdHJva2Utb3BhY2l0eT0iMC4yNiIgc3Ryb2tlLXdpZHRoPSI5IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiB0cmFuc2Zvcm09InRyYW5zbGF0ZSg3NzkuMCA0MjguMCkgc2NhbGUoMC4yOCkiPjx1c2UgeGxpbms6aHJlZj0iI20iIGhyZWY9IiNtIi8+PC9nPgogICAgPGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYjhlZTEwIiBzdHJva2Utb3BhY2l0eT0iMC4wNiIgc3Ryb2tlLXdpZHRoPSI5IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiB0cmFuc2Zvcm09InRyYW5zbGF0ZSgxMDI5LjAgNDI4LjApIHNjYWxlKDAuMjgpIj48dXNlIHhsaW5rOmhyZWY9IiNtIiBocmVmPSIjbSIvPjwvZz4KICAgIDxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2I4ZWUxMCIgc3Ryb2tlLW9wYWNpdHk9IjAuMDYiIHN0cm9rZS13aWR0aD0iOSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMTI3OS4wIDQyOC4wKSBzY2FsZSgwLjI4KSI+PHVzZSB4bGluazpocmVmPSIjbSIgaHJlZj0iI20iLz48L2c+CiAgICA8ZyBmaWxsPSJub25lIiBzdHJva2U9IiNiOGVlMTAiIHN0cm9rZS1vcGFjaXR5PSIwLjA2IiBzdHJva2Utd2lkdGg9IjkiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHRyYW5zZm9ybT0idHJhbnNsYXRlKDE1MjkuMCA0MjguMCkgc2NhbGUoMC4yOCkiPjx1c2UgeGxpbms6aHJlZj0iI20iIGhyZWY9IiNtIi8+PC9nPgogICAgPGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYjhlZTEwIiBzdHJva2Utb3BhY2l0eT0iMC4wNSIgc3Ryb2tlLXdpZHRoPSI5IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiB0cmFuc2Zvcm09InRyYW5zbGF0ZSgtMzQ2LjAgNTc4LjApIHNjYWxlKDAuMjgpIj48dXNlIHhsaW5rOmhyZWY9IiNtIiBocmVmPSIjbSIvPjwvZz4KICAgIDxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2I4ZWUxMCIgc3Ryb2tlLW9wYWNpdHk9IjAuMTAiIHN0cm9rZS13aWR0aD0iOSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMTU0LjAgNTc4LjApIHNjYWxlKDAuMjgpIj48dXNlIHhsaW5rOmhyZWY9IiNtIiBocmVmPSIjbSIvPjwvZz4KICAgIDxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2I4ZWUxMCIgc3Ryb2tlLW9wYWNpdHk9IjAuMTYiIHN0cm9rZS13aWR0aD0iOSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoNDA0LjAgNTc4LjApIHNjYWxlKDAuMjgpIj48dXNlIHhsaW5rOmhyZWY9IiNtIiBocmVmPSIjbSIvPjwvZz4KICAgIDxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2I4ZWUxMCIgc3Ryb2tlLW9wYWNpdHk9IjAuMjMiIHN0cm9rZS13aWR0aD0iOSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoNjU0LjAgNTc4LjApIHNjYWxlKDAuMjgpIj48dXNlIHhsaW5rOmhyZWY9IiNtIiBocmVmPSIjbSIvPjwvZz4KICAgIDxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2I4ZWUxMCIgc3Ryb2tlLW9wYWNpdHk9IjAuMDYiIHN0cm9rZS13aWR0aD0iOSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoOTA0LjAgNTc4LjApIHNjYWxlKDAuMjgpIj48dXNlIHhsaW5rOmhyZWY9IiNtIiBocmVmPSIjbSIvPjwvZz4KICAgIDxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2I4ZWUxMCIgc3Ryb2tlLW9wYWNpdHk9IjAuMDYiIHN0cm9rZS13aWR0aD0iOSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMTE1NC4wIDU3OC4wKSBzY2FsZSgwLjI4KSI+PHVzZSB4bGluazpocmVmPSIjbSIgaHJlZj0iI20iLz48L2c+CiAgICA8ZyBmaWxsPSJub25lIiBzdHJva2U9IiNiOGVlMTAiIHN0cm9rZS1vcGFjaXR5PSIwLjA2IiBzdHJva2Utd2lkdGg9IjkiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHRyYW5zZm9ybT0idHJhbnNsYXRlKDE0MDQuMCA1NzguMCkgc2NhbGUoMC4yOCkiPjx1c2UgeGxpbms6aHJlZj0iI20iIGhyZWY9IiNtIi8+PC9nPgogICAgPGcgZmlsbD0iIzM3NzZBQiIgZmlsbC1vcGFjaXR5PSIwLjI4IiBzdHJva2U9IiNiOGVlMTAiIHN0cm9rZS1vcGFjaXR5PSIwLjA5IiBzdHJva2Utd2lkdGg9IjkiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHRyYW5zZm9ybT0idHJhbnNsYXRlKC05Ni4wIDU3OC4wKSBzY2FsZSgwLjI4KSI+PHVzZSB4bGluazpocmVmPSIjbSIgaHJlZj0iI20iLz48L2c+CiAgICA8ZyBmaWxsPSIjRkZENDNCIiBmaWxsLW9wYWNpdHk9IjAuMjQiIHN0cm9rZT0iI2I4ZWUxMCIgc3Ryb2tlLW9wYWNpdHk9IjAuMTEiIHN0cm9rZS13aWR0aD0iOSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMjkuMCA0MjguMCkgc2NhbGUoMC4yOCkiPjx1c2UgeGxpbms6aHJlZj0iI20iIGhyZWY9IiNtIi8+PC9nPgogICAgPGcgZmlsbD0iIzM3NzZBQiIgZmlsbC1vcGFjaXR5PSIwLjQwIiBzdHJva2U9IiNiOGVlMTAiIHN0cm9rZS1vcGFjaXR5PSIwLjE3IiBzdHJva2Utd2lkdGg9IjkiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHRyYW5zZm9ybT0idHJhbnNsYXRlKDI3OS4wIDQyOC4wKSBzY2FsZSgwLjI4KSI+PHVzZSB4bGluazpocmVmPSIjbSIgaHJlZj0iI20iLz48L2c+CiAgICA8ZyBmaWxsPSIjRkZENDNCIiBmaWxsLW9wYWNpdHk9IjAuMzUiIHN0cm9rZT0iI2I4ZWUxMCIgc3Ryb2tlLW9wYWNpdHk9IjAuMjAiIHN0cm9rZS13aWR0aD0iOSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoNDA0LjAgMjc4LjApIHNjYWxlKDAuMjgpIj48dXNlIHhsaW5rOmhyZWY9IiNtIiBocmVmPSIjbSIvPjwvZz4KICAgIDxnIGZpbGw9IiMzNzc2QUIiIGZpbGwtb3BhY2l0eT0iMC41MCIgc3Ryb2tlPSIjYjhlZTEwIiBzdHJva2Utb3BhY2l0eT0iMC4yMyIgc3Ryb2tlLXdpZHRoPSI5IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiB0cmFuc2Zvcm09InRyYW5zbGF0ZSg1MjkuMCAxMjguMCkgc2NhbGUoMC4yOCkiPjx1c2UgeGxpbms6aHJlZj0iI20iIGhyZWY9IiNtIi8+PC9nPgogICAgPGcgZmlsbD0iI0ZGRDQzQiIgZmlsbC1vcGFjaXR5PSIwLjQ3IiBzdHJva2U9IiNiOGVlMTAiIHN0cm9rZS1vcGFjaXR5PSIwLjMwIiBzdHJva2Utd2lkdGg9IjkiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHRyYW5zZm9ybT0idHJhbnNsYXRlKDc3OS4wIDEyOC4wKSBzY2FsZSgwLjI4KSI+PHVzZSB4bGluazpocmVmPSIjbSIgaHJlZj0iI20iLz48L2c+CiAgICA8cmVjdCB3aWR0aD0iMTYwMCIgaGVpZ2h0PSI2NDAiIGZpbGw9InVybCgjdmlnbmV0dGUpIi8+CiAgICA8cmVjdCB5PSI0MjAiIHdpZHRoPSIxNjAwIiBoZWlnaHQ9IjIyMCIgZmlsbD0idXJsKCNncm91bmQpIi8+CgogICAgPCEtLSBkZXB0aCBlY2hvZXMgYWxvbmcgdGhlIGlzb21ldHJpYyBkaWFnb25hbCAtLT4KICAgIDxnIGZpbGw9Im5vbmUiIHN0cm9rZS13aWR0aD0iNiIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+CiAgICAgIDxnIHN0cm9rZT0iIzRCOEJCRSIgc3Ryb2tlLW9wYWNpdHk9IjAuNTUiIHRyYW5zZm9ybT0idHJhbnNsYXRlKDU1OSA2Mykgc2NhbGUoMC43NikiPjx1c2UgeGxpbms6aHJlZj0iI20iIGhyZWY9IiNtIi8+PC9nPgogICAgICA8ZyBzdHJva2U9IiNGRkQ0M0IiIHN0cm9rZS1vcGFjaXR5PSIwLjYwIiB0cmFuc2Zvcm09InRyYW5zbGF0ZSg2ODAgMy4yKSBzY2FsZSgwLjc2KSI+PHVzZSB4bGluazpocmVmPSIjbSIgaHJlZj0iI20iLz48L2c+CiAgICA8L2c+CiAgICA8ZyBmaWxsPSJ1cmwoI2dEZWVwKSIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoNzQwIC0yMikgc2NhbGUoMC43NikiPjx1c2UgeGxpbms6aHJlZj0iI20iIGhyZWY9IiNtIi8+PC9nPgoKICAgIDwhLS0gaGVybyAtLT4KICAgIDxnIHRyYW5zZm9ybT0idHJhbnNsYXRlKDgwMCAtNTUuOCkgc2NhbGUoMC43NikiPgogICAgICA8dXNlIHhsaW5rOmhyZWY9IiNiYW5kIiBocmVmPSIjYmFuZCIgZmlsbD0idXJsKCNnQmFuZCkiLz4KICAgICAgPHVzZSB4bGluazpocmVmPSIjZnJvbnQiIGhyZWY9IiNmcm9udCIgZmlsbD0idXJsKCNnRnJvbnQpIi8+CiAgICAgIDx1c2UgeGxpbms6aHJlZj0iI3JpZ2h0IiBocmVmPSIjcmlnaHQiIGZpbGw9InVybCgjZ1JpZ2h0KSIvPgogICAgICA8dXNlIHhsaW5rOmhyZWY9IiNiYW5kIiBocmVmPSIjYmFuZCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmZmZmIiBzdHJva2Utb3BhY2l0eT0iMC4zNSIgc3Ryb2tlLXdpZHRoPSIzLjUiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz4KICAgIDwvZz4KICA8L2c+Cjwvc3ZnPgo=" alt="Strelton for Python" width="100%">
+</a>
 
-```bash
-python -m pip install --upgrade strelton
-python -m pip install "strelton[all]"   # optional integrations
+Strelton collects **errors, logs, traces, metrics, jobs, sessions, replays and AI/ML telemetry** behind **one typed
+API**. The core has no runtime dependencies. Integrations are optional and load only when you enable them.
+
+```python
+import strelton
+
+strelton.init(dsn="https://bra_pub_example@localhost/1", environment="production")
+strelton.capture_message("hello")
 ```
 
-## Quick start
+## Links
+
+- [![API reference](https://img.shields.io/badge/api%20reference-every%20call-b8ee10?labelColor=0a0b09)](docs/reference/API.md)
+- [![Integration support](https://img.shields.io/badge/integrations-test%20evidence-b8ee10?labelColor=0a0b09)](CLAIMS.md)
+- [![Changelog](https://img.shields.io/badge/changelog-release%20notes-b8ee10?labelColor=0a0b09)](CHANGELOG.md)
+- [![PyPI](https://img.shields.io/badge/pypi-strelton-b8ee10?labelColor=0a0b09&logo=pypi&logoColor=b8ee10)](https://pypi.org/project/strelton/)
+
+## Contents
+
+- [Why Strelton](#why-strelton)
+- [Supported Python Versions](#supported-python-versions)
+- [Installation](#installation)
+- [Quick Start](#quick-start)
+- [Signals](#signals)
+- [Delivery Guarantees](#delivery-guarantees)
+- [Integrations](#integrations)
+- [Contributing](#contributing)
+- [Need Help](#need-help)
+- [Resources](#resources)
+- [License](#license)
+
+## Why Strelton
+
+|                                      |                                                                          |
+| ------------------------------------ | ------------------------------------------------------------------------ |
+| **Pure Python, zero runtime deps**   | Nothing extra lands in your environment. Install it and go.              |
+| **One API for every signal**         | Stop stitching several SDKs together. One `init`, one set of calls.      |
+| **Optional integrations**            | Add them with `strelton[all]`. They load only when you enable them.      |
+| **Delivery you choose**              | From best effort to fsync-durable disk spooling, with one or two settings. |
+| **Modern Python**                    | 3.9 through 3.15, including free-threaded builds.                        |
+| **Fully typed**                      | Ships `py.typed`, so editors and type checkers just work.                |
+
+## Supported Python Versions
+
+Strelton runs on **Python 3.9, 3.10, 3.11, 3.12, 3.13, 3.14 and 3.15**, including **free-threaded builds**, and ships
+`py.typed`.
+
+## Installation
+
+```sh
+python -m pip install --upgrade strelton
+```
+
+Want the optional integrations as well?
+
+```sh
+python -m pip install "strelton[all]"
+```
+
+## Quick Start
+
+This example runs fully local. With `dry_run=True` nothing is sent over the network, and every event lands in a list you
+can inspect:
 
 ```python
 import strelton
@@ -38,28 +110,84 @@ strelton.capture_message("hello")
 strelton.close()
 ```
 
-## Delivery
+`capture_exception()` records the error with its traceback, `capture_message()` records a message, and `close()` shuts
+the client down cleanly.
 
-- No `queue_dir`: best effort.
-- `queue_dir` set: at-least-once disk spooling.
-- `queue_dir` + `spool_fsync=True`: durable across process and OS crashes.
-- Multi-worker servers: set `spool_per_pid=True` (or
-  `STRELTON_SPOOL_PER_PID=1`) so each worker locks its own spool.
-- Delivery can replay after a crash; deduplicate by `event_id`.
+> [!TIP]
+> Start with `dry_run=True` and a local `handler` to see exactly what Strelton would send. When you are ready for real
+> delivery, drop both and pick a [delivery guarantee](#delivery-guarantees).
 
-## Tracing
+## Signals
 
-- W3C `traceparent`/`tracestate`, B3 and baggage propagation.
-- `start_transaction(trace_context=...)` joins incoming traces.
-- `capture_trace_context()` carries a trace across threads or queues.
-- OpenTelemetry span contexts convert with `trace_context_from_otel()`.
+One API covers all of it:
 
-## Documentation
+| Signal             | What it is for                           |
+| ------------------ | ---------------------------------------- |
+| 🐞 **Errors**      | Exceptions, captured with context        |
+| 📜 **Logs**        | Messages you want to find later          |
+| 🧵 **Traces**      | Following work across a request or a job |
+| 📈 **Metrics**     | Numbers that change over time            |
+| ⏱️ **Jobs**        | Background and scheduled work            |
+| 👤 **Sessions**    | Who did what, and when                   |
+| 🎞️ **Replays**     | Seeing what happened                     |
+| 🧠 **AI / ML**     | Telemetry for model and ML workloads     |
 
-- [Integration support and test evidence](CLAIMS.md)
-- [API reference](docs/reference/API.md)
-- [Changelog](CHANGELOG.md)
-- [Contributing](CONTRIBUTING.md)
-- [License](LICENSE)
+## Delivery Guarantees
 
-Python 3.9–3.15, including free-threaded builds. `py.typed` is included.
+You choose how hard Strelton works to get an event out the door:
+
+```mermaid
+flowchart LR
+    A([capture_*]) --> B{queue_dir set?}
+    B -- no --> C[Best effort]
+    B -- yes --> D{spool_fsync=True?}
+    D -- no --> E[At-least-once<br/>disk spooling]
+    D -- yes --> F[Durable across<br/>process and OS crashes]
+```
+
+| Configuration                    | Guarantee                                 |
+| -------------------------------- | ----------------------------------------- |
+| No `queue_dir`                   | **Best effort**                           |
+| `queue_dir` set                  | **At-least-once** disk spooling           |
+| `queue_dir` + `spool_fsync=True` | **Durable** across process and OS crashes |
+
+For events you cannot afford to lose (the path is just an example):
+
+```python
+strelton.init(
+    dsn="https://bra_pub_example@localhost/1",
+    queue_dir="/var/spool/strelton",
+    spool_fsync=True,
+)
+```
+
+> [!IMPORTANT]
+> Delivery can replay after a crash. **Deduplicate by `event_id`.**
+
+## Integrations
+
+Integrations are optional. They are installed with `strelton[all]` and load only when enabled, so the core stays
+dependency-free. For exactly what is supported, and the test evidence behind it, see
+[Integration support and test evidence](CLAIMS.md).
+
+## Contributing
+
+Bug fixes, new integrations and sharper docs are all welcome. Please read the [contribution guide](CONTRIBUTING.md)
+to get started.
+
+## Need Help
+
+Stuck on setup, or think you have found a bug? Open an issue on the repository with what you ran, what you expected
+and what happened. Including your Python version and your `strelton` version helps a lot.
+
+## Resources
+
+- [PyPI](https://pypi.org/project/strelton/): install and release history.
+- [API reference](docs/reference/API.md): every call and option.
+- [Integration support and test evidence](CLAIMS.md): what is supported, with proof.
+- [Changelog](CHANGELOG.md): what changed, release by release.
+- [Contributing](CONTRIBUTING.md): how to help.
+
+## License
+
+See the [LICENSE](LICENSE) file for the terms.

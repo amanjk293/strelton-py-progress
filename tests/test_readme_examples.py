@@ -10,14 +10,14 @@ PACKAGE_README = ROOT / "packages" / "strelton" / "README.md"
 
 def test_readme_positioning_and_sections() -> None:
     text = README.read_text(encoding="utf-8")
-    assert "**Pure-Python observability SDK for applications, jobs and AI/ML workloads.**" in text
+    assert "**Pure Python, zero runtime deps**" in text
     assert "Placeholder release" not in text
     assert "Error tracking and application monitoring" not in text
     for heading in (
-        "## Install",
-        "## Quick start",
-        "## Delivery",
-        "## Documentation",
+        "## Installation",
+        "## Quick Start",
+        "## Delivery Guarantees",
+        "## Resources",
     ):
         assert heading in text
     assert "CLAIMS.md" in text
@@ -27,7 +27,7 @@ def test_readme_positioning_and_sections() -> None:
 
 def test_readme_quick_start_executes() -> None:
     text = README.read_text(encoding="utf-8")
-    section = text.split("## Quick start", 1)[1]
+    section = text.split("## Quick Start", 1)[1]
     block = section.split("```python", 1)[1].split("```", 1)[0]
     namespace: dict[str, Any] = {"__name__": "__readme_quickstart__"}
     exec(compile(block, str(README), "exec"), namespace)
