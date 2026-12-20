@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import http.client
 import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 import strelton
@@ -161,3 +163,171 @@ def test_zero_sample_rate_drops_spans() -> None:
     finally:
         strelton.close(5.0)
     assert events == []
+
+
+def test_trace_context_headers_round_trip_with_tracestate_and_baggage() -> None:
+    events: list[dict[str, Any]] = []
+    _init(events)
+    try:
+        with strelton.start_transaction("root", op="test") as root:
+            root.tracestate = "vendor=value"
+            root.baggage = {"tenant": "acme", "user": "42"}
+            context = strelton.capture_trace_context()
+            assert context is not None
+            headers = context.to_headers()
+            parsed = strelton.continue_trace(headers)
+            assert parsed is not None
+            assert parsed.trace_id == root.trace_id
+            assert parsed.parent_span_id == root.span_id
+            assert parsed.sampled is True
+            assert parsed.tracestate == "vendor=value"
+            assert parsed.baggage == {"tenant": "acme", "user": "42"}
+    finally:
+        strelton.close(5.0)
+
+
+def test_remote_trace_context_can_parent_a_span() -> None:
+    events: list[dict[str, Any]] = []
+    _init(events)
+    remote = strelton.TraceContext(
+        trace_id="4bf92f3577b34da6a3ce929d0e0e4736",
+        parent_span_id="00f067aa0ba902b7",
+        sampled=False,
+        tracestate="vendor=value",
+        baggage={"tenant": "acme"},
+    )
+    try:
+        with strelton.start_span("remote-child", op="test", trace_context=remote) as child:
+            assert child.trace_id == remote.trace_id
+            assert child.parent_span_id == remote.parent_span_id
+            assert child.sampled is False
+            assert child.tracestate == remote.tracestate
+            assert child.baggage == remote.baggage
+    finally:
+        strelton.close(5.0)
+
+
+def test_trace_context_can_become_a_span_link() -> None:
+    events: list[dict[str, Any]] = []
+    _init(events)
+    remote = strelton.TraceContext(
+        trace_id="4bf92f3577b34da6a3ce929d0e0e4736",
+        parent_span_id="00f067aa0ba902b7",
+    )
+    try:
+        with strelton.start_span(
+            "linked",
+            op="test",
+            links=[remote.as_link({"link.type": "retry"})],
+        ):
+            pass
+        assert strelton.flush(5.0) is True
+    finally:
+        strelton.close(5.0)
+    span = next(event for event in events if event.get("event_type") == "span")
+    assert span["links"] == [
+        {
+            "trace_id": remote.trace_id,
+            "span_id": remote.parent_span_id,
+            "attributes": {"link.type": "retry"},
+        }
+    ]
+
+
+def test_span_links_are_validated_and_capped() -> None:
+    events: list[dict[str, Any]] = []
+    _init(events)
+    links: list[dict[str, Any]] = [
+        {"trace_id": "not-a-trace", "span_id": "00f067aa0ba902b7"}
+    ]
+    links.extend(
+        {
+            "trace_id": f"{index:032x}",
+            "span_id": f"{index + 1:016x}",
+        }
+        for index in range(1, 34)
+    )
+    try:
+        with strelton.start_span("many-links", op="test", links=links) as span:
+            assert len(span.links) == 32
+            assert span.truncated is True
+            assert all(link["trace_id"] != "not-a-trace" for link in span.links)
+    finally:
+        strelton.close(5.0)
+
+
+def test_opentelemetry_mapping_context_is_accepted() -> None:
+    context = strelton.trace_context_from_otel(
+        {
+            "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+            "span_id": "00f067aa0ba902b7",
+            "trace_flags": 0,
+            "trace_state": "vendor=value",
+        }
+    )
+    assert context is not None
+    assert context.trace_id == "4bf92f3577b34da6a3ce929d0e0e4736"
+    assert context.parent_span_id == "00f067aa0ba902b7"
+    assert context.sampled is False
+    assert context.tracestate == "vendor=value"
+    assert strelton.trace_context_from_otel({"trace_id": 0, "span_id": 0}) is None
+
+
+def test_w3c_traceparent_requires_32_character_trace_id() -> None:
+    traceparent = "00-" + "1" * 16 + "-" + "2" * 16 + "-01"
+    assert tracing.continue_trace({"traceparent": traceparent}) is None
+
+
+def test_baggage_properties_are_ignored() -> None:
+    traceparent = (
+        "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+    )
+    context = tracing.continue_trace(
+        {
+            "traceparent": traceparent,
+            "baggage": "tenant=acme;property=1,user=42",
+        }
+    )
+    assert context is not None
+    assert context.baggage == {"tenant": "acme", "user": "42"}
+
+
+def test_http_instrumentation_injects_w3c_headers_for_cross_service_use() -> None:
+    captured: list[dict[str, str]] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            captured.append({key.lower(): value for key, value in self.headers.items()})
+            self.send_response(204)
+            self.end_headers()
+
+        def log_message(self, *args: Any) -> None:
+            return None
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    events: list[dict[str, Any]] = []
+    _init(events)
+    strelton.instrument_http()
+    try:
+        with strelton.start_transaction("client-root", op="http.client") as root:
+            connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=2)
+            connection.request("GET", "/")
+            response = connection.getresponse()
+            response.read()
+            connection.close()
+            assert response.status == 204
+        assert captured
+        context = strelton.continue_trace(captured[0])
+        assert context is not None
+        assert context.trace_id == root.trace_id
+        with strelton.start_span("server-child", op="http.server", trace_context=context) as child:
+            assert child.trace_id == root.trace_id
+            assert child.parent_span_id == context.parent_span_id
+        assert strelton.flush(5.0) is True
+    finally:
+        strelton.close(5.0)
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5.0)

@@ -52,6 +52,24 @@ class TraceContext:
     tracestate: str = ""
     baggage: Mapping[str, str] = field(default_factory=dict)
 
+    def to_headers(self) -> dict[str, str]:
+        return _propagation_headers(
+            self.trace_id,
+            self.parent_span_id,
+            self.sampled,
+            self.tracestate,
+            self.baggage,
+        )
+
+    def as_link(self, attributes: Optional[Mapping[str, Any]] = None) -> dict[str, Any]:
+        link: dict[str, Any] = {
+            "trace_id": self.trace_id,
+            "span_id": self.parent_span_id,
+        }
+        if attributes:
+            link["attributes"] = dict(attributes)
+        return link
+
 
 class Span:
     __slots__ = (
@@ -155,7 +173,14 @@ class Span:
         if len(self.links) >= _MAX_LINKS:
             self.truncated = True
             return
-        link: dict[str, Any] = {"trace_id": trace_id, "span_id": span_id}
+        trace_id = str(trace_id).lower()
+        span_id = str(span_id).lower()
+        if not _valid_trace(trace_id) or not _valid_span(span_id):
+            return
+        link: dict[str, Any] = {
+            "trace_id": _normalize_trace(trace_id),
+            "span_id": span_id,
+        }
         if attributes:
             link["attributes"] = {
                 str(key): sanitize(value)
@@ -291,7 +316,19 @@ def start_span(
     start_timestamp: Optional[float] = None,
     bind: bool = True,
     parent_span: Optional[Any] = None,
+    trace_context: Optional[TraceContext] = None,
 ) -> Span:
+    if trace_context is not None and parent_span is None:
+        return start_transaction(
+            name,
+            op=op,
+            attributes=attributes,
+            links=links,
+            trace_context=trace_context,
+            sampled=sampled,
+            start_timestamp=start_timestamp,
+            bind=bind,
+        )
     if _force_new_trace.get():
         _force_new_trace.set(False)
         return start_transaction(
@@ -450,7 +487,7 @@ def continue_trace(headers: Mapping[str, Any]) -> Optional[TraceContext]:
         match = _TRACEPARENT_RE.match(traceparent)
         if match is not None:
             version, trace_id, parent_span_id, flags = match.groups()
-            if version != "ff" and _valid_trace(trace_id) and _valid_span(parent_span_id):
+            if version != "ff" and _valid_w3c_trace(trace_id) and _valid_span(parent_span_id):
                 return TraceContext(
                     trace_id,
                     parent_span_id,
@@ -500,6 +537,8 @@ def capture_trace_context() -> Optional[TraceContext]:
 def trace_context_from_otel(span_context: Any) -> Optional[TraceContext]:
     if span_context is None:
         return None
+    if isinstance(span_context, Mapping):
+        return _trace_context_from_mapping(span_context)
     valid = getattr(span_context, "is_valid", True)
     if callable(valid):
         valid = valid()
@@ -525,6 +564,39 @@ def trace_context_from_otel(span_context: Any) -> Optional[TraceContext]:
     )
 
 
+def _trace_context_from_mapping(span_context: Mapping[Any, Any]) -> Optional[TraceContext]:
+    valid = span_context.get("is_valid", True)
+    if callable(valid):
+        valid = valid()
+    if not valid:
+        return None
+    trace_id = _otel_id(
+        span_context.get("trace_id", span_context.get("traceId", 0)),
+        32,
+    )
+    span_id = _otel_id(
+        span_context.get("span_id", span_context.get("spanId", 0)),
+        16,
+    )
+    if not _valid_trace(trace_id) or not _valid_span(span_id):
+        return None
+    flags = span_context.get("trace_flags", span_context.get("traceFlags", 1))
+    try:
+        sampled = bool(int(flags) & 1)
+    except (TypeError, ValueError):
+        sampled = bool(getattr(flags, "sampled", True))
+    state = span_context.get(
+        "trace_state",
+        span_context.get("traceState", span_context.get("tracestate", "")),
+    )
+    return TraceContext(
+        trace_id,
+        span_id,
+        sampled,
+        str(state) if state is not None else "",
+    )
+
+
 def _otel_id(value: Any, width: int) -> str:
     if isinstance(value, int):
         return f"{value:0{width}x}" if value >= 0 else ""
@@ -533,19 +605,35 @@ def _otel_id(value: Any, width: int) -> str:
 
 
 def propagation_headers(span: Span) -> dict[str, str]:
+    return _propagation_headers(
+        span.trace_id,
+        span.span_id,
+        span.sampled,
+        span.tracestate,
+        span.baggage,
+    )
+
+
+def _propagation_headers(
+    trace_id: str,
+    span_id: str,
+    sampled: bool,
+    tracestate: str,
+    baggage: Mapping[str, str],
+) -> dict[str, str]:
     headers = {
-        "traceparent": (f"00-{span.trace_id}-{span.span_id}-{'01' if span.sampled else '00'}"),
-        "b3": f"{span.trace_id}-{span.span_id}-{'1' if span.sampled else '0'}",
-        "x-b3-traceid": span.trace_id,
-        "x-b3-spanid": span.span_id,
-        "x-b3-sampled": "1" if span.sampled else "0",
+        "traceparent": f"00-{trace_id}-{span_id}-{'01' if sampled else '00'}",
+        "b3": f"{trace_id}-{span_id}-{'1' if sampled else '0'}",
+        "x-b3-traceid": trace_id,
+        "x-b3-spanid": span_id,
+        "x-b3-sampled": "1" if sampled else "0",
     }
-    if span.tracestate:
-        headers["tracestate"] = span.tracestate
-    if span.baggage:
+    if tracestate:
+        headers["tracestate"] = tracestate
+    if baggage:
         headers["baggage"] = ",".join(
             f"{urllib.parse.quote(str(key), safe='')}={urllib.parse.quote(str(value), safe='')}"
-            for key, value in span.baggage.items()
+            for key, value in baggage.items()
         )
     return headers
 
@@ -663,6 +751,10 @@ def _valid_trace(trace_id: str) -> bool:
     return len(trace_id) in {16, 32} and trace_id != "0" * len(trace_id)
 
 
+def _valid_w3c_trace(trace_id: str) -> bool:
+    return len(trace_id) == 32 and trace_id != "0" * 32
+
+
 def _valid_span(span_id: str) -> bool:
     return len(span_id) == 16 and span_id != "0" * 16
 
@@ -678,7 +770,8 @@ def _parse_baggage(value: str) -> dict[str, str]:
         key = urllib.parse.unquote(key.strip())
         if not separator or not key or len(key) > _MAX_BAGGAGE_KEY:
             continue
-        baggage[key] = urllib.parse.unquote(raw.strip())[:_MAX_BAGGAGE_VALUE]
+        value = raw.split(";", 1)[0].strip()
+        baggage[key] = urllib.parse.unquote(value)[:_MAX_BAGGAGE_VALUE]
     return baggage
 
 

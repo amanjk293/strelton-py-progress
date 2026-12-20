@@ -205,6 +205,11 @@ def render_markdown(history: list[dict[str, Any]], path: Path) -> None:
         "the capture path, cold start, local sink and memory benchmark. The",
         "thresholds live in `docs/benchmarks/baseline.json`.",
         "",
+        "## Release-to-release comparisons",
+        "",
+        "- [1.6.0 / 1.6.1 / 1.6.3 controlled comparison]"
+        "(benchmarks/release-compare-1.6.0-1.6.3.md)",
+        "",
         "| When | Commit | Python | Capture p50 | Capture p99 | Capture p99.9 | "
         "Import p99 | Init p99 | Exception bytes | Throughput | RSS growth | "
         "Result |",
