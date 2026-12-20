@@ -177,10 +177,12 @@ def test_invalid_structural_identifier_is_still_scanned():
         f"prefix{token}",
         "xAKIAIOSFODNN7EXAMPLE",
         "password=hunter2",
+        "bearer:super-secret-value",
     ):
         result = redactor.redact({"request_id": value})
         assert token not in result["request_id"]
         assert "hunter2" not in result["request_id"]
+        assert "super-secret-value" not in result["request_id"]
 
 
 def test_structural_identifier_length_is_bounded():

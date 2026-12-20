@@ -10,6 +10,30 @@ Entries are newest first and describe work landed in this repository.
 
 No unreleased changes.
 
+## [1.6.0] - 2026-12-20
+
+### Fixed
+
+- ASGI lifespan shutdown no longer loses events when the application calls
+  `close()` from its shutdown handler. The middleware defers the close until
+  the final lifespan event is emitted, then flushes it before returning.
+- SIGTERM and SIGINT now flush without closing when a callable server signal
+  handler is installed. The server keeps ownership of shutdown, and events
+  generated during its lifespan shutdown are still accepted and delivered.
+- Cancelled ASGI lifespan tasks no longer record `CancelledError` as an
+  application error. The final lifespan event is still emitted.
+- Lifespan shutdown flushes the transport, so a server that exits immediately
+  after lifespan does not drop the last queued event.
+
+### Changed
+
+- Structural identifier validation now uses one combined secret pattern
+  instead of eight separate searches. This keeps the structural-ID fast path
+  ahead of 1.5.9 in redaction microbenchmarks while preserving detection of
+  embedded provider tokens.
+- `Bearer` and `Basic` credentials with `:` or `=` separators are detected in
+  addition to whitespace-separated credentials.
+
 ## [1.5.10] - 2026-12-19
 
 ### Fixed
