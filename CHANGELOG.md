@@ -8,6 +8,10 @@ Entries are newest first and describe work landed in this repository.
 
 ## Unreleased
 
+No unreleased changes.
+
+## [1.6.5] - 2026-12-20
+
 ### Added
 
 - Cross-process HTTP coverage proves `traceparent`, `tracestate` and `baggage`
@@ -16,6 +20,9 @@ Entries are newest first and describe work landed in this repository.
 - A SIGKILL-during-delivery test proves every spooled event is replayed after
   an unacknowledged batch.
 - Concurrent Flask request-scope isolation coverage.
+- Flask and ASGI incoming trace continuation coverage, including unsampled
+  traces, B3 single/multi-header parsing and OpenTelemetry `SpanContext`
+  objects.
 
 ### Fixed
 
