@@ -274,9 +274,13 @@ queue are handed to a dedicated spool thread and written atomically to that
 directory, so the capturing thread never performs disk I/O. Spooled events are
 drained by the transport and again on the next `init`, so a short-lived or
 crashed process can recover work. Use a private directory owned by the process;
-the SDK does not encrypt spool files unless you provide your own encryption
-layer. With `spool_on_overflow=True` (the default) a temporary spool is used
-when `queue_dir` is not set; that temporary spool is purged on close and cannot
+on POSIX systems the SDK takes an exclusive lock on an explicit `queue_dir`, so
+a second process opening the same directory logs a warning and runs without a
+durable spool. The SDK does not encrypt spool files unless you provide your own
+encryption layer.
+
+With `spool_on_overflow=True` (the default) a temporary spool is used when
+`queue_dir` is not set; that temporary spool is purged on close and cannot
 survive a restart. Spool records that cannot be decoded are moved to a
 `corrupt/` subdirectory, counted as `spool_corrupt` and `unrecoverable`, and do
 not block later records from draining. Delivery from a durable spool is at

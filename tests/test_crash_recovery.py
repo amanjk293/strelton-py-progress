@@ -227,6 +227,43 @@ raise SystemExit(2)
 '''
 
 
+_LOCK_CHILD = r'''
+import sys
+
+from strelton.observability.diskqueue import DiskQueue, DiskQueueError
+
+try:
+    DiskQueue(sys.argv[1], lock=True)
+except DiskQueueError:
+    raise SystemExit(0)
+raise SystemExit(1)
+'''
+
+
+def test_spool_lock_rejects_a_second_process(tmp_path: Path) -> None:
+    env = dict(os.environ)
+    packages = str(Path(__file__).resolve().parents[1] / "packages")
+    env["PYTHONPATH"] = packages + os.pathsep + env.get("PYTHONPATH", "")
+    queue = DiskQueue(str(tmp_path), lock=True)
+    try:
+        blocked = subprocess.run(
+            [sys.executable, "-c", _LOCK_CHILD, str(tmp_path)],
+            env=env,
+            capture_output=True,
+            timeout=20,
+        )
+    finally:
+        queue.close()
+    assert blocked.returncode == 0, blocked.stderr.decode()
+    allowed = subprocess.run(
+        [sys.executable, "-c", _LOCK_CHILD, str(tmp_path)],
+        env=env,
+        capture_output=True,
+        timeout=20,
+    )
+    assert allowed.returncode == 1, allowed.stderr.decode()
+
+
 def test_crash_after_accept_replays_event_at_least_once(tmp_path: Path) -> None:
     spool = tmp_path / "spool"
     spool.mkdir()

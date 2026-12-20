@@ -237,16 +237,20 @@ class Transport:
             import tempfile
 
             self._config.spool_dir = tempfile.mkdtemp(prefix="strelton-spool-")
-        with contextlib.suppress(Exception):
+        try:
             self._spool = DiskQueue(
                 self._config.spool_dir,
                 max_events=self._config.spool_max_events,
                 max_bytes=self._config.spool_max_bytes,
                 fsync=self._config.spool_fsync,
+                lock=self._spool_explicit,
             )
-            self._spool_recovered = int(self._spool.stats()["events"])
-            if self._spool_recovered:
-                self._idle.clear()
+        except Exception as exc:
+            _LOGGER.warning("spool unavailable at %s: %s", self._config.spool_dir, exc)
+            return
+        self._spool_recovered = int(self._spool.stats()["events"])
+        if self._spool_recovered:
+            self._idle.clear()
 
     def _start_spool_writer(self) -> None:
         if self._spool is None or self._spool_thread is not None:
@@ -874,6 +878,9 @@ class Transport:
         )
         result["stopped"] = True
         self._close_connections()
+        if self._spool is not None:
+            with contextlib.suppress(Exception):
+                self._spool.close()
         return result
 
     def after_fork(self) -> None:

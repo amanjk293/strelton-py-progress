@@ -30,6 +30,7 @@ class DiskQueue:
     max_bytes: int = 10 * 1024 * 1024
     fsync: bool = True
     cipher: Optional[tuple[Callable[[bytes], bytes], Callable[[bytes], bytes]]] = None
+    lock: bool = False
     _lock: threading.Lock = field(
         default_factory=threading.Lock,
         init=False,
@@ -43,6 +44,7 @@ class DiskQueue:
         repr=False,
     )
     _corrupt: int = field(default=0, init=False, repr=False)
+    _lock_fd: Optional[int] = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
         if self.max_events < 1:
@@ -50,6 +52,8 @@ class DiskQueue:
         if self.max_bytes < 1:
             raise DiskQueueError("max_bytes must be at least one")
         self.path.mkdir(parents=True, exist_ok=True)
+        if self.lock:
+            self._lock_fd = _acquire_process_lock(self.path / ".lock")
         self.recover()
 
     @property
@@ -202,7 +206,10 @@ class DiskQueue:
             }
 
     def close(self) -> None:
-        return None
+        if self._lock_fd is None:
+            return
+        _release_process_lock(self._lock_fd)
+        self._lock_fd = None
 
     def _refresh(self) -> None:
         files = sorted(
@@ -225,6 +232,32 @@ class DiskQueue:
             self._refresh()
         assert self._files_cache is not None
         return self._files_cache
+
+
+def _acquire_process_lock(path: Path) -> Optional[int]:
+    try:
+        import fcntl
+    except ImportError:
+        return None
+    descriptor = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as exc:
+        os.close(descriptor)
+        raise DiskQueueError("disk queue is already in use by another process") from exc
+    return descriptor
+
+
+def _release_process_lock(descriptor: int) -> None:
+    try:
+        import fcntl
+    except ImportError:
+        os.close(descriptor)
+        return
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_UN)
+    finally:
+        os.close(descriptor)
 
 
 def _sync_file(path: Path) -> None:
