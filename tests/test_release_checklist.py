@@ -21,7 +21,7 @@ def test_current_stable_version_passes_when_final_is_allowed() -> None:
 
 def test_release_candidate_requires_matching_versions_and_changelog() -> None:
     found = release_checklist.problems(
-        "1.6.0rc1",
+        "1.6.1rc1",
         allow_final=False,
         require_clean=False,
     )

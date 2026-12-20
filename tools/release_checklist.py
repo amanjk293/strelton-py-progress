@@ -33,7 +33,7 @@ def problems(version: str, *, allow_final: bool, require_clean: bool) -> list[st
         return [f"invalid PEP 440 release version: {version!r}"]
     if not allow_final and not PRERELEASE_RE.match(version):
         found.append(
-            "release candidates must use a PEP 440 pre-release such as 1.6.0rc1"
+            "release candidates must use a PEP 440 pre-release such as 1.6.1rc1"
         )
     versions = {
         "init": release_gate.version_from_init(),

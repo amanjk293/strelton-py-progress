@@ -292,7 +292,7 @@ The Hug adapter is included, but there is no `strelton[hug]` extra: Hug pins Fal
 | P-210 | Cover SIGKILL spool recovery, stale temp files, SIGTERM flushing and failed-then-successful retry delivery | done | `tests/test_crash_recovery.py` |
 | P-211 | Cover connection resets, 503/429 recovery and sustained overload, then make latency, privacy, soak, accounting, recovery and doctor checks a CI release gate | done | `tests/test_production_transport.py`, `tools/release_quality_gate.py`, `.github/workflows/stage1-conformance.yml`, `.github/workflows/release-candidate.yml`, `docs/benchmarks/soak-1.5.4.json` |
 
-## Wave 1.7.0 — Durable delivery hardening
+## Wave 1.6.1 — Durable delivery hardening
 
 | Item | Description | Status | Evidence |
 |---|---|---|---|

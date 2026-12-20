@@ -12,13 +12,13 @@ python -m pip install \
   --pre \
   --index-url https://test.pypi.org/simple/ \
   --extra-index-url https://pypi.org/simple/ \
-  "strelton==1.6.0rc1"
+  "strelton==1.6.1rc1"
 ```
 
 Stable-channel pre-releases, when published to PyPI:
 
 ```bash
-python -m pip install --pre "strelton==1.6.0rc1"
+python -m pip install --pre "strelton==1.6.1rc1"
 ```
 
 Pin the exact version. Do not use a floating pre-release range in production.
