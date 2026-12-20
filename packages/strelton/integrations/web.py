@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import contextvars
 import functools
@@ -794,16 +795,28 @@ class ASGIMiddleware:
             "status": 0,
             "duration_ms": 0.0,
         }
-        try:
-            return await self._app(scope, capture_receive, capture_send)
-        except BaseException as exc:
-            _capture(exc, event, None)
-            raise
-        finally:
-            event["phase"] = phase["name"]
-            event["status"] = status_holder["status"]
-            event["duration_ms"] = round((time.perf_counter() - started) * 1000.0, 3)
-            _emit_event(self._handler, event)
+        from strelton._facade import _defer_close
+
+        with _defer_close():
+            try:
+                return await self._app(scope, capture_receive, capture_send)
+            except asyncio.CancelledError:
+                raise
+            except BaseException as exc:
+                _capture(exc, event, None)
+                raise
+            finally:
+                event["phase"] = phase["name"]
+                event["status"] = status_holder["status"]
+                event["duration_ms"] = round(
+                    (time.perf_counter() - started) * 1000.0, 3
+                )
+                _emit_event(self._handler, event)
+                if phase["name"] == "shutdown":
+                    with contextlib.suppress(Exception):
+                        import strelton
+
+                        strelton.flush(timeout=5.0)
 
 
 def wsgi_middleware(

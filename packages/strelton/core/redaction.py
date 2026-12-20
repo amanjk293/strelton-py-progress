@@ -126,7 +126,9 @@ _PRIVATE_KEY = re.compile(
     re.S,
 )
 _JWT = re.compile(r"eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}")
-_AUTH = re.compile(r"(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}", re.I)
+_AUTH = re.compile(
+    r"(bearer|basic)(?:\s*[:=]\s*|\s+)[A-Za-z0-9._~+/=-]{8,}", re.I
+)
 _GITHUB = re.compile(r"(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})")
 _AWS = re.compile(r"(?:AKIA|ASIA)[A-Z0-9]{16}")
 _SLACK = re.compile(r"xox[baprs]-[A-Za-z0-9-]{10,}")
@@ -182,15 +184,15 @@ _STRONG_SENSITIVE_HINTS = (
 _CAMEL_BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
 _KEY_SEPARATOR = re.compile(r"[^a-z0-9]+")
 _STRUCTURAL_ID = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
-_STRUCTURAL_SECRET_PATTERNS = (
-    _PRIVATE_KEY,
-    _JWT,
-    _AUTH,
-    _GITHUB,
-    _AWS,
-    _SLACK,
-    _STRIPE,
-    _GOOGLE,
+_STRUCTURAL_SECRET = re.compile(
+    r"eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}"
+    r"|(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})"
+    r"|(?:AKIA|ASIA)[A-Z0-9]{16}"
+    r"|xox[baprs]-[A-Za-z0-9-]{10,}"
+    r"|(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}"
+    r"|AIza[0-9A-Za-z_-]{35}"
+    r"|(?:bearer|basic)[:=][A-Za-z0-9._~+/=-]{8,}",
+    re.I,
 )
 _CARD = re.compile(r"(?<![0-9A-Za-z])(?:\d[ -]?){12,18}\d(?![0-9A-Za-z])")
 _SSN = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
@@ -1000,7 +1002,7 @@ def _is_safe_structural_key(raw: str, normalized: str) -> bool:
 def _structural_value_is_safe(value: str) -> bool:
     if not _STRUCTURAL_ID.fullmatch(value):
         return False
-    return not any(pattern.search(value) for pattern in _STRUCTURAL_SECRET_PATTERNS)
+    return _STRUCTURAL_SECRET.search(value) is None
 
 
 def _truncate_string(text: str, limit: int, context: _Context) -> str:

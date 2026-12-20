@@ -337,13 +337,15 @@ configuration. Client reports are on by default; set `client_reports=False` to
 disable the batched standard `client_report` item with `discarded_events` that
 is sent after local drops.
 
-SIGTERM and SIGINT spool and flush queued events before the previous handler
-runs. When an ASGI server owns the shutdown lifecycle, set
-`STRELTON_DISABLE_SIGNAL_HANDLERS=1` and close the SDK from the server's
-lifespan shutdown path; otherwise the SDK can close its transport before the
-server emits the final lifespan event. `kill -9` cannot run Python cleanup;
-only events already written by the spool writer survive, so treat that as
-best-effort rather than a guarantee.
+SIGTERM and SIGINT flush queued events before the previous handler runs. If a
+callable server handler is installed, the SDK leaves the transport open so
+events generated during the server's lifespan shutdown are still captured. The
+ASGI lifespan middleware defers an application `close()` until its final
+lifespan event is emitted and then flushes that event. Set
+`STRELTON_DISABLE_SIGNAL_HANDLERS=1` to leave signal ownership entirely to the
+server. `kill -9` cannot run Python cleanup; only events already written by
+the spool writer survive, so treat that as best-effort rather than a
+guarantee.
 Forked
 children reset their transport and dedupe state, so the child can send its own
 events without duplicating the parent's queue. `os._exit()` and fatal signals

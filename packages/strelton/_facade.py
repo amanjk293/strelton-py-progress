@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import difflib
 import itertools
 import logging
@@ -378,6 +379,9 @@ _INIT_ATTEMPTS = 0
 _DUPLICATE_INITS = 0
 _SIGNAL_HANDLERS: dict[int, Any] = {}
 _SIGNALS_INSTALLED = False
+_DEFERRED_CLOSE: contextvars.ContextVar[Optional[list[Optional[float]]]] = (
+    contextvars.ContextVar("strelton_deferred_close", default=None)
+)
 _FORK_HANDLER_INSTALLED = False
 
 
@@ -475,10 +479,13 @@ def _restore_lifecycle_handlers() -> None:
 
 def _signal_handler(signum: int, frame: Any) -> None:
     state = _state
+    previous = _SIGNAL_HANDLERS.get(signum, signal.SIG_DFL)
     if state is not None:
         with contextlib.suppress(Exception):
-            state.transport.close(timeout=5.0)
-    previous = _SIGNAL_HANDLERS.get(signum, signal.SIG_DFL)
+            if callable(previous):
+                state.transport.flush(timeout=5.0)
+            else:
+                state.transport.close(timeout=5.0)
     if callable(previous):
         previous(signum, frame)
     elif previous == signal.SIG_DFL:
@@ -1507,8 +1514,35 @@ def flush_report(timeout: Optional[float] = None) -> dict[str, Any]:
     return result
 
 
+@contextlib.contextmanager
+def _defer_close() -> Iterator[list[Optional[float]]]:
+    requests: list[Optional[float]] = []
+    token = _DEFERRED_CLOSE.set(requests)
+    try:
+        yield requests
+    finally:
+        _DEFERRED_CLOSE.reset(token)
+        if requests:
+            with contextlib.suppress(Exception):
+                close(requests[-1])
+
+
 def close(timeout: Optional[float] = 5.0) -> dict[str, Any]:
     global _state
+    deferred = _DEFERRED_CLOSE.get()
+    if deferred is not None:
+        deferred.append(timeout)
+        return {
+            "flushed": False,
+            "remaining": 0,
+            "queued": 0,
+            "timed_out": False,
+            "dropped": 0,
+            "drop_reasons": {},
+            "elapsed": 0.0,
+            "stopped": False,
+            "deferred": True,
+        }
     from .observability.tracing import (
         active_span_count,
         configure_tracing,

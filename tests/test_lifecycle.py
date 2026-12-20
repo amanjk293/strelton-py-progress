@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import os
 import signal
 import subprocess
@@ -13,6 +14,7 @@ from typing import ClassVar
 import pytest
 
 import strelton
+from strelton.integrations.web import ASGIMiddleware
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -260,3 +262,182 @@ strelton.close()
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "True"
+
+
+def test_asgi_lifespan_defers_close_until_final_event() -> None:
+    events: list[dict[str, object]] = []
+    assert strelton.init(
+        dsn="https://bra_test_" + "a" * 32 + "@localhost/1",
+        handler=events.append,
+        dry_run=True,
+        mode="inline",
+        tracing=False,
+    )
+
+    async def app(scope, receive, send):
+        message = await receive()
+        assert message["type"] == "lifespan.shutdown"
+        report = strelton.close()
+        assert report["deferred"] is True
+        assert strelton.is_initialized()
+        strelton.capture_message("during shutdown")
+        await send({"type": "lifespan.shutdown.complete"})
+
+    async def run() -> None:
+        async def receive():
+            return {"type": "lifespan.shutdown"}
+
+        async def send(message):
+            return None
+
+        await ASGIMiddleware(app, tracing=False)(
+            {"type": "lifespan"}, receive, send
+        )
+
+    asyncio.run(run())
+    assert any(event.get("type") == "lifespan" for event in events)
+    assert any(event.get("message") == "during shutdown" for event in events)
+    assert not strelton.is_initialized()
+
+
+def test_asgi_lifespan_flushes_shutdown_events_without_explicit_close() -> None:
+    with _Server() as server:
+        assert strelton.init(
+            dsn=server.dsn,
+            mode="thread",
+            batch_size=1,
+            wire_format="event",
+        )
+
+        async def app(scope, receive, send):
+            message = await receive()
+            assert message["type"] == "lifespan.shutdown"
+            strelton.capture_message("during shutdown")
+            await send({"type": "lifespan.shutdown.complete"})
+
+        async def run() -> None:
+            async def receive():
+                return {"type": "lifespan.shutdown"}
+
+            async def send(message):
+                return None
+
+            await ASGIMiddleware(app, tracing=False)(
+                {"type": "lifespan"}, receive, send
+            )
+
+        asyncio.run(run())
+        body = b"".join(server.requests)
+        assert b"during shutdown" in body
+        strelton.close()
+
+
+def test_asgi_lifespan_close_still_delivers_final_event() -> None:
+    with _Server() as server:
+        assert strelton.init(
+            dsn=server.dsn,
+            mode="thread",
+            batch_size=1,
+            wire_format="event",
+        )
+
+        async def app(scope, receive, send):
+            message = await receive()
+            assert message["type"] == "lifespan.shutdown"
+            assert strelton.close()["deferred"] is True
+            await send({"type": "lifespan.shutdown.complete"})
+
+        async def run() -> None:
+            async def receive():
+                return {"type": "lifespan.shutdown"}
+
+            async def send(message):
+                return None
+
+            await ASGIMiddleware(app, tracing=False)(
+                {"type": "lifespan"}, receive, send
+            )
+
+        asyncio.run(run())
+        body = b"".join(server.requests)
+        assert b'"type":"lifespan"' in body
+        assert not strelton.is_initialized()
+
+
+def test_asgi_lifespan_cancellation_still_emits_final_event() -> None:
+    events: list[dict[str, object]] = []
+    assert strelton.init(
+        dsn="https://bra_test_" + "a" * 32 + "@localhost/1",
+        handler=events.append,
+        dry_run=True,
+        mode="inline",
+        tracing=False,
+    )
+
+    async def app(scope, receive, send):
+        await receive()
+        raise asyncio.CancelledError()
+
+    async def run() -> None:
+        async def receive():
+            return {"type": "lifespan.shutdown"}
+
+        async def send(message):
+            return None
+
+        with pytest.raises(asyncio.CancelledError):
+            await ASGIMiddleware(app, tracing=False)(
+                {"type": "lifespan"}, receive, send
+            )
+
+    asyncio.run(run())
+    assert [event.get("type") for event in events] == ["lifespan"]
+    strelton.close()
+    assert not strelton.is_initialized()
+
+
+def test_sigterm_with_server_handler_keeps_transport_open_for_shutdown_events() -> None:
+    with _Server() as server:
+        script = """
+import os
+import signal
+import sys
+import time
+import strelton
+
+
+def handler(signum, frame):
+    strelton.capture_message("during signal")
+
+
+signal.signal(signal.SIGTERM, handler)
+strelton.init(
+    dsn=sys.argv[1],
+    mode="thread",
+    max_retries=0,
+    batch_size=1,
+    wire_format="event",
+)
+strelton.capture_message("before sigterm")
+time.sleep(0.2)
+os.kill(os.getpid(), signal.SIGTERM)
+time.sleep(0.5)
+strelton.close(5.0)
+"""
+        process = subprocess.Popen(
+            [sys.executable, "-c", script, server.dsn],
+            env=_environment(),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            output, error = process.communicate(timeout=15)
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=5)
+        assert process.returncode == 0, output + error
+        body = b"".join(server.requests)
+        assert b"before sigterm" in body
+        assert b"during signal" in body
