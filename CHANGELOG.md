@@ -8,7 +8,23 @@ Entries are newest first and describe work landed in this repository.
 
 ## Unreleased
 
-No unreleased changes.
+### Added
+
+- Corrupt spool records are quarantined under `corrupt/` and reported as
+  `spool_corrupt` and `unrecoverable` instead of blocking later records.
+- Explicit spool directories take an exclusive POSIX lock for the transport
+  lifetime, so a second process cannot write the same queue.
+- Tests cover crash-after-accept replay, spool locking, repeated init/close and
+  partial-batch shutdown.
+
+### Changed
+
+- README is now a short install, quick-start, delivery and documentation guide.
+  Integration evidence lives in `CLAIMS.md`.
+
+### Fixed
+
+- Startup spool recovery detects invalid records before workers begin draining.
 
 ## [1.6.0] - 2026-12-20
 
