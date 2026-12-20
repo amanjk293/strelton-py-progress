@@ -2,7 +2,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Optional
 
-__version__ = "1.6.3"
+__version__ = "1.6.4"
 
 __path__.append(str(Path(__file__).with_name("_compat")))
 
@@ -409,6 +409,7 @@ def start_span(
     start_timestamp: Optional[float] = None,
     bind: bool = True,
     parent_span: Any = None,
+    trace_context: Any = None,
 ) -> Any:
     from .observability.tracing import start_span as _start_span
 
@@ -421,6 +422,7 @@ def start_span(
         start_timestamp=start_timestamp,
         bind=bind,
         parent_span=parent_span,
+        trace_context=trace_context,
     )
 
 

@@ -10,6 +10,30 @@ Entries are newest first and describe work landed in this repository.
 
 No unreleased changes.
 
+## [1.6.4] - 2026-12-20
+
+### Added
+
+- `TraceContext.to_headers()` emits W3C `traceparent`, `tracestate` and
+  `baggage` from a captured context, so propagation works without an active
+  span.
+- `TraceContext.as_link()` creates a span-link payload from a remote context.
+- `start_span(..., trace_context=...)` parents a local span under a remote
+  W3C or B3 context without starting a transaction.
+- `trace_context_from_otel()` accepts mapping contexts with integer or hex
+  trace and span IDs, in addition to OpenTelemetry `SpanContext` objects.
+
+### Fixed
+
+- W3C `traceparent` parsing now requires a 32-character trace ID. B3
+  trace IDs may still be 16 characters.
+- W3C baggage properties after `;` are ignored instead of becoming part of
+  the value.
+- Span links validate and normalize trace and span IDs, and invalid links
+  are skipped before the 32-link cap is applied.
+- PyPI README images use raw repository URLs. This is the first release whose
+  package description carries the fix.
+
 ## [1.6.3] - 2026-12-20
 
 ### Changed
