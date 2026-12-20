@@ -10,6 +10,14 @@ Entries are newest first and describe work landed in this repository.
 
 No unreleased changes.
 
+## [1.6.2.post1] - 2026-12-20
+
+### Changed
+
+- Republish the 1.6.2 source as a PEP 440 post release. PyPI permanently
+  reserves the deleted `strelton-1.6.2` filenames, so the exact version cannot
+  be uploaded again. Runtime code is unchanged from 1.6.2.
+
 ## [1.6.2] - 2026-12-20
 
 ### Added
