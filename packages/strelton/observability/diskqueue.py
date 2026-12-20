@@ -10,6 +10,7 @@ from typing import Any, Callable, Optional
 
 _SUFFIX = ".item"
 _TEMP = ".tmp"
+_CORRUPT_DIR = "corrupt"
 
 
 class DiskQueueError(ValueError):
@@ -29,6 +30,7 @@ class DiskQueue:
     max_bytes: int = 10 * 1024 * 1024
     fsync: bool = True
     cipher: Optional[tuple[Callable[[bytes], bytes], Callable[[bytes], bytes]]] = None
+    lock: bool = False
     _lock: threading.Lock = field(
         default_factory=threading.Lock,
         init=False,
@@ -41,6 +43,8 @@ class DiskQueue:
         init=False,
         repr=False,
     )
+    _corrupt: int = field(default=0, init=False, repr=False)
+    _lock_fd: Optional[int] = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
         if self.max_events < 1:
@@ -48,6 +52,8 @@ class DiskQueue:
         if self.max_bytes < 1:
             raise DiskQueueError("max_bytes must be at least one")
         self.path.mkdir(parents=True, exist_ok=True)
+        if self.lock:
+            self._lock_fd = _acquire_process_lock(self.path / ".lock")
         self.recover()
 
     @property
@@ -94,16 +100,45 @@ class DiskQueue:
         items: list[QueueItem] = []
         for path in paths:
             try:
-                raw = path.read_bytes()
-                if self.cipher is not None:
-                    raw = self.cipher[1](raw)
-                payload = json.loads(raw)
+                payload = self._read_payload(path)
             except Exception as exc:
-                raise DiskQueueError(f"queue item {path.name} is invalid") from exc
-            if not isinstance(payload, dict):
-                raise DiskQueueError(f"queue item {path.name} is not an object")
+                if not self._quarantine(path):
+                    raise DiskQueueError(f"queue item {path.name} is invalid") from exc
+                continue
             items.append(QueueItem(path.stem, payload))
         return items
+
+    def _read_payload(self, path: Path) -> dict[str, Any]:
+        raw = path.read_bytes()
+        if self.cipher is not None:
+            raw = self.cipher[1](raw)
+        payload = json.loads(raw)
+        if not isinstance(payload, dict):
+            raise ValueError("queue item is not an object")
+        return payload
+
+    def _quarantine(self, path: Path) -> bool:
+        try:
+            size = path.stat().st_size
+        except OSError:
+            return False
+        target_dir = self.path / _CORRUPT_DIR
+        try:
+            target_dir.mkdir(parents=True, exist_ok=True)
+            os.replace(path, target_dir / path.name)
+            if self.fsync:
+                _sync_dir(target_dir)
+                _sync_dir(self.path)
+        except OSError:
+            return False
+        with self._lock:
+            self._count = max(0, self._count - 1)
+            self._bytes = max(0, self._bytes - size)
+            if self._files_cache is not None:
+                with contextlib.suppress(ValueError):
+                    self._files_cache.remove(path)
+            self._corrupt += 1
+        return True
 
     def ack(self, item: Any) -> bool:
         identifier = item.id if isinstance(item, QueueItem) else str(item)
@@ -131,13 +166,24 @@ class DiskQueue:
             except OSError:
                 continue
             removed += 1
+        for path in sorted(self.path.glob(f"*{_SUFFIX}")):
+            try:
+                self._read_payload(path)
+            except Exception as exc:
+                if not self._quarantine(path):
+                    raise DiskQueueError(f"queue item {path.name} is invalid") from exc
+                removed += 1
         self._refresh()
         return removed
 
     def purge(self) -> int:
         removed = 0
         with self._lock:
-            for path in self._files():
+            paths = list(self._files())
+            corrupt_dir = self.path / _CORRUPT_DIR
+            if corrupt_dir.exists():
+                paths.extend(corrupt_dir.glob(f"*{_SUFFIX}"))
+            for path in paths:
                 try:
                     path.unlink()
                 except OSError:
@@ -145,6 +191,7 @@ class DiskQueue:
                 removed += 1
             self._count = 0
             self._bytes = 0
+            self._corrupt = 0
             self._files_cache = []
             if self.fsync:
                 _sync_dir(self.path)
@@ -155,10 +202,14 @@ class DiskQueue:
             return {
                 "events": self._count,
                 "bytes": self._bytes,
+                "corrupt": self._corrupt,
             }
 
     def close(self) -> None:
-        return None
+        if self._lock_fd is None:
+            return
+        _release_process_lock(self._lock_fd)
+        self._lock_fd = None
 
     def _refresh(self) -> None:
         files = sorted(
@@ -169,12 +220,44 @@ class DiskQueue:
         self._files_cache = files
         self._count = len(files)
         self._bytes = sum(path.stat().st_size for path in files)
+        corrupt_dir = self.path / _CORRUPT_DIR
+        self._corrupt = (
+            sum(1 for path in corrupt_dir.glob(f"*{_SUFFIX}") if path.is_file())
+            if corrupt_dir.exists()
+            else 0
+        )
 
     def _files(self) -> list[Path]:
         if self._files_cache is None:
             self._refresh()
         assert self._files_cache is not None
         return self._files_cache
+
+
+def _acquire_process_lock(path: Path) -> Optional[int]:
+    try:
+        import fcntl
+    except ImportError:
+        return None
+    descriptor = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as exc:
+        os.close(descriptor)
+        raise DiskQueueError("disk queue is already in use by another process") from exc
+    return descriptor
+
+
+def _release_process_lock(descriptor: int) -> None:
+    try:
+        import fcntl
+    except ImportError:
+        os.close(descriptor)
+        return
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_UN)
+    finally:
+        os.close(descriptor)
 
 
 def _sync_file(path: Path) -> None:

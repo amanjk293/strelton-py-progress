@@ -264,6 +264,41 @@ strelton.close()
     assert result.stdout.strip() == "True"
 
 
+def test_repeated_init_and_close_delivers_each_event() -> None:
+    for index in range(5):
+        events: list[dict[str, object]] = []
+        assert strelton.init(
+            dsn="https://bra_test_" + "a" * 32 + "@localhost/1",
+            handler=events.append,
+            dry_run=True,
+            mode="inline",
+            tracing=False,
+        )
+        assert strelton.capture_message(f"event-{index}")
+        strelton.close()
+        assert [event.get("message") for event in events] == [f"event-{index}"]
+        assert not strelton.is_initialized()
+
+
+def test_close_flushes_partial_batch() -> None:
+    with _Server() as server:
+        assert strelton.init(
+            dsn=server.dsn,
+            mode="thread",
+            batch_size=10,
+            wire_format="event",
+            max_retries=0,
+        )
+        for index in range(3):
+            assert strelton.capture_message(f"partial-{index}")
+        report = strelton.close(5.0)
+        body = b"".join(server.requests)
+    assert report["stopped"] is True
+    assert b"partial-0" in body
+    assert b"partial-1" in body
+    assert b"partial-2" in body
+
+
 def test_asgi_lifespan_defers_close_until_final_event() -> None:
     events: list[dict[str, object]] = []
     assert strelton.init(

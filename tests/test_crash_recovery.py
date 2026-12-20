@@ -145,6 +145,169 @@ def test_partial_temp_files_are_removed_on_recovery(tmp_path: Path) -> None:
     assert not (queue_dir / "stale.item.tmp").exists()
 
 
+def test_corrupt_spool_item_is_quarantined(tmp_path: Path) -> None:
+    queue_dir = tmp_path / "queue"
+    queue_dir.mkdir()
+    bad = queue_dir / "00000000000000000000-bad.item"
+    bad.write_bytes(b'{"broken"')
+    queue = DiskQueue(str(queue_dir), fsync=False)
+    queue.enqueue({"event_id": "good", "message": "good"})
+
+    items = queue.peek(10)
+    stats = queue.stats()
+
+    assert [item.payload["event_id"] for item in items] == ["good"]
+    assert stats["events"] == 1
+    assert stats["corrupt"] == 1
+    assert not bad.exists()
+    assert (queue_dir / "corrupt" / bad.name).read_bytes() == b'{"broken"'
+    assert DiskQueue(str(queue_dir), fsync=False).stats()["corrupt"] == 1
+
+
+def test_corrupt_spool_does_not_block_transport(tmp_path: Path) -> None:
+    queue = DiskQueue(str(tmp_path), fsync=False)
+    queue.enqueue({"event_id": "good", "message": "good"})
+    bad = tmp_path / "00000000000000000000-bad.item"
+    bad.write_bytes(b'{"broken"')
+
+    with _Sink() as sink:
+        transport = Transport(
+            TransportConfig(
+                endpoint=sink.endpoint,
+                mode="thread",
+                spool_dir=str(tmp_path),
+                spool_fsync=False,
+                wire_format="event",
+                compress=False,
+                batch_size=1,
+                max_retries=0,
+                workers=1,
+            )
+        )
+        try:
+            report = transport.flush_report(10.0)
+            stats = transport.stats()
+        finally:
+            transport.close(1.0)
+
+    assert report["flushed"] is True
+    assert report["ok"] is False
+    assert report["unrecoverable"] == 1
+    assert report["lossless"] is False
+    assert stats["sent"] == 1
+    assert stats["spool_corrupt"] == 1
+    assert stats["unrecoverable"] == 1
+    assert stats["balanced"] is True
+    assert [event["event_id"] for event in sink.events] == ["good"]
+
+
+_ACK_CRASH_CHILD = r'''
+import os
+import sys
+
+from strelton.observability.transport import Transport, TransportConfig
+
+Transport._ack_spool = lambda self, item: os._exit(0)
+transport = Transport(
+    TransportConfig(
+        endpoint=sys.argv[1],
+        mode="thread",
+        spool_dir=sys.argv[2],
+        spool_fsync=False,
+        wire_format="event",
+        compress=False,
+        batch_size=1,
+        max_retries=0,
+        workers=1,
+    )
+)
+transport._spool_event({"event_id": "replay-once", "message": "once"})
+transport.flush(10.0)
+raise SystemExit(2)
+'''
+
+
+_LOCK_CHILD = r'''
+import sys
+
+from strelton.observability.diskqueue import DiskQueue, DiskQueueError
+
+try:
+    DiskQueue(sys.argv[1], lock=True)
+except DiskQueueError:
+    raise SystemExit(0)
+raise SystemExit(1)
+'''
+
+
+def test_spool_lock_rejects_a_second_process(tmp_path: Path) -> None:
+    env = dict(os.environ)
+    packages = str(Path(__file__).resolve().parents[1] / "packages")
+    env["PYTHONPATH"] = packages + os.pathsep + env.get("PYTHONPATH", "")
+    queue = DiskQueue(str(tmp_path), lock=True)
+    try:
+        blocked = subprocess.run(
+            [sys.executable, "-c", _LOCK_CHILD, str(tmp_path)],
+            env=env,
+            capture_output=True,
+            timeout=20,
+        )
+    finally:
+        queue.close()
+    assert blocked.returncode == 0, blocked.stderr.decode()
+    allowed = subprocess.run(
+        [sys.executable, "-c", _LOCK_CHILD, str(tmp_path)],
+        env=env,
+        capture_output=True,
+        timeout=20,
+    )
+    assert allowed.returncode == 1, allowed.stderr.decode()
+
+
+def test_crash_after_accept_replays_event_at_least_once(tmp_path: Path) -> None:
+    spool = tmp_path / "spool"
+    spool.mkdir()
+    env = dict(os.environ)
+    packages = str(Path(__file__).resolve().parents[1] / "packages")
+    env["PYTHONPATH"] = packages + os.pathsep + env.get("PYTHONPATH", "")
+
+    with _Sink() as sink:
+        child = subprocess.run(
+            [sys.executable, "-c", _ACK_CRASH_CHILD, sink.endpoint, str(spool)],
+            env=env,
+            capture_output=True,
+            timeout=30,
+        )
+        assert child.returncode == 0, child.stderr.decode()
+        assert len(sink.events) == 1
+        assert DiskQueue(str(spool), fsync=False).stats()["events"] == 1
+
+        transport = Transport(
+            TransportConfig(
+                endpoint=sink.endpoint,
+                mode="thread",
+                spool_dir=str(spool),
+                spool_fsync=False,
+                wire_format="event",
+                compress=False,
+                batch_size=1,
+                max_retries=0,
+                workers=1,
+            )
+        )
+        try:
+            assert transport.flush(10.0) is True
+            stats = transport.stats()
+        finally:
+            transport.close(1.0)
+        replayed = sink.events
+
+    assert len(replayed) == 2
+    assert [event["event_id"] for event in replayed] == ["replay-once", "replay-once"]
+    assert stats["duplicates"] == 0
+    assert stats["spool_events"] == 0
+
+
 def test_retry_does_not_repeat_an_accepted_event() -> None:
     with _Sink(statuses=[500, 200]) as sink:
         transport = Transport(
