@@ -14,23 +14,15 @@ def test_readme_positioning_and_sections() -> None:
     assert "Placeholder release" not in text
     assert "Error tracking and application monitoring" not in text
     for heading in (
-        "## What is Strelton?",
-        "## Why Strelton?",
-        "## Core features",
-        "## Installation",
+        "## Install",
         "## Quick start",
-        "## API usage",
-        "## Configuration",
-        "## Integration examples",
-        "## Error handling",
-        "## AI/ML observability use cases",
-        "## Background job monitoring",
+        "## Delivery",
         "## Documentation",
-        "## Contributing",
-        "## License",
-        "## Scope and planned work",
     ):
         assert heading in text
+    assert "CLAIMS.md" in text
+    assert "CHANGELOG.md" in text
+    assert "LICENSE" in text
 
 
 def test_readme_quick_start_executes() -> None:

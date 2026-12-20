@@ -14,8 +14,6 @@ ROOT = Path(__file__).resolve().parents[1]
 README = ROOT / "README.md"
 CLAIMS = ROOT / "CLAIMS.md"
 STATUSES = {"VERIFIED", "EXPERIMENTAL", "UNTESTED"}
-BLOCK_START = "<!-- claims:start -->"
-BLOCK_END = "<!-- claims:end -->"
 
 
 @dataclass(frozen=True)
@@ -214,17 +212,6 @@ def _row(claim: Claim) -> str:
     return f"| {claim.name} | {claim.status} | {evidence} | {claim.versions} |"
 
 
-def render_block() -> str:
-    lines = [
-        BLOCK_START,
-        "| Integration | Status | Test evidence | Versions tested |",
-        "|---|---|---|---|",
-    ]
-    lines.extend(_row(claim) for claim in FRAMEWORK_CLAIMS)
-    lines.append(BLOCK_END)
-    return "\n".join(lines)
-
-
 def render_claims_md() -> str:
     lines = [
         "# Claims",
@@ -244,18 +231,8 @@ def render_claims_md() -> str:
     return "\n".join(lines) + "\n"
 
 
-def _readme_with_block() -> str:
-    text = README.read_text(encoding="utf-8")
-    start = text.find(BLOCK_START)
-    end = text.find(BLOCK_END)
-    if start < 0 or end < start:
-        raise SystemExit(f"{README} is missing the claims block")
-    return text[:start] + render_block() + text[end + len(BLOCK_END) :]
-
-
 def write() -> None:
     CLAIMS.write_text(render_claims_md(), encoding="utf-8")
-    README.write_text(_readme_with_block(), encoding="utf-8")
     package_readme = ROOT / "packages" / "strelton" / "README.md"
     package_readme.write_text(README.read_text(encoding="utf-8"), encoding="utf-8")
 
@@ -293,10 +270,6 @@ def check(junit: Optional[Path] = None) -> int:
         errors.append("CLAIMS.md is missing; run python tools/claims.py --write")
     elif CLAIMS.read_text(encoding="utf-8") != render_claims_md():
         errors.append("CLAIMS.md is stale; run python tools/claims.py --write")
-    if BLOCK_START not in README.read_text(encoding="utf-8"):
-        errors.append("README.md is missing the generated claims block")
-    elif _readme_with_block() != README.read_text(encoding="utf-8"):
-        errors.append("README.md claims block is stale; run python tools/claims.py --write")
     package_readme = ROOT / "packages" / "strelton" / "README.md"
     if package_readme.read_text(encoding="utf-8") != README.read_text(encoding="utf-8"):
         errors.append("packages/strelton/README.md must match README.md")
@@ -310,8 +283,16 @@ def check(junit: Optional[Path] = None) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--write", action="store_true", help="rewrite CLAIMS.md and README")
-    parser.add_argument("--check", action="store_true", help="verify generated files are current")
+    parser.add_argument(
+        "--write",
+        action="store_true",
+        help="rewrite CLAIMS.md and sync the package README",
+    )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="verify generated files are current",
+    )
     parser.add_argument("--junit", help="JUnit XML from the CI test run")
     args = parser.parse_args()
     if args.write:
