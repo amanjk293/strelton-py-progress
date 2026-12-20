@@ -10,6 +10,7 @@ from typing import Any, Callable, Optional
 
 _SUFFIX = ".item"
 _TEMP = ".tmp"
+_CORRUPT_DIR = "corrupt"
 
 
 class DiskQueueError(ValueError):
@@ -41,6 +42,7 @@ class DiskQueue:
         init=False,
         repr=False,
     )
+    _corrupt: int = field(default=0, init=False, repr=False)
 
     def __post_init__(self) -> None:
         if self.max_events < 1:
@@ -94,16 +96,45 @@ class DiskQueue:
         items: list[QueueItem] = []
         for path in paths:
             try:
-                raw = path.read_bytes()
-                if self.cipher is not None:
-                    raw = self.cipher[1](raw)
-                payload = json.loads(raw)
+                payload = self._read_payload(path)
             except Exception as exc:
-                raise DiskQueueError(f"queue item {path.name} is invalid") from exc
-            if not isinstance(payload, dict):
-                raise DiskQueueError(f"queue item {path.name} is not an object")
+                if not self._quarantine(path):
+                    raise DiskQueueError(f"queue item {path.name} is invalid") from exc
+                continue
             items.append(QueueItem(path.stem, payload))
         return items
+
+    def _read_payload(self, path: Path) -> dict[str, Any]:
+        raw = path.read_bytes()
+        if self.cipher is not None:
+            raw = self.cipher[1](raw)
+        payload = json.loads(raw)
+        if not isinstance(payload, dict):
+            raise ValueError("queue item is not an object")
+        return payload
+
+    def _quarantine(self, path: Path) -> bool:
+        try:
+            size = path.stat().st_size
+        except OSError:
+            return False
+        target_dir = self.path / _CORRUPT_DIR
+        try:
+            target_dir.mkdir(parents=True, exist_ok=True)
+            os.replace(path, target_dir / path.name)
+            if self.fsync:
+                _sync_dir(target_dir)
+                _sync_dir(self.path)
+        except OSError:
+            return False
+        with self._lock:
+            self._count = max(0, self._count - 1)
+            self._bytes = max(0, self._bytes - size)
+            if self._files_cache is not None:
+                with contextlib.suppress(ValueError):
+                    self._files_cache.remove(path)
+            self._corrupt += 1
+        return True
 
     def ack(self, item: Any) -> bool:
         identifier = item.id if isinstance(item, QueueItem) else str(item)
@@ -131,13 +162,24 @@ class DiskQueue:
             except OSError:
                 continue
             removed += 1
+        for path in sorted(self.path.glob(f"*{_SUFFIX}")):
+            try:
+                self._read_payload(path)
+            except Exception as exc:
+                if not self._quarantine(path):
+                    raise DiskQueueError(f"queue item {path.name} is invalid") from exc
+                removed += 1
         self._refresh()
         return removed
 
     def purge(self) -> int:
         removed = 0
         with self._lock:
-            for path in self._files():
+            paths = list(self._files())
+            corrupt_dir = self.path / _CORRUPT_DIR
+            if corrupt_dir.exists():
+                paths.extend(corrupt_dir.glob(f"*{_SUFFIX}"))
+            for path in paths:
                 try:
                     path.unlink()
                 except OSError:
@@ -145,6 +187,7 @@ class DiskQueue:
                 removed += 1
             self._count = 0
             self._bytes = 0
+            self._corrupt = 0
             self._files_cache = []
             if self.fsync:
                 _sync_dir(self.path)
@@ -155,6 +198,7 @@ class DiskQueue:
             return {
                 "events": self._count,
                 "bytes": self._bytes,
+                "corrupt": self._corrupt,
             }
 
     def close(self) -> None:
@@ -169,6 +213,12 @@ class DiskQueue:
         self._files_cache = files
         self._count = len(files)
         self._bytes = sum(path.stat().st_size for path in files)
+        corrupt_dir = self.path / _CORRUPT_DIR
+        self._corrupt = (
+            sum(1 for path in corrupt_dir.glob(f"*{_SUFFIX}") if path.is_file())
+            if corrupt_dir.exists()
+            else 0
+        )
 
     def _files(self) -> list[Path]:
         if self._files_cache is None:

@@ -277,20 +277,38 @@ crashed process can recover work. Use a private directory owned by the process;
 the SDK does not encrypt spool files unless you provide your own encryption
 layer. With `spool_on_overflow=True` (the default) a temporary spool is used
 when `queue_dir` is not set; that temporary spool is purged on close and cannot
-survive a restart.
+survive a restart. Spool records that cannot be decoded are moved to a
+`corrupt/` subdirectory, counted as `spool_corrupt` and `unrecoverable`, and do
+not block later records from draining. Delivery from a durable spool is at
+least once: if the process exits after the receiver accepts a batch but before
+the spool acknowledgement is persisted, that batch can be sent again. Use
+`event_id` for deduplication or make ingestion idempotent.
+
+The delivery modes are:
+
+- **Best effort:** no `queue_dir`. Events can be dropped under overload or on
+  abrupt process exit. This is the lowest-overhead mode.
+- **At least once:** set `queue_dir` and leave `spool_fsync=False`. Spool files
+  are written atomically and survive process crashes, but an operating-system
+  crash can lose recently written records. Replays can duplicate events.
+- **Durable:** set `queue_dir` and `spool_fsync=True`. Each spool record is
+  fsynced before the enqueue returns, so it survives an operating-system crash
+  as well as a process crash. Replays can duplicate events.
 
 `flush(timeout)` waits for the memory queue, handoff queue, in-flight requests
 and spool to drain. It returns `False` when the timeout expires, leaving
 undelivered events queued. `flush_report(timeout)` returns the same wait as a
 dictionary with `flushed`, `remaining`, `queued`, `timed_out`, `dropped`,
 `drop_reasons`, `elapsed`, `durable`, `memory_only`, `lossless`, `pending`,
-`active` and `spool_events`. `close(timeout)` uses a five-second deadline by
-default, spends at most half of it draining the network, then spools the
-remaining backlog before returning. Its report also includes `stopped`,
-`shutdown_remaining`, `spool_preserved` and `durable`. Anything that cannot be
-spooled is counted in `dropped` and `memory_only`; it is never reported as
-durable. SIGTERM, SIGINT and `atexit` use the same path. `os._exit()` and fatal
-signals cannot run Python cleanup.
+`active`, `spool_events`, `spool_corrupt` and `unrecoverable`.
+`close(timeout)` uses a five-second deadline by default, spends at most half of
+it draining the network, then spools the remaining backlog before returning.
+Its report also includes `stopped`, `shutdown_remaining`, `spool_preserved` and
+`durable`. Anything that cannot be spooled is counted in `dropped` and
+`memory_only`; it is never reported as durable. Corrupt spool records are
+reported separately as `spool_corrupt` and `unrecoverable`, and make
+`lossless` false. SIGTERM, SIGINT and `atexit` use the same path. `os._exit()`
+and fatal signals cannot run Python cleanup.
 
 Envelopes post to `/api/<project>/envelope/` with
 `Accept: application/x-strelton-envelope` and the DSN key in

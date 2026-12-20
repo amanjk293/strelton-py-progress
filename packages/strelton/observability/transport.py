@@ -669,11 +669,17 @@ class Transport:
     ) -> None:
         pending = int(stats["pending"])
         spool_events = int(stats["spool_events"])
+        spool_corrupt = int(stats.get("spool_corrupt", 0))
         durable_events = min(pending, spool_events) if self._spool_explicit else 0
         result["durable"] = pending == 0 or durable_events >= pending
         result["memory_only"] = max(0, pending - durable_events)
+        result["spool_corrupt"] = spool_corrupt
+        result["unrecoverable"] = spool_corrupt
         result["lossless"] = (
-            stats["dropped"] == 0 and stats["rejected"] == 0 and result["memory_only"] == 0
+            stats["dropped"] == 0
+            and stats["rejected"] == 0
+            and result["memory_only"] == 0
+            and spool_corrupt == 0
         )
 
     def _flush_at_exit_report(self, deadline: Optional[float]) -> dict[str, Any]:
@@ -707,12 +713,16 @@ class Transport:
 
     def _spool_stats(self) -> dict[str, int]:
         if self._spool is None:
-            return {"events": 0, "bytes": 0}
+            return {"events": 0, "bytes": 0, "corrupt": 0}
         try:
             stats = self._spool.stats()
         except Exception:
-            return {"events": 0, "bytes": 0}
-        return {"events": int(stats["events"]), "bytes": int(stats["bytes"])}
+            return {"events": 0, "bytes": 0, "corrupt": 0}
+        return {
+            "events": int(stats["events"]),
+            "bytes": int(stats["bytes"]),
+            "corrupt": int(stats.get("corrupt", 0)),
+        }
 
     def _drain_handoff_to_spool(self, deadline: Optional[float]) -> int:
         handoff = self._spool_handoff
@@ -852,9 +862,16 @@ class Transport:
         result["rejected"] = stats["rejected"]
         result["pending"] = stats["pending"]
         result["spool_events"] = stats["spool_events"]
+        result["spool_corrupt"] = stats["spool_corrupt"]
+        result["unrecoverable"] = stats["unrecoverable"]
         result["durable"] = unsaved == 0 and (stats["pending"] == 0 or self._spool_explicit)
         result["memory_only"] = unsaved
-        result["lossless"] = stats["dropped"] == 0 and stats["rejected"] == 0 and unsaved == 0
+        result["lossless"] = (
+            stats["dropped"] == 0
+            and stats["rejected"] == 0
+            and unsaved == 0
+            and stats["spool_corrupt"] == 0
+        )
         result["stopped"] = True
         self._close_connections()
         return result
@@ -964,8 +981,16 @@ class Transport:
             with self._queue.mutex:
                 queued_payloads = [item[2] for item in self._queue.queue]
             queue_bytes = sum(_payload_size(payload) for payload in queued_payloads)
-            total = self._generated + self._spool_recovered
-            accounted = self._sent + self._dropped + self._rejected + self._filtered + pending
+            corrupt = spool["corrupt"]
+            total = self._generated + self._spool_recovered + corrupt
+            accounted = (
+                self._sent
+                + self._dropped
+                + self._rejected
+                + self._filtered
+                + pending
+                + corrupt
+            )
             unaccounted = total - accounted
             result = {
                 "generated": self._generated,
@@ -986,6 +1011,7 @@ class Transport:
                     "queue_bytes": queue_bytes,
                     "spool_bytes": spool["bytes"],
                     "spool_events": spool_events,
+                    "spool_corrupt": corrupt,
                     "at_exit": at_exit,
                 },
                 "at_exit": at_exit,
@@ -995,6 +1021,8 @@ class Transport:
                 "spool_events": spool_events,
                 "spool_in_flight": self._spool_in_flight,
                 "spool_bytes": spool["bytes"],
+                "spool_corrupt": corrupt,
+                "unrecoverable": corrupt,
                 "spool_handoff": handoff_depth,
                 "spool_handoff_dropped": self._spool_handoff_dropped,
                 "remaining": pending,
@@ -1104,6 +1132,7 @@ class Transport:
         elif (
             result["dropped"]
             or result["spool_events"]
+            or result["spool_corrupt"]
             or result["failed"]
             or result["queue_rejected"]
         ):
@@ -1326,6 +1355,7 @@ class Transport:
             except Exception:
                 return False
             if not items:
+                self._maybe_idle()
                 return False
             self._record_batch(len(items), "spool")
             with self._lock:
