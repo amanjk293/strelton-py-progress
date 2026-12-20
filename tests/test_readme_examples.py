@@ -49,3 +49,11 @@ def test_package_readme_matches_root() -> None:
     assert PACKAGE_README.read_text(encoding="utf-8") == README.read_text(
         encoding="utf-8"
     )
+
+
+def test_readme_images_use_repository_assets() -> None:
+    text = README.read_text(encoding="utf-8")
+    assert "data:image/svg+xml;base64," not in text
+    for name in ("logo-dark.svg", "logo-light.svg", "hero.svg"):
+        assert (ROOT / "docs" / "assets" / name).is_file()
+        assert f"/docs/assets/{name}" in text
