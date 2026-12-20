@@ -301,3 +301,102 @@ def test_simultaneous_spool_acquisition_has_one_owner(tmp_path: Path) -> None:
         outcomes.append(stdout.strip())
     assert outcomes.count("owner") == 1
     assert outcomes.count("blocked") == contenders - 1
+
+
+_MULTI_DELIVERY_CRASH_CHILD = r"""
+import sys
+
+from strelton.observability.transport import Transport, TransportConfig
+
+count = int(sys.argv[3])
+transport = Transport(
+    TransportConfig(
+        endpoint=sys.argv[1],
+        mode="thread",
+        spool_dir=sys.argv[2],
+        spool_fsync=True,
+        wire_format="event",
+        compress=False,
+        batch_size=5,
+        max_retries=0,
+        workers=1,
+        max_queue=100,
+        timeout=10.0,
+    )
+)
+for index in range(count):
+    assert transport._spool_event({"event_id": f"delivery-{index:03d}", "message": "crash"})
+print("spooled", flush=True)
+transport.flush(30.0)
+raise SystemExit(2)
+"""
+
+
+def test_sigkill_during_multi_event_delivery_replays_every_spooled_event(
+    tmp_path: Path,
+) -> None:
+    spool = tmp_path / "spool"
+    spool.mkdir()
+    count = 20
+    env = _child_env()
+
+    with _Sink(delay=2.0) as sink:
+        child = subprocess.Popen(
+            [
+                sys.executable,
+                "-c",
+                _MULTI_DELIVERY_CRASH_CHILD,
+                sink.endpoint,
+                str(spool),
+                str(count),
+            ],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        assert _DelayedSink.received.wait(10.0), "server did not receive the first batch"
+        os.kill(child.pid, signal.SIGKILL)
+        stdout, stderr = child.communicate(timeout=10)
+        assert child.returncode == -signal.SIGKILL, (child.returncode, stdout, stderr)
+        accepted_before_crash = {json.loads(body)["event_id"] for body in _DelayedSink.bodies}
+
+    queue = DiskQueue(str(spool))
+    persisted = [item.payload["event_id"] for item in queue.peek(100)]
+    queue.close()
+    assert persisted == [f"delivery-{index:03d}" for index in range(count)]
+    assert accepted_before_crash
+    assert accepted_before_crash <= set(persisted)
+
+    with _Sink() as replay:
+        transport = Transport(
+            TransportConfig(
+                endpoint=replay.endpoint,
+                mode="thread",
+                spool_dir=str(spool),
+                spool_fsync=True,
+                wire_format="event",
+                compress=False,
+                batch_size=5,
+                max_retries=0,
+                workers=1,
+            )
+        )
+        try:
+            report = transport.flush_report(30.0)
+            stats = transport.stats()
+        finally:
+            transport.close(1.0)
+        replayed = [event["event_id"] for event in replay.events]
+
+    assert set(replayed) == set(persisted)
+    assert len(replayed) == len(set(replayed)) == count
+    assert accepted_before_crash <= set(replayed)
+    assert accepted_before_crash | set(replayed) == set(persisted)
+    assert report["delivered"] == count
+    assert report["pending"] == 0
+    assert report["dropped"] == 0
+    assert report["unrecoverable"] == 0
+    assert report["balanced"] is True
+    assert stats["spool_recovered"] == count
+    assert stats["spool_events"] == 0
