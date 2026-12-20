@@ -266,3 +266,42 @@ def test_spooled_payloads_are_redacted(tmp_path) -> None:
     assert PASSWORD.encode() not in raw
     assert TOKEN.encode() not in raw
     assert b"[Filtered]" in raw
+
+
+def _capture_structural_ids_to_wire() -> bytes:
+    with _WireSink() as sink:
+        assert strelton.init(
+            dsn=sink.endpoint,
+            mode="inline",
+            compress=False,
+            batch_size=1,
+            strict=True,
+        )
+        try:
+            strelton.set_extra("span_id", "5792619244176275")
+            strelton.set_extra("trace_id", "12345678901234567890123456789012")
+            strelton.set_extra("request_id", f"token={TOKEN}")
+            strelton.capture_message("structural ids")
+            strelton.flush(2.0)
+        finally:
+            strelton.close(0.5)
+        bodies = sink.bodies
+    assert bodies, "the sink received no wire payload"
+    return b"".join(bodies)
+
+
+def test_wire_payload_keeps_valid_structural_ids_and_redacts_invalid_values() -> None:
+    raw = _capture_structural_ids_to_wire()
+    assert b"5792619244176275" in raw
+    assert b"12345678901234567890123456789012" in raw
+    assert TOKEN.encode() not in raw
+    assert b"[Filtered]" in raw
+
+
+def test_secret_under_value_safe_key_is_collected_for_whole_payload_scan() -> None:
+    secret = "supersecretvalue123"
+    cleaned = Redactor(RedactionPolicy(entropy=False)).redact(
+        {"sdk": {"token": secret}, "message": f"value {secret}"}
+    )
+    assert cleaned["sdk"]["token"] == "[Filtered]"
+    assert secret not in cleaned["message"]

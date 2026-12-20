@@ -39,6 +39,18 @@ def test_structural_event_keys_are_not_treated_as_denied_keys():
     }
 
 
+def test_telemetry_identifiers_survive_redaction_even_when_numeric():
+    redactor = Redactor(RedactionPolicy())
+    payload = {
+        "event_id": "12345678901234567890123456789012",
+        "span_id": "5792619244176275",
+        "parent_span_id": "1234567890123456",
+        "trace_id": "12345678901234567890123456789012",
+        "request_id": "12345678901234567890123456789012",
+    }
+    assert redactor.redact(payload) == payload
+
+
 def test_ifsc_with_single_digit_is_redacted():
     redactor = Redactor(RedactionPolicy(entropy=False))
     assert redactor.redact("HDFC0ABCDEF") == "[Filtered]"
@@ -124,3 +136,56 @@ def test_int_subclass_is_preserved() -> None:
 
     redactor = Redactor(RedactionPolicy(entropy=False))
     assert redactor.redact(Count(7)) == 7
+
+
+def test_structural_ids_survive_nested_payloads_and_mixed_casing():
+    redactor = Redactor(RedactionPolicy())
+    payload = {
+        "contexts": {
+            "trace": {
+                "trace_id": "12345678901234567890123456789012",
+                "TraceId": "12345678901234567890123456789012",
+                "span_id": "5792619244176275",
+                "replay_id": "9876543210987654",
+            }
+        },
+        "span_id": ["5792619244176275", "1234567890123456"],
+    }
+    assert redactor.redact(payload) == payload
+
+
+def test_structural_key_does_not_bypass_nested_secret_redaction():
+    redactor = Redactor(RedactionPolicy())
+    token = "ghp_" + "A" * 36
+    result = redactor.redact(
+        {
+            "request_id": {
+                "token": token,
+                "message": f"authorization token={token}",
+            }
+        }
+    )
+    assert result["request_id"]["token"] == "[Filtered]"
+    assert token not in result["request_id"]["message"]
+
+
+def test_invalid_structural_identifier_is_still_scanned():
+    redactor = Redactor(RedactionPolicy())
+    token = "ghp_" + "A" * 36
+    for value in (
+        f"token={token}",
+        f"prefix{token}",
+        "xAKIAIOSFODNN7EXAMPLE",
+        "password=hunter2",
+    ):
+        result = redactor.redact({"request_id": value})
+        assert token not in result["request_id"]
+        assert "hunter2" not in result["request_id"]
+
+
+def test_structural_identifier_length_is_bounded():
+    redactor = Redactor(RedactionPolicy())
+    value = "a" * 5000
+    result = redactor.redact({"trace_id": value})
+    assert len(result["trace_id"]) < len(value)
+    assert result["trace_id"].endswith("...[truncated]")

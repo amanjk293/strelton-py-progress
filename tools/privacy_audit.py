@@ -50,6 +50,9 @@ SECRETS = {
 def _corpus() -> dict[str, Any]:
     return {
         "event_id": "audit-event",
+        "span_id": "5792619244176275",
+        "trace_id": "12345678901234567890123456789012",
+        "request_id": "12345678901234567890123456789012",
         "type": "ValueError",
         "message": f"login failed password={SECRETS['password']} token={SECRETS['token']}",
         "level": "error",
@@ -136,9 +139,16 @@ def audit() -> dict[str, Any]:
         for name, secret in SECRETS.items()
         if re.search(re.escape(secret), serialized, re.I)
     ]
+    structural_ids = {
+        "event_id": "audit-event",
+        "span_id": "5792619244176275",
+        "trace_id": "12345678901234567890123456789012",
+        "request_id": "12345678901234567890123456789012",
+    }
+    structural_ok = all(redacted.get(key) == value for key, value in structural_ids.items())
     return {
         "schema": "strelton-privacy-audit/1",
-        "passed": not leaked,
+        "passed": not leaked and structural_ok,
         "leaked": leaked,
         "redaction_stats": stats,
         "fields_scanned": len(_walk(_corpus())),
@@ -153,6 +163,7 @@ def audit() -> dict[str, Any]:
             "tags": SECRETS["aws"] not in serialized,
             "attachments": SECRETS["private_key"] not in serialized,
             "spans": SECRETS["bearer"] not in serialized,
+            "structural_ids": structural_ok,
         },
     }
 

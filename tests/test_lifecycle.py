@@ -231,3 +231,32 @@ assert marker.read_text(encoding="utf-8") == "ok"
         timeout=20,
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_signal_handler_opt_out_leaves_sigterm_to_the_server() -> None:
+    script = """
+import signal
+import sys
+import strelton
+
+
+def handler(signum, frame):
+    pass
+
+
+signal.signal(signal.SIGTERM, handler)
+strelton.init(dsn=sys.argv[1], dry_run=True)
+print(signal.getsignal(signal.SIGTERM) is handler)
+strelton.close()
+"""
+    env = _environment()
+    env["STRELTON_DISABLE_SIGNAL_HANDLERS"] = "1"
+    result = subprocess.run(
+        [sys.executable, "-c", script, "https://public@example.test/1"],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=20,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "True"

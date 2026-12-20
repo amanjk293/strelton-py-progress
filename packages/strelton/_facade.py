@@ -439,6 +439,8 @@ def _install_lifecycle_handlers() -> None:
     if not _FORK_HANDLER_INSTALLED:
         install_fork_handler(_after_fork)
         _FORK_HANDLER_INSTALLED = True
+    if os.environ.get("STRELTON_DISABLE_SIGNAL_HANDLERS", "").lower() in {"1", "true", "yes"}:
+        return
     if _SIGNALS_INSTALLED or threading.current_thread() is not threading.main_thread():
         return
     for name in ("SIGTERM", "SIGINT"):
