@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 REFERENCE = ROOT / "docs" / "reference"
 
 FIELD_ENV = {
+    "queue_dir": "`STRELTON_QUEUE_DIR` or `STRELTON_SPOOL`",
     "connection": "`STRELTON_DSN` or `STRELTON_KEY`",
     "tracing_enabled": "`STRELTON_TRACING` or `STRELTON_TRACING_ENABLED`",
     "environment_source": "derived",
@@ -35,6 +36,7 @@ FIELD_MEANING = {
     "log_level": "SDK log level",
     "process_model": "Delivery process model",
     "queue_dir": "Disk queue directory",
+    "spool_per_pid": "Give each process its own subdirectory under `queue_dir`",
     "importtime_path": "Import-time report path",
     "host_agent_socket": "Host agent socket path",
     "tunnel": "Relay tunnel identifier",

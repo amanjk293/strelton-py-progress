@@ -101,6 +101,7 @@ _KNOWN_INIT_OPTIONS = frozenset(
         "dedupe_max_entries",
         "redaction_enabled",
         "queue_dir",
+        "spool_per_pid",
         "base_backoff",
         "adaptive_batching",
         "adaptive_hysteresis",
@@ -159,6 +160,7 @@ _INIT_OPTION_ENV: dict[str, str] = {
     "dedupe_max_entries": "STRELTON_DEDUPE_MAX_ENTRIES",
     "redaction_enabled": "STRELTON_REDACTION_ENABLED",
     "queue_dir": "STRELTON_QUEUE_DIR",
+    "spool_per_pid": "STRELTON_SPOOL_PER_PID",
     "queue_encoding": "STRELTON_QUEUE_ENCODING",
     "queue_compact_after": "STRELTON_QUEUE_COMPACT_AFTER",
     "queue_compact_min_bytes": "STRELTON_QUEUE_COMPACT_MIN_BYTES",
@@ -221,6 +223,7 @@ _BOOLEAN_OPTIONS = frozenset(
         "compress",
         "client_reports",
         "spool_fsync",
+        "spool_per_pid",
         "spool_on_overflow",
         "default_integrations",
         "auto_instrument",
@@ -379,8 +382,8 @@ _INIT_ATTEMPTS = 0
 _DUPLICATE_INITS = 0
 _SIGNAL_HANDLERS: dict[int, Any] = {}
 _SIGNALS_INSTALLED = False
-_DEFERRED_CLOSE: contextvars.ContextVar[Optional[list[Optional[float]]]] = (
-    contextvars.ContextVar("strelton_deferred_close", default=None)
+_DEFERRED_CLOSE: contextvars.ContextVar[Optional[list[Optional[float]]]] = contextvars.ContextVar(
+    "strelton_deferred_close", default=None
 )
 _FORK_HANDLER_INSTALLED = False
 
@@ -716,9 +719,7 @@ def _init_impl(
         transport_options["adaptive_immediate_depth"] = int(
             env["STRELTON_ADAPTIVE_IMMEDIATE_DEPTH"]
         )
-    if "adaptive_hysteresis" not in transport_options and env.get(
-        "STRELTON_ADAPTIVE_HYSTERESIS"
-    ):
+    if "adaptive_hysteresis" not in transport_options and env.get("STRELTON_ADAPTIVE_HYSTERESIS"):
         transport_options["adaptive_hysteresis"] = int(env["STRELTON_ADAPTIVE_HYSTERESIS"])
     if "reuse_connections" not in transport_options and env.get("STRELTON_REUSE_CONNECTIONS"):
         transport_options["reuse_connections"] = _truthy(env["STRELTON_REUSE_CONNECTIONS"])
@@ -740,6 +741,7 @@ def _init_impl(
             key=connection.key,
             mode=selected,
             spool_dir=config.queue_dir,
+            spool_per_pid=config.spool_per_pid,
             **transport_options,
         )
     )
@@ -771,6 +773,7 @@ def _init_impl(
         if config.breadcrumbs_logging
         else None
     )
+
     def _replay_option(name: str, default: Any) -> Any:
         value = options.get(name)
         if value is None:
@@ -1301,6 +1304,18 @@ def get_current_span(scope: Optional[Any] = None) -> Any:
     from .observability.tracing import current_span
 
     return current_span()
+
+
+def capture_trace_context() -> Any:
+    from .observability.tracing import capture_trace_context as _capture
+
+    return _capture()
+
+
+def trace_context_from_otel(span_context: Any) -> Any:
+    from .observability.tracing import trace_context_from_otel as _from_otel
+
+    return _from_otel(span_context)
 
 
 def get_traceparent() -> Optional[str]:
@@ -2285,6 +2300,7 @@ __all__ = [
     "capture_message",
     "capture_replay",
     "capture_replay_event",
+    "capture_trace_context",
     "clear_breadcrumbs",
     "clear_dedupe",
     "close",
@@ -2332,5 +2348,6 @@ __all__ = [
     "start_session",
     "stats",
     "stop_replay",
+    "trace_context_from_otel",
     "withdraw_consent",
 ]

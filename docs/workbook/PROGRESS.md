@@ -300,3 +300,13 @@ The Hug adapter is included, but there is no `strelton[hug]` extra: Hug pins Fal
 | P-213 | Characterize the at-least-once replay window after receiver acceptance and document the `event_id` deduplication contract | done | `tests/test_crash_recovery.py`, `README.md` |
 | P-214 | Document best-effort, at-least-once and durable delivery modes and their fsync guarantees | done | `README.md`, `packages/strelton/README.md` |
 | P-215 | Lock explicit spool directories so a second process cannot write the same queue, and cover repeated init/close plus partial-batch shutdown | done | `packages/strelton/observability/diskqueue.py`, `packages/strelton/observability/transport.py`, `tests/test_crash_recovery.py`, `tests/test_lifecycle.py` |
+
+## Wave 1.6.2 — Crash safety, multi-process durability and tracing foundations
+
+| Item | Description | Status | Evidence |
+|---|---|---|---|
+| P-216 | Add per-process spool directories with `spool_per_pid`, the `STRELTON_SPOOL` alias and `STRELTON_SPOOL_PER_PID` | done | `packages/strelton/core/config.py`, `packages/strelton/observability/transport.py`, `tests/test_multiprocess_durability.py` |
+| P-217 | Cover SIGKILL during spool writes, disk-full spooling, competing spool locks and worker-specific recovery with exact persisted/replayed counts | done | `tests/test_crash_recovery.py`, `tests/test_multiprocess_durability.py` |
+| P-218 | Add a repeated cross-version benchmark harness and record five-run medians for 1.5.9, 1.6.0 and 1.6.1 | done | `tools/bench_release_compare.py`, `tools/bench_release_worker.py` |
+| P-219 | Add thread and queue trace-context capture and OpenTelemetry `SpanContext` conversion | done | `packages/strelton/observability/tracing.py`, `tests/test_trace_propagation.py` |
+| P-220 | Validate W3C/B3 propagation, parent-child relationships, async tasks, thread hand-off, sampling and OTel conversion | done | `tests/test_trace_propagation.py` |

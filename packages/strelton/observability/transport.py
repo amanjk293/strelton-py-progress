@@ -71,6 +71,7 @@ class TransportConfig:
     compress: bool = True
     wire_format: str = "envelope"
     spool_dir: str = ""
+    spool_per_pid: bool = False
     spool_max_events: int = 100000
     spool_max_bytes: int = 100 * 1024 * 1024
     spool_fsync: bool = False
@@ -237,9 +238,12 @@ class Transport:
             import tempfile
 
             self._config.spool_dir = tempfile.mkdtemp(prefix="strelton-spool-")
+        spool_dir = self._config.spool_dir
+        if spool_dir and self._config.spool_per_pid:
+            spool_dir = os.path.join(spool_dir, str(os.getpid()))
         try:
             self._spool = DiskQueue(
-                self._config.spool_dir,
+                spool_dir,
                 max_events=self._config.spool_max_events,
                 max_bytes=self._config.spool_max_bytes,
                 fsync=self._config.spool_fsync,
@@ -991,12 +995,7 @@ class Transport:
             corrupt = spool["corrupt"]
             total = self._generated + self._spool_recovered + corrupt
             accounted = (
-                self._sent
-                + self._dropped
-                + self._rejected
-                + self._filtered
-                + pending
-                + corrupt
+                self._sent + self._dropped + self._rejected + self._filtered + pending + corrupt
             )
             unaccounted = total - accounted
             result = {
@@ -1194,9 +1193,7 @@ class Transport:
         if not self._config.adaptive_batching:
             return self._config.batch_size, self._config.batch_window
         candidate = (
-            "immediate"
-            if self._queue.qsize() <= self._config.adaptive_immediate_depth
-            else "batch"
+            "immediate" if self._queue.qsize() <= self._config.adaptive_immediate_depth else "batch"
         )
         if candidate == self._adaptive_mode:
             self._adaptive_streak = 0
@@ -1240,11 +1237,7 @@ class Transport:
         batch = [event]
         stopped = False
         deadline = time.monotonic() + window if window > 0 else 0.0
-        while (
-            len(batch) < limit
-            and not self._rate_limit_active()
-            and not self._breaker_open()
-        ):
+        while len(batch) < limit and not self._rate_limit_active() and not self._breaker_open():
             try:
                 if deadline:
                     remaining = deadline - time.monotonic()
@@ -1859,9 +1852,7 @@ class Transport:
             self._last_retry_after = retry_after
         return False, retry_after, _retryable_status(status), status
 
-    def _persistent_connection(
-        self, endpoint: str
-    ) -> tuple[http.client.HTTPConnection, str]:
+    def _persistent_connection(self, endpoint: str) -> tuple[http.client.HTTPConnection, str]:
         parsed = urllib.parse.urlsplit(endpoint)
         scheme = parsed.scheme.lower()
         host = parsed.hostname or ""
