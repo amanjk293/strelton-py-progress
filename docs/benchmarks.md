@@ -7,6 +7,7 @@ thresholds live in `docs/benchmarks/baseline.json`.
 ## Release-to-release comparisons
 
 - [1.6.0 / 1.6.1 / 1.6.3 controlled comparison](benchmarks/release-compare-1.6.0-1.6.3.md)
+- [1.6.3 / 1.6.4 controlled comparison](benchmarks/release-compare-1.6.3-1.6.4.md)
 
 | When | Commit | Python | Capture p50 | Capture p99 | Capture p99.9 | Import p99 | Init p99 | Exception bytes | Throughput | RSS growth | Result |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|

@@ -310,3 +310,13 @@ The Hug adapter is included, but there is no `strelton[hug]` extra: Hug pins Fal
 | P-218 | Add a repeated cross-version benchmark harness and record five-run medians for 1.5.9, 1.6.0 and 1.6.1 | done | `tools/bench_release_compare.py`, `tools/bench_release_worker.py` |
 | P-219 | Add thread and queue trace-context capture and OpenTelemetry `SpanContext` conversion | done | `packages/strelton/observability/tracing.py`, `tests/test_trace_propagation.py` |
 | P-220 | Validate W3C/B3 propagation, parent-child relationships, async tasks, thread hand-off, sampling and OTel conversion | done | `tests/test_trace_propagation.py` |
+
+## Wave 1.6.5 — Post-retest tracing and delivery hardening
+
+| Item | Description | Status | Evidence |
+|---|---|---|---|
+| P-221 | Prove W3C/B3 propagation across a real process boundary, including tracestate, baggage, sampling, parent-child spans and spawned-process hand-off | done | `tests/test_trace_cross_service.py`, `packages/strelton/observability/tracing.py` |
+| P-222 | Harden trace IDs, span IDs and tracestate: reject non-hex/zero values, normalize 16-character B3 IDs, strip CR/LF and cap tracestate, and suppress malformed headers and links | done | `packages/strelton/observability/tracing.py`, `tests/test_trace_propagation.py` |
+| P-223 | Cover Flask and ASGI incoming trace continuation, unsampled propagation, concurrent request-scope isolation and B3/OpenTelemetry compatibility | done | `tests/test_framework_request_isolation.py`, `tests/test_trace_propagation.py` |
+| P-224 | Kill a process during multi-event delivery and prove every spooled event survives and replays without missing event IDs | done | `tests/test_crash_recovery_matrix.py` |
+| P-225 | Reproduce the V4 throughput claim under ten alternating fresh-process rounds and record the controlled 1.6.3/1.6.4 comparison | done | `docs/benchmarks/release-compare-1.6.3-1.6.4.md`, `docs/benchmarks/release-compare-1.6.3-1.6.4.json` |

@@ -237,9 +237,7 @@ def test_trace_context_can_become_a_span_link() -> None:
 def test_span_links_are_validated_and_capped() -> None:
     events: list[dict[str, Any]] = []
     _init(events)
-    links: list[dict[str, Any]] = [
-        {"trace_id": "not-a-trace", "span_id": "00f067aa0ba902b7"}
-    ]
+    links: list[dict[str, Any]] = [{"trace_id": "not-a-trace", "span_id": "00f067aa0ba902b7"}]
     links.extend(
         {
             "trace_id": f"{index:032x}",
@@ -279,9 +277,7 @@ def test_w3c_traceparent_requires_32_character_trace_id() -> None:
 
 
 def test_baggage_properties_are_ignored() -> None:
-    traceparent = (
-        "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
-    )
+    traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
     context = tracing.continue_trace(
         {
             "traceparent": traceparent,
@@ -331,3 +327,91 @@ def test_http_instrumentation_injects_w3c_headers_for_cross_service_use() -> Non
         server.shutdown()
         server.server_close()
         thread.join(timeout=5.0)
+
+
+def test_trace_context_normalizes_16_character_ids_and_sanitizes_tracestate() -> None:
+    context = strelton.TraceContext(
+        trace_id="1" * 16,
+        parent_span_id="2" * 16,
+        tracestate="vendor=value\r\ninjected=1" + "x" * 600,
+    )
+    headers = context.to_headers()
+    assert headers["traceparent"] == f"00-{'0' * 16}{'1' * 16}-{'2' * 16}-01"
+    assert "\r" not in headers["tracestate"]
+    assert "\n" not in headers["tracestate"]
+    assert len(headers["tracestate"]) == 512
+    assert context.as_link()["trace_id"] == f"{'0' * 16}{'1' * 16}"
+
+
+def test_invalid_trace_context_does_not_emit_headers_or_links() -> None:
+    context = strelton.TraceContext(trace_id="not-a-trace", parent_span_id="not-a-span")
+    assert context.to_headers() == {}
+    assert context.as_link() == {}
+
+
+def test_b3_and_span_links_reject_zero_and_non_hex_ids() -> None:
+    assert tracing.continue_trace({"b3": f"{'0' * 32}-{'0' * 16}-1"}) is None
+    events: list[dict[str, Any]] = []
+    _init(events)
+    try:
+        with strelton.start_span(
+            "invalid-link",
+            op="test",
+            links=[{"trace_id": "z" * 32, "span_id": "1" * 16}],
+        ) as span:
+            assert span.links == []
+    finally:
+        strelton.close(5.0)
+
+
+def test_remote_16_character_context_is_normalized_when_parenting() -> None:
+    events: list[dict[str, Any]] = []
+    _init(events)
+    remote = strelton.TraceContext(trace_id="1" * 16, parent_span_id="2" * 16)
+    try:
+        with strelton.start_span("normalized-child", op="test", trace_context=remote) as child:
+            assert child.trace_id == f"{'0' * 16}{'1' * 16}"
+            assert child.parent_span_id == "2" * 16
+            headers = tracing.propagation_headers(child)
+            assert headers["traceparent"] == f"00-{child.trace_id}-{child.span_id}-01"
+    finally:
+        strelton.close(5.0)
+
+
+def test_opentelemetry_span_context_object_is_accepted() -> None:
+    class SpanContext:
+        is_valid = True
+        trace_id = 0x4BF92F3577B34DA6A3CE929D0E0E4736
+        span_id = 0x00F067AA0BA902B7
+        trace_flags = 1
+        trace_state = "vendor=value"
+
+    context = strelton.trace_context_from_otel(SpanContext())
+    assert context is not None
+    assert context.trace_id == "4bf92f3577b34da6a3ce929d0e0e4736"
+    assert context.parent_span_id == "00f067aa0ba902b7"
+    assert context.sampled is True
+    assert context.tracestate == "vendor=value"
+
+    SpanContext.is_valid = False
+    assert strelton.trace_context_from_otel(SpanContext()) is None
+
+
+def test_b3_single_and_multi_header_forms_are_accepted() -> None:
+    single = tracing.continue_trace({"b3": f"{'1' * 16}-{'2' * 16}-1"})
+    assert single is not None
+    assert single.trace_id == f"{'0' * 16}{'1' * 16}"
+    assert single.parent_span_id == "2" * 16
+    assert single.sampled is True
+
+    multi = tracing.continue_trace(
+        {
+            "x-b3-traceid": "4bf92f3577b34da6a3ce929d0e0e4736",
+            "x-b3-spanid": "00f067aa0ba902b7",
+            "x-b3-sampled": "0",
+        }
+    )
+    assert multi is not None
+    assert multi.trace_id == "4bf92f3577b34da6a3ce929d0e0e4736"
+    assert multi.parent_span_id == "00f067aa0ba902b7"
+    assert multi.sampled is False

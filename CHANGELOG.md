@@ -8,7 +8,24 @@ Entries are newest first and describe work landed in this repository.
 
 ## Unreleased
 
-No unreleased changes.
+### Added
+
+- Cross-process HTTP coverage proves `traceparent`, `tracestate` and `baggage`
+  survive a real request and that the receiving framework span keeps the
+  remote trace ID, parent span ID and sampling decision.
+- A SIGKILL-during-delivery test proves every spooled event is replayed after
+  an unacknowledged batch.
+- Concurrent Flask request-scope isolation coverage.
+
+### Fixed
+
+- Trace IDs and span IDs must be hexadecimal and non-zero before they are
+  accepted from links, B3 headers or user-provided contexts.
+- 16-character B3 trace IDs are normalized to 32 characters before W3C
+  propagation.
+- `tracestate` values have CR/LF removed and are capped at 512 characters.
+- Invalid `TraceContext` values produce no propagation headers or span links
+  instead of emitting malformed identifiers.
 
 ## [1.6.4] - 2026-12-20
 
