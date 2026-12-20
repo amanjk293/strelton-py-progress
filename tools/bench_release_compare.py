@@ -59,7 +59,7 @@ def _summary(runs: list[dict[str, Any]]) -> dict[str, Any]:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--versions", nargs="+", default=["1.5.9", "1.6.0", "1.6.1", "1.6.2.post1"])
+    parser.add_argument("--versions", nargs="+", default=["1.5.9", "1.6.0", "1.6.1", "1.6.3"])
     parser.add_argument("--runs", type=int, default=5)
     parser.add_argument("--events", type=int, default=5_000)
     parser.add_argument("--workers", type=int, default=2)

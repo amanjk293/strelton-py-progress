@@ -87,7 +87,7 @@ def _run_one(raiser: Callable[[], None], *, profile: str) -> dict[str, Any]:
         dry_run=True,
         handler=events.append,
         profile=profile,
-        release="1.6.2.post1",
+        release="1.6.3",
         environment="blind-debug",
         max_breadcrumbs=100,
         strict=True,
@@ -189,7 +189,7 @@ def _scenarios() -> list[tuple[str, Callable[[], None], Callable[[dict[str, Any]
         (
             "release_context",
             _raise_with_release,
-            lambda event: event.get("release") == "1.6.2.post1"
+            lambda event: event.get("release") == "1.6.3"
             and event.get("environment") == "blind-debug"
             and isinstance(event.get("contexts"), dict),
         ),
