@@ -237,9 +237,7 @@ def test_trace_context_can_become_a_span_link() -> None:
 def test_span_links_are_validated_and_capped() -> None:
     events: list[dict[str, Any]] = []
     _init(events)
-    links: list[dict[str, Any]] = [
-        {"trace_id": "not-a-trace", "span_id": "00f067aa0ba902b7"}
-    ]
+    links: list[dict[str, Any]] = [{"trace_id": "not-a-trace", "span_id": "00f067aa0ba902b7"}]
     links.extend(
         {
             "trace_id": f"{index:032x}",
@@ -279,9 +277,7 @@ def test_w3c_traceparent_requires_32_character_trace_id() -> None:
 
 
 def test_baggage_properties_are_ignored() -> None:
-    traceparent = (
-        "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
-    )
+    traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
     context = tracing.continue_trace(
         {
             "traceparent": traceparent,
@@ -331,3 +327,52 @@ def test_http_instrumentation_injects_w3c_headers_for_cross_service_use() -> Non
         server.shutdown()
         server.server_close()
         thread.join(timeout=5.0)
+
+
+def test_trace_context_normalizes_16_character_ids_and_sanitizes_tracestate() -> None:
+    context = strelton.TraceContext(
+        trace_id="1" * 16,
+        parent_span_id="2" * 16,
+        tracestate="vendor=value\r\ninjected=1" + "x" * 600,
+    )
+    headers = context.to_headers()
+    assert headers["traceparent"] == f"00-{'0' * 16}{'1' * 16}-{'2' * 16}-01"
+    assert "\r" not in headers["tracestate"]
+    assert "\n" not in headers["tracestate"]
+    assert len(headers["tracestate"]) == 512
+    assert context.as_link()["trace_id"] == f"{'0' * 16}{'1' * 16}"
+
+
+def test_invalid_trace_context_does_not_emit_headers_or_links() -> None:
+    context = strelton.TraceContext(trace_id="not-a-trace", parent_span_id="not-a-span")
+    assert context.to_headers() == {}
+    assert context.as_link() == {}
+
+
+def test_b3_and_span_links_reject_zero_and_non_hex_ids() -> None:
+    assert tracing.continue_trace({"b3": f"{'0' * 32}-{'0' * 16}-1"}) is None
+    events: list[dict[str, Any]] = []
+    _init(events)
+    try:
+        with strelton.start_span(
+            "invalid-link",
+            op="test",
+            links=[{"trace_id": "z" * 32, "span_id": "1" * 16}],
+        ) as span:
+            assert span.links == []
+    finally:
+        strelton.close(5.0)
+
+
+def test_remote_16_character_context_is_normalized_when_parenting() -> None:
+    events: list[dict[str, Any]] = []
+    _init(events)
+    remote = strelton.TraceContext(trace_id="1" * 16, parent_span_id="2" * 16)
+    try:
+        with strelton.start_span("normalized-child", op="test", trace_context=remote) as child:
+            assert child.trace_id == f"{'0' * 16}{'1' * 16}"
+            assert child.parent_span_id == "2" * 16
+            headers = tracing.propagation_headers(child)
+            assert headers["traceparent"] == f"00-{child.trace_id}-{child.span_id}-01"
+    finally:
+        strelton.close(5.0)

@@ -9,7 +9,7 @@ import pytest
 import strelton
 
 
-def _wsgi_call(app: Any, path: str) -> int:
+def _wsgi_call(app: Any, path: str, *, headers: dict[str, str] | None = None) -> int:
     from wsgiref.util import setup_testing_defaults
 
     environ = {
@@ -18,6 +18,8 @@ def _wsgi_call(app: Any, path: str) -> int:
         "QUERY_STRING": "",
         "wsgi.input": io.BytesIO(b""),
     }
+    for key, value in (headers or {}).items():
+        environ["HTTP_" + key.upper().replace("-", "_")] = value
     setup_testing_defaults(environ)
     status: dict[str, str] = {}
 
@@ -79,3 +81,90 @@ def test_concurrent_flask_requests_do_not_share_request_scope() -> None:
         assert event["user"]["id"] == name
         assert event["tags"]["tenant_id"] == name
         assert event["contexts"]["tenant"]["name"] == f"Tenant {name}"
+
+
+def test_flask_request_continues_incoming_trace_context() -> None:
+    flask = pytest.importorskip("flask")
+    from strelton.integrations.frameworks import flask_instrument
+
+    app = flask.Flask(__name__)
+
+    @app.route("/checkout")
+    def checkout() -> str:
+        return "ok"
+
+    events: list[dict[str, Any]] = []
+    instrumented = flask_instrument(app, handler=events.append, tracing=True)
+    assert strelton.init(
+        dsn="https://bra_test_" + "f" * 24 + "@localhost/1",
+        dry_run=True,
+        handler=events.append,
+        tracing=True,
+        traces_sample_rate=1.0,
+        default_integrations=False,
+    )
+    trace_id = "4bf92f3577b34da6a3ce929d0e0e4736"
+    parent_span_id = "00f067aa0ba902b7"
+    try:
+        assert (
+            _wsgi_call(
+                instrumented,
+                "/checkout",
+                headers={
+                    "traceparent": f"00-{trace_id}-{parent_span_id}-01",
+                    "tracestate": "vendor=value",
+                    "baggage": "tenant=acme",
+                },
+            )
+            == 200
+        )
+        assert strelton.flush(5.0) is True
+    finally:
+        strelton.close(1.0)
+
+    spans = [event for event in events if event.get("event_type") == "span"]
+    assert len(spans) == 1
+    span = spans[0]
+    assert span["trace_id"] == trace_id
+    assert span["parent_span_id"] == parent_span_id
+    assert span["sampled"] is True
+    assert span["tracestate"] == "vendor=value"
+    assert span["baggage"] == {"tenant": "acme"}
+
+
+def test_flask_unsampled_incoming_trace_emits_no_span() -> None:
+    flask = pytest.importorskip("flask")
+    from strelton.integrations.frameworks import flask_instrument
+
+    app = flask.Flask(__name__)
+
+    @app.route("/checkout")
+    def checkout() -> str:
+        return "ok"
+
+    events: list[dict[str, Any]] = []
+    instrumented = flask_instrument(app, handler=events.append, tracing=True)
+    assert strelton.init(
+        dsn="https://bra_test_" + "f" * 24 + "@localhost/1",
+        dry_run=True,
+        handler=events.append,
+        tracing=True,
+        traces_sample_rate=1.0,
+        default_integrations=False,
+    )
+    try:
+        assert (
+            _wsgi_call(
+                instrumented,
+                "/checkout",
+                headers={
+                    "traceparent": f"00-{'1' * 32}-{'2' * 16}-00",
+                },
+            )
+            == 200
+        )
+        assert strelton.flush(5.0) is True
+    finally:
+        strelton.close(1.0)
+
+    assert [event for event in events if event.get("event_type") == "span"] == []

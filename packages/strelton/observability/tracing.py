@@ -21,6 +21,7 @@ from strelton.core.safe_value import sanitize
 
 _TRACEPARENT_RE = re.compile(r"^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$")
 _B3_RE = re.compile(r"^([0-9a-f]{16}|[0-9a-f]{32})-([0-9a-f]{16})(?:-([0-9a-d]{1}))?$")
+_HEX_RE = re.compile(r"^[0-9a-f]+$")
 _STATUSES = {"ok", "error", "cancelled", "unset"}
 _MAX_ATTRIBUTES = 64
 _MAX_LINKS = 32
@@ -28,6 +29,7 @@ _MAX_LINK_ATTRIBUTES = 8
 _MAX_BAGGAGE = 32
 _MAX_BAGGAGE_KEY = 64
 _MAX_BAGGAGE_VALUE = 256
+_MAX_TRACESTATE = 512
 
 _sink: Optional[Callable[[dict[str, Any]], Any]] = None
 _http_sink: Optional[Callable[[dict[str, Any]], Any]] = None
@@ -62,9 +64,13 @@ class TraceContext:
         )
 
     def as_link(self, attributes: Optional[Mapping[str, Any]] = None) -> dict[str, Any]:
+        trace_id = str(self.trace_id).lower()
+        span_id = str(self.parent_span_id).lower()
+        if not _valid_trace(trace_id) or not _valid_span(span_id):
+            return {}
         link: dict[str, Any] = {
-            "trace_id": self.trace_id,
-            "span_id": self.parent_span_id,
+            "trace_id": _normalize_trace(trace_id),
+            "span_id": span_id,
         }
         if attributes:
             link["attributes"] = dict(attributes)
@@ -396,9 +402,16 @@ def start_transaction(
         if sampled is None:
             sampled = parent_span.sampled
     elif trace_context is not None:
-        trace_id = trace_context.trace_id
-        parent_span_id = trace_context.parent_span_id
-        tracestate = trace_context.tracestate
+        trace_id = str(trace_context.trace_id).lower()
+        if not _valid_trace(trace_id):
+            trace_id = secrets.token_hex(16)
+            parent_span_id = ""
+        else:
+            trace_id = _normalize_trace(trace_id)
+            parent_span_id = str(trace_context.parent_span_id).lower()
+            if not _valid_span(parent_span_id):
+                parent_span_id = ""
+        tracestate = _clean_tracestate(trace_context.tracestate)
         baggage = trace_context.baggage
         if sampled is None:
             sampled = trace_context.sampled
@@ -492,7 +505,7 @@ def continue_trace(headers: Mapping[str, Any]) -> Optional[TraceContext]:
                     trace_id,
                     parent_span_id,
                     bool(int(flags, 16) & 1),
-                    values.get("tracestate", ""),
+                    _clean_tracestate(values.get("tracestate", "")),
                     _parse_baggage(values.get("baggage", "")),
                 )
     b3 = values.get("b3", "").strip()
@@ -500,22 +513,23 @@ def continue_trace(headers: Mapping[str, Any]) -> Optional[TraceContext]:
         match = _B3_RE.match(b3)
         if match is not None:
             trace_id, parent_span_id, flag = match.groups()
-            return TraceContext(
-                _normalize_trace(trace_id),
-                parent_span_id,
-                flag in {None, "1", "d"},
-                values.get("tracestate", ""),
-                _parse_baggage(values.get("baggage", "")),
-            )
-    trace_id = values.get("x-b3-traceid", "").strip()
-    parent_span_id = values.get("x-b3-spanid", "").strip()
+            if _valid_trace(trace_id) and _valid_span(parent_span_id):
+                return TraceContext(
+                    _normalize_trace(trace_id),
+                    parent_span_id,
+                    flag in {None, "1", "d"},
+                    _clean_tracestate(values.get("tracestate", "")),
+                    _parse_baggage(values.get("baggage", "")),
+                )
+    trace_id = values.get("x-b3-traceid", "").strip().lower()
+    parent_span_id = values.get("x-b3-spanid", "").strip().lower()
     if _valid_trace(trace_id) and _valid_span(parent_span_id):
         sampled_header = values.get("x-b3-sampled", "1").strip().lower()
         return TraceContext(
             _normalize_trace(trace_id),
             parent_span_id,
             sampled_header in {"1", "true", "d"},
-            values.get("tracestate", ""),
+            _clean_tracestate(values.get("tracestate", "")),
             _parse_baggage(values.get("baggage", "")),
         )
     return None
@@ -621,6 +635,11 @@ def _propagation_headers(
     tracestate: str,
     baggage: Mapping[str, str],
 ) -> dict[str, str]:
+    trace_id = str(trace_id).lower()
+    span_id = str(span_id).lower()
+    if not _valid_trace(trace_id) or not _valid_span(span_id):
+        return {}
+    trace_id = _normalize_trace(trace_id)
     headers = {
         "traceparent": f"00-{trace_id}-{span_id}-{'01' if sampled else '00'}",
         "b3": f"{trace_id}-{span_id}-{'1' if sampled else '0'}",
@@ -628,6 +647,7 @@ def _propagation_headers(
         "x-b3-spanid": span_id,
         "x-b3-sampled": "1" if sampled else "0",
     }
+    tracestate = _clean_tracestate(tracestate)
     if tracestate:
         headers["tracestate"] = tracestate
     if baggage:
@@ -748,19 +768,27 @@ def _text(value: Any) -> str:
 
 
 def _valid_trace(trace_id: str) -> bool:
-    return len(trace_id) in {16, 32} and trace_id != "0" * len(trace_id)
+    return (
+        len(trace_id) in {16, 32}
+        and trace_id != "0" * len(trace_id)
+        and _HEX_RE.match(trace_id) is not None
+    )
 
 
 def _valid_w3c_trace(trace_id: str) -> bool:
-    return len(trace_id) == 32 and trace_id != "0" * 32
+    return len(trace_id) == 32 and trace_id != "0" * 32 and _HEX_RE.match(trace_id) is not None
 
 
 def _valid_span(span_id: str) -> bool:
-    return len(span_id) == 16 and span_id != "0" * 16
+    return len(span_id) == 16 and span_id != "0" * 16 and _HEX_RE.match(span_id) is not None
 
 
 def _normalize_trace(trace_id: str) -> str:
     return trace_id.rjust(32, "0")
+
+
+def _clean_tracestate(value: str) -> str:
+    return str(value or "").replace("\r", "").replace("\n", "")[:_MAX_TRACESTATE]
 
 
 def _parse_baggage(value: str) -> dict[str, str]:
