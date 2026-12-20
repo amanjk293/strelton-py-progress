@@ -36,6 +36,7 @@ class Config:
     log_level: str = "INFO"
     process_model: str = "auto"
     queue_dir: str = ""
+    spool_per_pid: bool = False
     importtime_path: str = ""
     host_agent_socket: str = ""
     tunnel: str = ""
@@ -70,12 +71,8 @@ class Config:
         values = dict(os.environ if env is None else env)
         if allowed_hosts is None:
             configured = values.get("STRELTON_ALLOWED_HOSTS", "")
-            extra_hosts = tuple(
-                host.strip() for host in configured.split(",") if host.strip()
-            )
-            allowed_hosts = tuple(
-                dict.fromkeys((*DEFAULT_ALLOWED_HOSTS, *extra_hosts))
-            )
+            extra_hosts = tuple(host.strip() for host in configured.split(",") if host.strip())
+            allowed_hosts = tuple(dict.fromkeys((*DEFAULT_ALLOWED_HOSTS, *extra_hosts)))
         connection = None
         if values.get("STRELTON_DSN") or values.get("STRELTON_KEY"):
             connection = connection_from_environment(values, allowed_hosts=allowed_hosts)
@@ -92,9 +89,7 @@ class Config:
             or detection.environment
         )
         release = (
-            explicit_release
-            or (connection.release if connection else "")
-            or detection.release
+            explicit_release or (connection.release if connection else "") or detection.release
         )
         if explicit_environment:
             environment_source = "env:STRELTON_ENVIRONMENT"
@@ -117,14 +112,12 @@ class Config:
             release=release,
             environment_source=environment_source,
             release_source=release_source,
-            region=values.get("STRELTON_REGION")
-            or (connection.region if connection else ""),
+            region=values.get("STRELTON_REGION") or (connection.region if connection else ""),
             service=values.get("STRELTON_SERVICE", ""),
             log_level=_choice(values.get("STRELTON_LOG_LEVEL"), _LOG_LEVELS, "INFO", upper=True),
-            process_model=_choice(
-                values.get("STRELTON_PROCESS_MODEL"), _PROCESS_MODELS, "auto"
-            ),
-            queue_dir=values.get("STRELTON_QUEUE_DIR", ""),
+            process_model=_choice(values.get("STRELTON_PROCESS_MODEL"), _PROCESS_MODELS, "auto"),
+            queue_dir=values.get("STRELTON_QUEUE_DIR") or values.get("STRELTON_SPOOL", ""),
+            spool_per_pid=_bool(values.get("STRELTON_SPOOL_PER_PID"), False),
             importtime_path=values.get("STRELTON_IMPORTTIME_PATH", ""),
             host_agent_socket=values.get("STRELTON_HOST_AGENT_SOCKET", ""),
             tunnel=values.get("STRELTON_TUNNEL", ""),
@@ -132,23 +125,14 @@ class Config:
             perf=_choice(values.get("STRELTON_PERF"), _PERF_MODES, "off"),
             init=_choice(values.get("STRELTON_INIT"), _INIT_MODES, "manual"),
             tracing_enabled=_bool(
-                values.get("STRELTON_TRACING")
-                or values.get("STRELTON_TRACING_ENABLED"),
+                values.get("STRELTON_TRACING") or values.get("STRELTON_TRACING_ENABLED"),
                 False,
             ),
-            traces_sample_rate=_rate(
-                values.get("STRELTON_TRACES_SAMPLE_RATE"), 0.1
-            ),
-            redaction_enabled=_bool(
-                values.get("STRELTON_REDACTION_ENABLED"), True
-            ),
+            traces_sample_rate=_rate(values.get("STRELTON_TRACES_SAMPLE_RATE"), 0.1),
+            redaction_enabled=_bool(values.get("STRELTON_REDACTION_ENABLED"), True),
             redaction_keys_add=_csv(values.get("STRELTON_REDACTION_KEYS_ADD")),
-            redaction_patterns_add=_csv(
-                values.get("STRELTON_REDACTION_PATTERNS_ADD")
-            ),
-            redaction_entropy=_bool(
-                values.get("STRELTON_REDACTION_ENTROPY"), True
-            ),
+            redaction_patterns_add=_csv(values.get("STRELTON_REDACTION_PATTERNS_ADD")),
+            redaction_entropy=_bool(values.get("STRELTON_REDACTION_ENTROPY"), True),
             redaction_ip=_choice(
                 values.get("STRELTON_REDACTION_IP"),
                 {"hash", "keep", "truncate", "remove"},
@@ -161,20 +145,14 @@ class Config:
                 {"drop", "capture"},
                 "drop",
             ),
-            dedupe_window=_bounded_float(
-                values.get("STRELTON_DEDUPE_WINDOW"), 0.0, 0.0, 3600.0
-            ),
+            dedupe_window=_bounded_float(values.get("STRELTON_DEDUPE_WINDOW"), 0.0, 0.0, 3600.0),
             dedupe_max_entries=_bounded_int(
                 values.get("STRELTON_DEDUPE_MAX_ENTRIES"), 1000, 1, 100000
             ),
-            breadcrumbs_logging=_bool(
-                values.get("STRELTON_BREADCRUMBS_LOGGING"), True
-            ),
+            breadcrumbs_logging=_bool(values.get("STRELTON_BREADCRUMBS_LOGGING"), True),
             breadcrumbs_http=_bool(values.get("STRELTON_BREADCRUMBS_HTTP"), True),
             breadcrumbs_db=_bool(values.get("STRELTON_BREADCRUMBS_DB"), True),
-            max_breadcrumbs=_bounded_int(
-                values.get("STRELTON_MAX_BREADCRUMBS"), 100, 0, 10000
-            ),
+            max_breadcrumbs=_bounded_int(values.get("STRELTON_MAX_BREADCRUMBS"), 100, 0, 10000),
             connection=connection,
         )
 
@@ -193,6 +171,7 @@ class Config:
             "log_level": self.log_level,
             "process_model": self.process_model,
             "queue_dir": self.queue_dir,
+            "spool_per_pid": self.spool_per_pid,
             "importtime_path": self.importtime_path,
             "host_agent_socket": self.host_agent_socket,
             "tunnel": self.tunnel,
@@ -219,9 +198,7 @@ class Config:
         }
 
 
-def _bounded_int(
-    value: Optional[str], default: int, minimum: int, maximum: int
-) -> int:
+def _bounded_int(value: Optional[str], default: int, minimum: int, maximum: int) -> int:
     if value is None:
         return default
     text = value.strip()
@@ -236,9 +213,7 @@ def _bounded_int(
     return number
 
 
-def _bounded_float(
-    value: Optional[str], default: float, minimum: float, maximum: float
-) -> float:
+def _bounded_float(value: Optional[str], default: float, minimum: float, maximum: float) -> float:
     if value is None:
         return default
     text = value.strip()
@@ -305,9 +280,7 @@ def debug_logger(config: Config, name: str = "strelton") -> logging.Logger:
     logger = logging.getLogger(name)
     logger.setLevel(getattr(logging, config.log_level, logging.INFO))
     if config.debug:
-        if not any(
-            isinstance(handler, logging.StreamHandler) for handler in logger.handlers
-        ):
+        if not any(isinstance(handler, logging.StreamHandler) for handler in logger.handlers):
             handler = logging.StreamHandler()
             handler.setFormatter(
                 logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s")

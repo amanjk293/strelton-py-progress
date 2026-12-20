@@ -278,7 +278,7 @@ def _pytest_gate(name: str, targets: list[str]) -> dict[str, Any]:
     env = dict(os.environ)
     env["PYTHONPATH"] = str(ROOT / "packages") + os.pathsep + env.get("PYTHONPATH", "")
     process = subprocess.run(
-        [sys.executable, "-m", "pytest", "-q", *targets],
+        [sys.executable, "-m", "pytest", "-q", "-rf", "--tb=short", *targets],
         cwd=ROOT,
         env=env,
         capture_output=True,
@@ -286,8 +286,12 @@ def _pytest_gate(name: str, targets: list[str]) -> dict[str, Any]:
         timeout=180,
     )
     output = (process.stdout + process.stderr).strip()
-    tail = output.splitlines()[-1] if output else "no output"
-    return _check(name, process.returncode == 0, tail)
+    lines = output.splitlines()
+    if process.returncode == 0:
+        detail = lines[-1] if lines else "no output"
+    else:
+        detail = " | ".join(lines[-12:]) or "no output"
+    return _check(name, process.returncode == 0, detail)
 
 
 def _doctor_gate() -> dict[str, Any]:

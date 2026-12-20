@@ -16,7 +16,8 @@ Generated from `strelton.Config` by `tools/gen_reference.py`.
 | `service` | `str` | `''` | `STRELTON_SERVICE` | Service name |
 | `log_level` | `str` | `'INFO'` | `STRELTON_LOG_LEVEL` | SDK log level |
 | `process_model` | `str` | `'auto'` | `STRELTON_PROCESS_MODEL` | Delivery process model |
-| `queue_dir` | `str` | `''` | `STRELTON_QUEUE_DIR` | Disk queue directory |
+| `queue_dir` | `str` | `''` | `STRELTON_QUEUE_DIR` or `STRELTON_SPOOL` | Disk queue directory |
+| `spool_per_pid` | `bool` | `False` | `STRELTON_SPOOL_PER_PID` | Give each process its own subdirectory under `queue_dir` |
 | `importtime_path` | `str` | `''` | `STRELTON_IMPORTTIME_PATH` | Import-time report path |
 | `host_agent_socket` | `str` | `''` | `STRELTON_HOST_AGENT_SOCKET` | Host agent socket path |
 | `tunnel` | `str` | `''` | `STRELTON_TUNNEL` | Relay tunnel identifier |

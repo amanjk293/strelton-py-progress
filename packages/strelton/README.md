@@ -43,7 +43,16 @@ strelton.close()
 - No `queue_dir`: best effort.
 - `queue_dir` set: at-least-once disk spooling.
 - `queue_dir` + `spool_fsync=True`: durable across process and OS crashes.
+- Multi-worker servers: set `spool_per_pid=True` (or
+  `STRELTON_SPOOL_PER_PID=1`) so each worker locks its own spool.
 - Delivery can replay after a crash; deduplicate by `event_id`.
+
+## Tracing
+
+- W3C `traceparent`/`tracestate`, B3 and baggage propagation.
+- `start_transaction(trace_context=...)` joins incoming traces.
+- `capture_trace_context()` carries a trace across threads or queues.
+- OpenTelemetry span contexts convert with `trace_context_from_otel()`.
 
 ## Documentation
 

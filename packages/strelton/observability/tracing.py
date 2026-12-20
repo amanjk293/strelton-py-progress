@@ -19,9 +19,7 @@ from strelton.core.breadcrumbs import record_http
 from strelton.core.import_hook import register_import_callback
 from strelton.core.safe_value import sanitize
 
-_TRACEPARENT_RE = re.compile(
-    r"^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$"
-)
+_TRACEPARENT_RE = re.compile(r"^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$")
 _B3_RE = re.compile(r"^([0-9a-f]{16}|[0-9a-f]{32})-([0-9a-f]{16})(?:-([0-9a-d]{1}))?$")
 _STATUSES = {"ok", "error", "cancelled", "unset"}
 _MAX_ATTRIBUTES = 64
@@ -452,11 +450,7 @@ def continue_trace(headers: Mapping[str, Any]) -> Optional[TraceContext]:
         match = _TRACEPARENT_RE.match(traceparent)
         if match is not None:
             version, trace_id, parent_span_id, flags = match.groups()
-            if (
-                version != "ff"
-                and _valid_trace(trace_id)
-                and _valid_span(parent_span_id)
-            ):
+            if version != "ff" and _valid_trace(trace_id) and _valid_span(parent_span_id):
                 return TraceContext(
                     trace_id,
                     parent_span_id,
@@ -490,12 +484,57 @@ def continue_trace(headers: Mapping[str, Any]) -> Optional[TraceContext]:
     return None
 
 
+def capture_trace_context() -> Optional[TraceContext]:
+    span = _current_span.get()
+    if span is None:
+        return None
+    return TraceContext(
+        span.trace_id,
+        span.span_id,
+        span.sampled,
+        span.tracestate,
+        dict(span.baggage),
+    )
+
+
+def trace_context_from_otel(span_context: Any) -> Optional[TraceContext]:
+    if span_context is None:
+        return None
+    valid = getattr(span_context, "is_valid", True)
+    if callable(valid):
+        valid = valid()
+    if not valid:
+        return None
+    trace_id = _otel_id(getattr(span_context, "trace_id", 0), 32)
+    span_id = _otel_id(getattr(span_context, "span_id", 0), 16)
+    if not _valid_trace(trace_id) or not _valid_span(span_id):
+        return None
+    flags = getattr(span_context, "trace_flags", 1)
+    try:
+        sampled = bool(int(flags) & 1)
+    except (TypeError, ValueError):
+        sampled = bool(getattr(flags, "sampled", True))
+    state = getattr(span_context, "trace_state", None)
+    if state is None:
+        state = getattr(span_context, "tracestate", "")
+    return TraceContext(
+        trace_id,
+        span_id,
+        sampled,
+        str(state) if state is not None else "",
+    )
+
+
+def _otel_id(value: Any, width: int) -> str:
+    if isinstance(value, int):
+        return f"{value:0{width}x}" if value >= 0 else ""
+    text = str(value or "").lower()
+    return text if len(text) == width else ""
+
+
 def propagation_headers(span: Span) -> dict[str, str]:
     headers = {
-        "traceparent": (
-            f"00-{span.trace_id}-{span.span_id}-"
-            f"{'01' if span.sampled else '00'}"
-        ),
+        "traceparent": (f"00-{span.trace_id}-{span.span_id}-{'01' if span.sampled else '00'}"),
         "b3": f"{span.trace_id}-{span.span_id}-{'1' if span.sampled else '0'}",
         "x-b3-traceid": span.trace_id,
         "x-b3-spanid": span.span_id,
@@ -505,8 +544,7 @@ def propagation_headers(span: Span) -> dict[str, str]:
         headers["tracestate"] = span.tracestate
     if span.baggage:
         headers["baggage"] = ",".join(
-            f"{urllib.parse.quote(str(key), safe='')}="
-            f"{urllib.parse.quote(str(value), safe='')}"
+            f"{urllib.parse.quote(str(key), safe='')}={urllib.parse.quote(str(value), safe='')}"
             for key, value in span.baggage.items()
         )
     return headers
@@ -526,9 +564,7 @@ def instrument_http(disabled: Iterable[str] = ()) -> list[str]:
     patched: list[str] = []
     register_import_callback(_on_http_import)
     with _lock:
-        for name, patch_fn in (
-            ("http.client", _patch_http_client),
-        ):
+        for name, patch_fn in (("http.client", _patch_http_client),):
             if name in _instrumented or name in _HTTP_DISABLED:
                 continue
             patch_fn()
@@ -782,16 +818,8 @@ def _patch_http_client() -> None:
                 encode_chunked=encode_chunked,
             )
         scheme = "https" if isinstance(self, http.client.HTTPSConnection) else "http"
-        authority = (
-            f"{self.host}:{self.port}"
-            if self.port
-            else str(self.host or "")
-        )
-        target = (
-            url
-            if url.startswith(("http://", "https://"))
-            else f"{scheme}://{authority}{url}"
-        )
+        authority = f"{self.host}:{self.port}" if self.port else str(self.host or "")
+        target = url if url.startswith(("http://", "https://")) else f"{scheme}://{authority}{url}"
         safe = _safe_url(target)
         span = start_span(
             f"{method} {safe}",
@@ -1107,6 +1135,7 @@ def _patch_httpcore() -> bool:
     if sync_pool is not None:
         sync_original = getattr(sync_pool, "handle_request", None)
         if callable(sync_original) and not getattr(sync_original, "_strelton_patched", False):
+
             def handle(self: Any, request: Any) -> Any:
                 return _httpcore_request(self, request, sync_original)
 
@@ -1117,9 +1146,8 @@ def _patch_httpcore() -> bool:
     async_pool = getattr(module, "AsyncConnectionPool", None)
     if async_pool is not None:
         async_original = getattr(async_pool, "handle_async_request", None)
-        if callable(async_original) and not getattr(
-            async_original, "_strelton_patched", False
-        ):
+        if callable(async_original) and not getattr(async_original, "_strelton_patched", False):
+
             async def handle_async(self: Any, request: Any) -> Any:
                 return await _httpcore_request_async(self, request, async_original)
 
@@ -1128,6 +1156,7 @@ def _patch_httpcore() -> bool:
             async_pool.handle_async_request = handle_async
             patched = True
     return patched
+
 
 def _httpcore_url(request: Any) -> tuple[str, str]:
     url = getattr(request, "url", None)
@@ -1193,6 +1222,7 @@ __all__ = [
     "Span",
     "TraceContext",
     "active_span_count",
+    "capture_trace_context",
     "configure_tracing",
     "continue_trace",
     "current_span",
@@ -1204,5 +1234,6 @@ __all__ = [
     "start_span",
     "start_transaction",
     "trace",
+    "trace_context_from_otel",
     "tracing_enabled",
 ]

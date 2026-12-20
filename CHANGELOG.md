@@ -10,6 +10,30 @@ Entries are newest first and describe work landed in this repository.
 
 No unreleased changes.
 
+## [1.6.2] - 2026-12-20
+
+### Added
+
+- `spool_per_pid` gives every worker process its own locked subdirectory under
+  `queue_dir`. `STRELTON_SPOOL` is accepted as an alias for
+  `STRELTON_QUEUE_DIR`, and `STRELTON_SPOOL_PER_PID=1` enables the behaviour
+  from the environment.
+- `capture_trace_context()` returns the active trace, parent span, sampling
+  flag, tracestate and baggage so a trace can cross a thread or queue.
+- `trace_context_from_otel()` converts an OpenTelemetry `SpanContext` into a
+  Strelton `TraceContext`.
+- `tools/bench_release_compare.py` runs repeated controlled comparisons against
+  published releases.
+
+### Fixed
+
+- Disk-full spool writes now have explicit coverage proving the SDK reports a
+  drop instead of raising into application code or leaving partial items.
+- SIGKILL during spool writes now has coverage proving every completed write is
+  recovered exactly once.
+- Multi-worker recovery now has coverage proving each worker only drains its own
+  spool and a second process cannot corrupt an owned spool.
+
 ## [1.6.1] - 2026-12-20
 
 ### Added

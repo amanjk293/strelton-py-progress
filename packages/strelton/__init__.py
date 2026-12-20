@@ -2,7 +2,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Optional
 
-__version__ = "1.6.1"
+__version__ = "1.6.2"
 
 __path__.append(str(Path(__file__).with_name("_compat")))
 
@@ -26,6 +26,7 @@ _LAZY = {
     "capture_feedback": ("_facade", "capture_feedback"),
     "capture_replay": ("_facade", "capture_replay"),
     "capture_replay_event": ("_facade", "capture_replay_event"),
+    "capture_trace_context": ("_facade", "capture_trace_context"),
     "end_session": ("_facade", "end_session"),
     "flush_async": ("_facade", "flush_async"),
     "flush_replay": ("_facade", "flush_replay"),
@@ -53,6 +54,7 @@ _LAZY = {
     "set_tenant": ("_facade", "set_tenant"),
     "set_transaction_name": ("_facade", "set_transaction_name"),
     "set_user": ("_facade", "set_user"),
+    "trace_context_from_otel": ("_facade", "trace_context_from_otel"),
     "start_replay": ("_facade", "start_replay"),
     "start_session": ("_facade", "start_session"),
     "stop_replay": ("_facade", "stop_replay"),
@@ -104,6 +106,7 @@ def capture_exception(exc: Any = None, **extra: Any) -> Optional[str]:
     impl = _capture_exception_impl
     if impl is None:
         from ._facade import capture_exception as _capture
+
         impl = _capture
         _capture_exception_impl = _capture
     return impl(exc, **extra)
@@ -267,6 +270,7 @@ def capture_message(
     impl = _capture_message_impl
     if impl is None:
         from ._facade import capture_message as _capture
+
         impl = _capture
         _capture_message_impl = _capture
     return impl(message, severity, **extra)
@@ -518,6 +522,7 @@ __all__ = [
     "capture_replay",
     "capture_replay_event",
     "capture_session",
+    "capture_trace_context",
     "clear_breadcrumbs",
     "clear_dedupe",
     "close",
@@ -583,6 +588,6 @@ __all__ = [
     "stats",
     "stop_replay",
     "trace",
+    "trace_context_from_otel",
     "withdraw_consent",
 ]
-
