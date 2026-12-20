@@ -376,3 +376,22 @@ def test_remote_16_character_context_is_normalized_when_parenting() -> None:
             assert headers["traceparent"] == f"00-{child.trace_id}-{child.span_id}-01"
     finally:
         strelton.close(5.0)
+
+
+def test_opentelemetry_span_context_object_is_accepted() -> None:
+    class SpanContext:
+        is_valid = True
+        trace_id = 0x4BF92F3577B34DA6A3CE929D0E0E4736
+        span_id = 0x00F067AA0BA902B7
+        trace_flags = 1
+        trace_state = "vendor=value"
+
+    context = strelton.trace_context_from_otel(SpanContext())
+    assert context is not None
+    assert context.trace_id == "4bf92f3577b34da6a3ce929d0e0e4736"
+    assert context.parent_span_id == "00f067aa0ba902b7"
+    assert context.sampled is True
+    assert context.tracestate == "vendor=value"
+
+    SpanContext.is_valid = False
+    assert strelton.trace_context_from_otel(SpanContext()) is None
