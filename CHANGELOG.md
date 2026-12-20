@@ -10,7 +10,27 @@ Entries are newest first and describe work landed in this repository.
 
 No unreleased changes.
 
-## [1.5.9] - 2026-12-20
+## [1.5.10] - 2026-12-19
+
+### Fixed
+
+- Structural telemetry identifiers (`event_id`, `span_id`, `parent_span_id`,
+  `trace_id`, `request_id`, `replay_id`, `message_id` and `correlation_id`)
+  now bypass value-pattern redaction when they match a bounded identifier
+  shape. Previously an all-numeric span or trace ID could be classified as a
+  card/phone number and replaced with `[Filtered]`, which broke event identity
+  and produced duplicate or unattributable events at ingestion.
+- Structural keys no longer bypass nested value scanning. Secrets under a
+  safe structural key are still redacted, and invalid or oversized identifier
+  values are scanned like ordinary strings.
+- Embedded GitHub, AWS, Slack, Stripe, Google and JWT-shaped secrets are now
+  detected without requiring a word boundary, so a prefixed token cannot slip
+  through redaction.
+- `STRELTON_DISABLE_SIGNAL_HANDLERS=1` lets ASGI servers own the SIGTERM
+  lifecycle. The SDK otherwise closes its transport before the server emits
+  the final lifespan shutdown event, dropping that event.
+
+## [1.5.9] - 2026-12-19
 
 ### Added
 

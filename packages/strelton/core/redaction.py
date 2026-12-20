@@ -23,19 +23,26 @@ _VALUE_SAFE_KEYS = frozenset(
         "arch",
         "build",
         "compiler",
+        "correlationid",
         "eventid",
         "eventtype",
         "family",
         "implementation",
         "kernelversion",
         "mechanism",
+        "messageid",
         "model",
+        "parentspanid",
         "pid",
         "process",
         "processid",
         "processorcount",
+        "replayid",
+        "requestid",
         "sdk",
+        "spanid",
         "timestamp",
+        "traceid",
         "transactionsource",
         "version",
     }
@@ -44,15 +51,22 @@ _VALUE_SAFE_KEYS = frozenset(
 _SAFE_STRUCTURAL_KEYS = frozenset(
     {
         "dist",
+        "correlationid",
         "environment",
         "eventid",
         "eventtype",
         "frames",
         "level",
         "mechanism",
+        "messageid",
+        "parentspanid",
         "platform",
         "process",
         "release",
+        "replayid",
+        "requestid",
+        "spanid",
+        "traceid",
         "sdk",
         "servername",
         "sid",
@@ -111,13 +125,13 @@ _PRIVATE_KEY = re.compile(
     r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----",
     re.S,
 )
-_JWT = re.compile(r"\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\b")
-_AUTH = re.compile(r"\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}", re.I)
-_GITHUB = re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b")
-_AWS = re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b")
-_SLACK = re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b")
-_STRIPE = re.compile(r"\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}\b")
-_GOOGLE = re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")
+_JWT = re.compile(r"eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}")
+_AUTH = re.compile(r"(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}", re.I)
+_GITHUB = re.compile(r"(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})")
+_AWS = re.compile(r"(?:AKIA|ASIA)[A-Z0-9]{16}")
+_SLACK = re.compile(r"xox[baprs]-[A-Za-z0-9-]{10,}")
+_STRIPE = re.compile(r"(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}")
+_GOOGLE = re.compile(r"AIza[0-9A-Za-z_-]{35}")
 _KEY_VALUE = re.compile(
     r"\b(password|passwd|pwd|secret|token|api[_-]?key|apikey|"
     r"access[_-]?token|refresh[_-]?token|client[_-]?secret|"
@@ -167,6 +181,17 @@ _STRONG_SENSITIVE_HINTS = (
 )
 _CAMEL_BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
 _KEY_SEPARATOR = re.compile(r"[^a-z0-9]+")
+_STRUCTURAL_ID = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
+_STRUCTURAL_SECRET_PATTERNS = (
+    _PRIVATE_KEY,
+    _JWT,
+    _AUTH,
+    _GITHUB,
+    _AWS,
+    _SLACK,
+    _STRIPE,
+    _GOOGLE,
+)
 _CARD = re.compile(r"(?<![0-9A-Za-z])(?:\d[ -]?){12,18}\d(?![0-9A-Za-z])")
 _SSN = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
 _PAN = re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b")
@@ -429,17 +454,19 @@ class Redactor:
         if depth > self._policy.max_depth:
             return found
         if type(value) is dict or isinstance(value, Mapping):
-            for key, item in value.items():
+            for index, (key, item) in enumerate(value.items()):
+                if index >= self._policy.max_items:
+                    break
                 raw = key if type(key) is str else _key_text(key)
                 normalized = _normalize_key(raw)
-                if normalized in _VALUE_SAFE_KEYS:
-                    continue
                 if self._key_is_sensitive(raw, normalized):
                     self._collect_strings(item, found, depth + 1)
                 if isinstance(item, (Mapping, list, tuple, set, frozenset)):
                     self._collect_sensitive(item, found, depth + 1)
         elif isinstance(value, (list, tuple, set, frozenset)):
-            for item in value:
+            for index, item in enumerate(value):
+                if index >= self._policy.max_items:
+                    break
                 self._collect_sensitive(item, found, depth + 1)
         return found
 
@@ -461,7 +488,7 @@ class Redactor:
         if (context.ops == 1 or context.ops & 63 == 0) and _expired(context):
             return _MARKER
         if value_type is str:
-            if safe:
+            if safe and _structural_value_is_safe(value):
                 return _truncate_string(value, self._policy.max_string, context)
             return self._string(value, context)
         if value_type is bytes or value_type is bytearray:
@@ -498,7 +525,7 @@ class Redactor:
                             item,
                             context,
                             depth + 1,
-                            safe or normalized in _VALUE_SAFE_KEYS,
+                            normalized in _VALUE_SAFE_KEYS,
                         )
             finally:
                 context.seen.discard(marker)
@@ -968,6 +995,12 @@ def _normalize_key(key: str) -> str:
 
 def _is_safe_structural_key(raw: str, normalized: str) -> bool:
     return normalized in _SAFE_STRUCTURAL_KEYS or raw.lower() in {"session_id", "sid"}
+
+
+def _structural_value_is_safe(value: str) -> bool:
+    if not _STRUCTURAL_ID.fullmatch(value):
+        return False
+    return not any(pattern.search(value) for pattern in _STRUCTURAL_SECRET_PATTERNS)
 
 
 def _truncate_string(text: str, limit: int, context: _Context) -> str:
