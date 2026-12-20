@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import io
 import threading
 from typing import Any
@@ -168,3 +169,62 @@ def test_flask_unsampled_incoming_trace_emits_no_span() -> None:
         strelton.close(1.0)
 
     assert [event for event in events if event.get("event_type") == "span"] == []
+
+
+def test_asgi_request_continues_incoming_trace_context() -> None:
+    from strelton.integrations.web import ASGIMiddleware
+
+    events: list[dict[str, Any]] = []
+
+    async def app(scope, receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"ok"})
+
+    instrumented = ASGIMiddleware(app, handler=events.append, tracing=True)
+    assert strelton.init(
+        dsn="https://bra_test_" + "f" * 24 + "@localhost/1",
+        dry_run=True,
+        handler=events.append,
+        tracing=True,
+        traces_sample_rate=1.0,
+        default_integrations=False,
+    )
+    trace_id = "4bf92f3577b34da6a3ce929d0e0e4736"
+    parent_span_id = "00f067aa0ba902b7"
+
+    async def run() -> None:
+        async def receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(message):
+            return None
+
+        await instrumented(
+            {
+                "type": "http",
+                "method": "GET",
+                "path": "/checkout",
+                "query_string": b"",
+                "headers": [
+                    (b"traceparent", f"00-{trace_id}-{parent_span_id}-01".encode()),
+                    (b"tracestate", b"vendor=value"),
+                    (b"baggage", b"tenant=acme"),
+                ],
+            },
+            receive,
+            send,
+        )
+
+    try:
+        asyncio.run(run())
+        assert strelton.flush(5.0) is True
+    finally:
+        strelton.close(1.0)
+
+    spans = [event for event in events if event.get("event_type") == "span"]
+    assert len(spans) == 1
+    span = spans[0]
+    assert span["trace_id"] == trace_id
+    assert span["parent_span_id"] == parent_span_id
+    assert span["tracestate"] == "vendor=value"
+    assert span["baggage"] == {"tenant": "acme"}
