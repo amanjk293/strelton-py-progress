@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: PEP 440 release candidate version, for example 1.6.0rc1
+        description: PEP 440 release candidate version, for example 1.6.1rc1
         required: true
       ref:
         description: Branch or commit to release

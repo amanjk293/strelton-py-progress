@@ -8,6 +8,10 @@ Entries are newest first and describe work landed in this repository.
 
 ## Unreleased
 
+No unreleased changes.
+
+## [1.6.1] - 2026-12-20
+
 ### Added
 
 - Corrupt spool records are quarantined under `corrupt/` and reported as
