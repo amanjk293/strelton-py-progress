@@ -9,6 +9,7 @@ import statistics
 import tempfile
 import threading
 import time
+import tracemalloc
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
@@ -38,6 +39,10 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--events", type=int, default=5_000)
     parser.add_argument("--workers", type=int, default=2)
+    parser.add_argument("--transport-workers", type=int, default=2)
+    parser.add_argument("--batch-size", type=int, default=64)
+    parser.add_argument("--max-queue", type=int, default=20_000)
+    parser.add_argument("--warmup", type=int, default=500)
     parser.add_argument("--spool", action="store_true")
     args = parser.parse_args()
 
@@ -51,9 +56,9 @@ def main() -> int:
         "dsn": dsn,
         "mode": "thread",
         "handler": lambda event: None,
-        "workers": 2,
-        "max_queue": 20_000,
-        "batch_size": 64,
+        "workers": args.transport_workers,
+        "max_queue": args.max_queue,
+        "batch_size": args.batch_size,
         "client_reports": False,
         "max_retries": 0,
         "timeout": 2.0,
@@ -68,7 +73,7 @@ def main() -> int:
     if not initialized:
         raise RuntimeError("strelton.init returned False")
 
-    for index in range(500):
+    for index in range(args.warmup):
         strelton.capture_message(f"warm-{index}")
 
     per_worker = max(1, args.events // args.workers)
@@ -86,6 +91,7 @@ def main() -> int:
         with guard:
             latencies.extend(local)
 
+    tracemalloc.start()
     started = time.perf_counter()
     threads = [threading.Thread(target=worker, args=(index,)) for index in range(args.workers)]
     for item in threads:
@@ -93,6 +99,8 @@ def main() -> int:
     for item in threads:
         item.join()
     elapsed = time.perf_counter() - started
+    _, peak_tracemalloc = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
     report = strelton.flush_report(10.0)
     strelton.close(2.0)
     server.shutdown()
@@ -103,6 +111,9 @@ def main() -> int:
         "version": getattr(strelton, "__version__", "unknown"),
         "events": len(latencies),
         "workers": args.workers,
+        "transport_workers": args.transport_workers,
+        "batch_size": args.batch_size,
+        "max_queue": args.max_queue,
         "spool": args.spool,
         "elapsed_s": round(elapsed, 4),
         "throughput_per_s": round(len(latencies) / elapsed, 2) if elapsed else 0.0,
@@ -111,6 +122,7 @@ def main() -> int:
         "p99_ms": round(_percentile(latencies, 0.99), 3),
         "mean_ms": round(statistics.fmean(latencies), 3) if latencies else 0.0,
         "peak_rss_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+        "peak_tracemalloc_kib": int(peak_tracemalloc // 1024),
         "delivered": report.get("delivered", 0),
         "dropped": report.get("dropped", 0),
         "pending": report.get("pending", 0),
