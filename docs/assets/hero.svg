@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1600 640" width="1600" height="640" role="img" aria-label="Strelton">
+  <title>Strelton</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#03100a"/><stop offset="0.6" stop-color="#06190d"/><stop offset="1" stop-color="#0c2d12"/>
+    </linearGradient>
+    <linearGradient id="gBand" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f1ff9a"/><stop offset="0.5" stop-color="#d4ff3a"/><stop offset="1" stop-color="#b8ee10"/>
+    </linearGradient>
+    <linearGradient id="gFront" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#c8f51a"/><stop offset="1" stop-color="#6fae06"/>
+    </linearGradient>
+    <linearGradient id="gRight" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8fc708"/><stop offset="1" stop-color="#1f7a1c"/>
+    </linearGradient>
+    <linearGradient id="gDeep" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#145a24"/><stop offset="1" stop-color="#062412"/>
+    </linearGradient>
+    <linearGradient id="vignette" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#03100a" stop-opacity="0.85"/><stop offset="0.5" stop-color="#03100a" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#b8ee10" stop-opacity="0"/><stop offset="1" stop-color="#b8ee10" stop-opacity="0.10"/>
+    </linearGradient>
+    <g id="band"><path d="M128.48,600.46L128.48,377.24C128.48,352.75 141.54,330.12 162.75,317.88L617.46,55.24C638.04,43.35 663.40,43.35 683.98,55.24L833.22,141.41C856.92,155.09 871.52,180.38 871.52,207.75L871.52,298.30C871.52,283.89 863.84,270.58 851.36,263.38L765.92,214.05C753.44,206.85 738.08,206.85 725.60,214.05L423.20,388.64L164.77,537.61C142.31,550.57 128.48,574.53 128.48,600.46Z"/></g>
+    <g id="front"><path d="M128.48,621.58C128.48,595.65 142.31,571.69 164.77,558.73L412.64,415.62L412.64,919.38C412.64,935.52 395.17,945.60 381.19,937.53L161.74,810.85C141.16,798.97 128.48,777.01 128.48,753.24L128.48,621.58Z"/></g>
+    <g id="right"><path d="M433.76,403.66L725.60,235.17C738.08,227.97 753.44,227.97 765.92,235.17L851.36,284.50C863.84,291.70 871.52,305.01 871.52,319.42L871.52,441.79C871.52,467.00 858.07,490.29 836.24,502.90L433.76,735.25L433.76,403.66Z"/></g>
+    <g id="m"><use xlink:href="#band" href="#band"/><use xlink:href="#front" href="#front"/><use xlink:href="#right" href="#right"/></g>
+    <clipPath id="frame"><rect width="1600" height="640" rx="28"/></clipPath>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1600" height="640" fill="url(#bg)"/>
+        <g fill="none" stroke="#b8ee10" stroke-opacity="0.05" stroke-width="9" stroke-linejoin="round" transform="translate(-221.0 -172.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="none" stroke="#b8ee10" stroke-opacity="0.07" stroke-width="9" stroke-linejoin="round" transform="translate(29.0 -172.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="#0f4a22" fill-opacity="0.31" stroke="#b8ee10" stroke-opacity="0.13" stroke-width="9" stroke-linejoin="round" transform="translate(279.0 -172.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="none" stroke="#b8ee10" stroke-opacity="0.19" stroke-width="9" stroke-linejoin="round" transform="translate(529.0 -172.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="none" stroke="#b8ee10" stroke-opacity="0.26" stroke-width="9" stroke-linejoin="round" transform="translate(779.0 -172.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="none" stroke="#b8ee10" stroke-opacity="0.06" stroke-width="9" stroke-linejoin="round" transform="translate(1029.0 -172.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="none" stroke="#b8ee10" stroke-opacity="0.06" stroke-width="9" stroke-linejoin="round" transform="translate(1279.0 -172.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="none" stroke="#b8ee10" stroke-opacity="0.06" stroke-width="9" stroke-linejoin="round" transform="translate(1529.0 -172.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="none" stroke="#b8ee10" stroke-opacity="0.05" stroke-width="9" stroke-linejoin="round" transform="translate(-346.0 -22.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="#0f4a22" fill-opacity="0.22" stroke="#b8ee10" stroke-opacity="0.05" stroke-width="9" stroke-linejoin="round" transform="translate(-96.0 -22.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="none" stroke="#b8ee10" stroke-opacity="0.10" stroke-width="9" stroke-linejoin="round" transform="translate(154.0 -22.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="none" stroke="#b8ee10" stroke-opacity="0.16" stroke-width="9" stroke-linejoin="round" transform="translate(404.0 -22.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="none" stroke="#b8ee10" stroke-opacity="0.23" stroke-width="9" stroke-linejoin="round" transform="translate(654.0 -22.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="none" stroke="#b8ee10" stroke-opacity="0.06" stroke-width="9" stroke-linejoin="round" transform="translate(904.0 -22.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="none" stroke="#b8ee10" stroke-opacity="0.06" stroke-width="9" stroke-linejoin="round" transform="translate(1154.0 -22.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="none" stroke="#b8ee10" stroke-opacity="0.06" stroke-width="9" stroke-linejoin="round" transform="translate(1404.0 -22.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="#0f4a22" fill-opacity="0.22" stroke="#b8ee10" stroke-opacity="0.05" stroke-width="9" stroke-linejoin="round" transform="translate(-221.0 128.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="none" stroke="#b8ee10" stroke-opacity="0.07" stroke-width="9" stroke-linejoin="round" transform="translate(29.0 128.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="none" stroke="#b8ee10" stroke-opacity="0.13" stroke-width="9" stroke-linejoin="round" transform="translate(279.0 128.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="none" stroke="#b8ee10" stroke-opacity="0.06" stroke-width="9" stroke-linejoin="round" transform="translate(1029.0 128.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="none" stroke="#b8ee10" stroke-opacity="0.06" stroke-width="9" stroke-linejoin="round" transform="translate(1279.0 128.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="none" stroke="#b8ee10" stroke-opacity="0.06" stroke-width="9" stroke-linejoin="round" transform="translate(1529.0 128.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="none" stroke="#b8ee10" stroke-opacity="0.05" stroke-width="9" stroke-linejoin="round" transform="translate(-346.0 278.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="none" stroke="#b8ee10" stroke-opacity="0.05" stroke-width="9" stroke-linejoin="round" transform="translate(-96.0 278.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="none" stroke="#b8ee10" stroke-opacity="0.10" stroke-width="9" stroke-linejoin="round" transform="translate(154.0 278.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="none" stroke="#b8ee10" stroke-opacity="0.23" stroke-width="9" stroke-linejoin="round" transform="translate(654.0 278.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="none" stroke="#b8ee10" stroke-opacity="0.06" stroke-width="9" stroke-linejoin="round" transform="translate(904.0 278.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="none" stroke="#b8ee10" stroke-opacity="0.06" stroke-width="9" stroke-linejoin="round" transform="translate(1154.0 278.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="none" stroke="#b8ee10" stroke-opacity="0.06" stroke-width="9" stroke-linejoin="round" transform="translate(1404.0 278.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="none" stroke="#b8ee10" stroke-opacity="0.05" stroke-width="9" stroke-linejoin="round" transform="translate(-221.0 428.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="none" stroke="#b8ee10" stroke-opacity="0.19" stroke-width="9" stroke-linejoin="round" transform="translate(529.0 428.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="none" stroke="#b8ee10" stroke-opacity="0.26" stroke-width="9" stroke-linejoin="round" transform="translate(779.0 428.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="none" stroke="#b8ee10" stroke-opacity="0.06" stroke-width="9" stroke-linejoin="round" transform="translate(1029.0 428.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="none" stroke="#b8ee10" stroke-opacity="0.06" stroke-width="9" stroke-linejoin="round" transform="translate(1279.0 428.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="none" stroke="#b8ee10" stroke-opacity="0.06" stroke-width="9" stroke-linejoin="round" transform="translate(1529.0 428.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="none" stroke="#b8ee10" stroke-opacity="0.05" stroke-width="9" stroke-linejoin="round" transform="translate(-346.0 578.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="none" stroke="#b8ee10" stroke-opacity="0.10" stroke-width="9" stroke-linejoin="round" transform="translate(154.0 578.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="none" stroke="#b8ee10" stroke-opacity="0.16" stroke-width="9" stroke-linejoin="round" transform="translate(404.0 578.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="none" stroke="#b8ee10" stroke-opacity="0.23" stroke-width="9" stroke-linejoin="round" transform="translate(654.0 578.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="none" stroke="#b8ee10" stroke-opacity="0.06" stroke-width="9" stroke-linejoin="round" transform="translate(904.0 578.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="none" stroke="#b8ee10" stroke-opacity="0.06" stroke-width="9" stroke-linejoin="round" transform="translate(1154.0 578.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="none" stroke="#b8ee10" stroke-opacity="0.06" stroke-width="9" stroke-linejoin="round" transform="translate(1404.0 578.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="#3776AB" fill-opacity="0.28" stroke="#b8ee10" stroke-opacity="0.09" stroke-width="9" stroke-linejoin="round" transform="translate(-96.0 578.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="#FFD43B" fill-opacity="0.24" stroke="#b8ee10" stroke-opacity="0.11" stroke-width="9" stroke-linejoin="round" transform="translate(29.0 428.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="#3776AB" fill-opacity="0.40" stroke="#b8ee10" stroke-opacity="0.17" stroke-width="9" stroke-linejoin="round" transform="translate(279.0 428.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="#FFD43B" fill-opacity="0.35" stroke="#b8ee10" stroke-opacity="0.20" stroke-width="9" stroke-linejoin="round" transform="translate(404.0 278.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="#3776AB" fill-opacity="0.50" stroke="#b8ee10" stroke-opacity="0.23" stroke-width="9" stroke-linejoin="round" transform="translate(529.0 128.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <g fill="#FFD43B" fill-opacity="0.47" stroke="#b8ee10" stroke-opacity="0.30" stroke-width="9" stroke-linejoin="round" transform="translate(779.0 128.0) scale(0.28)"><use xlink:href="#m" href="#m"/></g>
+    <rect width="1600" height="640" fill="url(#vignette)"/>
+    <rect y="420" width="1600" height="220" fill="url(#ground)"/>
+
+    <!-- depth echoes along the isometric diagonal -->
+    <g fill="none" stroke-width="6" stroke-linejoin="round">
+      <g stroke="#4B8BBE" stroke-opacity="0.55" transform="translate(559 63) scale(0.76)"><use xlink:href="#m" href="#m"/></g>
+      <g stroke="#FFD43B" stroke-opacity="0.60" transform="translate(680 3.2) scale(0.76)"><use xlink:href="#m" href="#m"/></g>
+    </g>
+    <g fill="url(#gDeep)" transform="translate(740 -22) scale(0.76)"><use xlink:href="#m" href="#m"/></g>
+
+    <!-- hero -->
+    <g transform="translate(800 -55.8) scale(0.76)">
+      <use xlink:href="#band" href="#band" fill="url(#gBand)"/>
+      <use xlink:href="#front" href="#front" fill="url(#gFront)"/>
+      <use xlink:href="#right" href="#right" fill="url(#gRight)"/>
+      <use xlink:href="#band" href="#band" fill="none" stroke="#ffffff" stroke-opacity="0.35" stroke-width="3.5" stroke-linejoin="round"/>
+    </g>
+  </g>
+</svg>
