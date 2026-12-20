@@ -395,3 +395,23 @@ def test_opentelemetry_span_context_object_is_accepted() -> None:
 
     SpanContext.is_valid = False
     assert strelton.trace_context_from_otel(SpanContext()) is None
+
+
+def test_b3_single_and_multi_header_forms_are_accepted() -> None:
+    single = tracing.continue_trace({"b3": f"{'1' * 16}-{'2' * 16}-1"})
+    assert single is not None
+    assert single.trace_id == f"{'0' * 16}{'1' * 16}"
+    assert single.parent_span_id == "2" * 16
+    assert single.sampled is True
+
+    multi = tracing.continue_trace(
+        {
+            "x-b3-traceid": "4bf92f3577b34da6a3ce929d0e0e4736",
+            "x-b3-spanid": "00f067aa0ba902b7",
+            "x-b3-sampled": "0",
+        }
+    )
+    assert multi is not None
+    assert multi.trace_id == "4bf92f3577b34da6a3ce929d0e0e4736"
+    assert multi.parent_span_id == "00f067aa0ba902b7"
+    assert multi.sampled is False
