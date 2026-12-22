@@ -8,7 +8,46 @@ Entries are newest first and describe work landed in this repository.
 
 ## Unreleased
 
-No unreleased changes.
+### Added
+
+- Exceptions and messages captured inside an active span now carry the span's
+  `trace_id` and `span_id`.
+
+### Fixed
+
+- Bound outgoing `baggage` headers to 32 members and 8 KiB, and cap incoming
+  baggage headers before parsing.
+- Accept future W3C `traceparent` versions with trailing fields while
+  rejecting malformed version `00` values and version `ff`.
+- Make malformed `TraceContext` baggage and header inputs fail closed without
+  raising.
+- Ignore malformed parent spans, trace contexts, attributes and links instead
+  of raising, and bound baggage and `tracestate` in emitted span events.
+- Preserve a configured `traces_sampler` when remote configuration updates the
+  trace sample rate.
+- Sanitize and bound attributes copied through `TraceContext.as_link`.
+- Fail closed when OpenTelemetry contexts, propagation spans, header values or
+  attribute mappings raise during conversion.
+- Add a deterministic fuzz test that exercises malformed tracing inputs.
+- Track active spans weakly so an abandoned span cannot keep itself alive.
+- Bound baggage and clean `tracestate` captured from an active span into a
+  `TraceContext`.
+- Ignore invalid end timestamps when finishing a span.
+- Bound baggage when a span is created, not only when it is emitted.
+- Bound attributes and links in emitted span events even if the public
+  collections were mutated directly.
+- Cap span names at 512 characters and operations at 128 characters in
+  emitted events.
+- Normalize span identifiers, status and sampling when serializing, and cap
+  status messages at 512 characters.
+- Treat an unusable `bind` flag as false instead of raising during span
+  creation.
+- Ignore sampler values that fail numeric conversion instead of raising.
+- Read link fields through a guarded mapping so link mappings whose accessors
+  raise are skipped.
+- Harden `capture_event` enrichment against unhashable event types and
+  malformed event IDs, mechanisms, transactions, severities and levels.
+- Ignore event or hint mappings that fail to copy in `capture_event`.
 
 ## [1.6.5] - 2026-12-20
 

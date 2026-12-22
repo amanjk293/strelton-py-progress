@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 import urllib.parse
+import weakref
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -19,7 +20,9 @@ from strelton.core.breadcrumbs import record_http
 from strelton.core.import_hook import register_import_callback
 from strelton.core.safe_value import sanitize
 
-_TRACEPARENT_RE = re.compile(r"^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$")
+_TRACEPARENT_RE = re.compile(
+    r"^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})(?:-(.*))?$"
+)
 _B3_RE = re.compile(r"^([0-9a-f]{16}|[0-9a-f]{32})-([0-9a-f]{16})(?:-([0-9a-d]{1}))?$")
 _HEX_RE = re.compile(r"^[0-9a-f]+$")
 _STATUSES = {"ok", "error", "cancelled", "unset"}
@@ -29,7 +32,10 @@ _MAX_LINK_ATTRIBUTES = 8
 _MAX_BAGGAGE = 32
 _MAX_BAGGAGE_KEY = 64
 _MAX_BAGGAGE_VALUE = 256
+_MAX_BAGGAGE_HEADER = 8192
 _MAX_TRACESTATE = 512
+_MAX_NAME = 512
+_MAX_OP = 128
 
 _sink: Optional[Callable[[dict[str, Any]], Any]] = None
 _http_sink: Optional[Callable[[dict[str, Any]], Any]] = None
@@ -42,7 +48,7 @@ _HTTP_MODULES = frozenset(
     {"requests", "urllib3", "httpx", "aiohttp", "httpcore", "curl_cffi", "niquests"}
 )
 _lock = threading.Lock()
-_active_spans: set[Span] = set()
+_active_spans: weakref.WeakSet[Span] = weakref.WeakSet()
 _active_lock = threading.Lock()
 
 
@@ -64,21 +70,25 @@ class TraceContext:
         )
 
     def as_link(self, attributes: Optional[Mapping[str, Any]] = None) -> dict[str, Any]:
-        trace_id = str(self.trace_id).lower()
-        span_id = str(self.parent_span_id).lower()
+        trace_id = _text(self.trace_id).lower()
+        span_id = _text(self.parent_span_id).lower()
         if not _valid_trace(trace_id) or not _valid_span(span_id):
             return {}
         link: dict[str, Any] = {
             "trace_id": _normalize_trace(trace_id),
             "span_id": span_id,
         }
-        if attributes:
-            link["attributes"] = dict(attributes)
+        items = _mapping_items(attributes)
+        if items:
+            link["attributes"] = {
+                _text(key): sanitize(value) for key, value in items[:_MAX_LINK_ATTRIBUTES]
+            }
         return link
 
 
 class Span:
     __slots__ = (
+        "__weakref__",
         "_finished",
         "_token",
         "attributes",
@@ -116,7 +126,7 @@ class Span:
         self.op = op
         self.sampled = sampled
         self.tracestate = tracestate
-        self.baggage = dict(baggage or {})
+        self.baggage = _bounded_baggage(baggage)
         self.start_time = time.time()
         self.end_time: Optional[float] = None
         self.status = "unset"
@@ -136,14 +146,14 @@ class Span:
         if len(self.attributes) >= _MAX_ATTRIBUTES:
             self.truncated = True
             return
-        self.attributes[str(key)] = sanitize(value)
+        self.attributes[_text(key)] = sanitize(value)
 
     def set_attributes(self, attributes: Mapping[str, Any]) -> None:
-        for key, value in attributes.items():
+        for key, value in _mapping_items(attributes):
             self.set_attribute(key, value)
 
     def remove_attribute(self, key: str) -> None:
-        self.attributes.pop(str(key), None)
+        self.attributes.pop(_text(key), None)
 
     @property
     def active(self) -> bool:
@@ -158,15 +168,17 @@ class Span:
         return self.end_time
 
     def set_status(self, status: str, message: str = "") -> None:
-        self.status = status if status in _STATUSES else "unset"
-        self.status_message = str(message)[:512] if message else ""
+        self.status = status if isinstance(status, str) and status in _STATUSES else "unset"
+        self.status_message = _text(message)[:512] if message is not None else ""
 
     def add_links(self, links: Sequence[Mapping[str, Any]]) -> None:
-        for link in links:
-            attributes = link.get("attributes")
+        for link in _sequence_items(links):
+            if not isinstance(link, Mapping):
+                continue
+            attributes = _mapping_get(link, "attributes")
             self.add_link(
-                str(link.get("trace_id", "")),
-                str(link.get("span_id", "")),
+                _text(_mapping_get(link, "trace_id", "")),
+                _text(_mapping_get(link, "span_id", "")),
                 attributes if isinstance(attributes, Mapping) else None,
             )
 
@@ -179,18 +191,18 @@ class Span:
         if len(self.links) >= _MAX_LINKS:
             self.truncated = True
             return
-        trace_id = str(trace_id).lower()
-        span_id = str(span_id).lower()
+        trace_id = _text(trace_id).lower()
+        span_id = _text(span_id).lower()
         if not _valid_trace(trace_id) or not _valid_span(span_id):
             return
         link: dict[str, Any] = {
             "trace_id": _normalize_trace(trace_id),
             "span_id": span_id,
         }
-        if attributes:
+        items = _mapping_items(attributes)
+        if items:
             link["attributes"] = {
-                str(key): sanitize(value)
-                for key, value in list(attributes.items())[:_MAX_LINK_ATTRIBUTES]
+                _text(key): sanitize(value) for key, value in items[:_MAX_LINK_ATTRIBUTES]
             }
         self.links.append(link)
 
@@ -214,14 +226,21 @@ class Span:
         if self._finished:
             return
         self._finished = True
-        self.end_time = float(end_timestamp) if end_timestamp is not None else time.time()
+        try:
+            self.end_time = float(end_timestamp) if end_timestamp is not None else time.time()
+        except Exception:
+            self.end_time = time.time()
         token = self._token
         self._token = None
         if token is not None:
             with contextlib.suppress(ValueError, RuntimeError):
                 _current_span.reset(token)
         try:
-            if not self.sampled:
+            sampled = bool(self.sampled)
+        except Exception:
+            sampled = False
+        try:
+            if not sampled:
                 return
             sink = _sink
             if sink is not None:
@@ -235,24 +254,34 @@ class Span:
 
     def to_dict(self) -> dict[str, Any]:
         end = self.end_time if self.end_time is not None else self.start_time
+        try:
+            sampled = bool(self.sampled)
+        except Exception:
+            sampled = False
         return {
             "type": "span",
-            "trace_id": self.trace_id,
-            "span_id": self.span_id,
-            "parent_span_id": self.parent_span_id,
-            "name": self.name,
-            "op": self.op,
+            "trace_id": _text(self.trace_id) if self.trace_id is not None else "",
+            "span_id": _text(self.span_id) if self.span_id is not None else "",
+            "parent_span_id": (
+                _text(self.parent_span_id) if self.parent_span_id is not None else ""
+            ),
+            "name": _text(self.name)[:_MAX_NAME],
+            "op": _text(self.op)[:_MAX_OP],
             "start_time": self.start_time,
             "end_time": self.end_time,
             "duration_ms": round((end - self.start_time) * 1000.0, 3),
-            "status": self.status,
-            "status_message": self.status_message,
-            "attributes": dict(self.attributes),
-            "links": list(self.links),
-            "sampled": self.sampled,
+            "status": (
+                self.status
+                if isinstance(self.status, str) and self.status in _STATUSES
+                else "unset"
+            ),
+            "status_message": _text(self.status_message)[:512],
+            "attributes": dict(list(self.attributes.items())[:_MAX_ATTRIBUTES]),
+            "links": list(self.links)[:_MAX_LINKS],
+            "sampled": sampled,
             "truncated": self.truncated,
-            "tracestate": self.tracestate,
-            "baggage": dict(self.baggage),
+            "tracestate": _clean_tracestate(self.tracestate),
+            "baggage": _bounded_baggage(self.baggage),
         }
 
     def __repr__(self) -> str:
@@ -298,6 +327,10 @@ def tracing_enabled() -> bool:
     return _enabled
 
 
+def _tracing_sampler() -> Optional[Callable[[dict[str, Any]], Any]]:
+    return _sampler
+
+
 def active_span_count() -> int:
     with _active_lock:
         return len(_active_spans)
@@ -324,6 +357,8 @@ def start_span(
     parent_span: Optional[Any] = None,
     trace_context: Optional[TraceContext] = None,
 ) -> Span:
+    trace_context = _coerce_trace_context(trace_context)
+    parent_span = _as_span(parent_span)
     if trace_context is not None and parent_span is None:
         return start_transaction(
             name,
@@ -371,7 +406,7 @@ def start_span(
         parent.baggage,
         start_timestamp,
     )
-    if bind:
+    if _truthy(bind):
         span.bind()
     return span
 
@@ -390,10 +425,13 @@ def start_transaction(
     transaction: Optional[str] = None,
     **options: Any,
 ) -> Span:
+    trace_context = _coerce_trace_context(trace_context)
+    parent_span = _as_span(parent_span)
     if transaction is not None:
-        name = str(transaction)
+        name = _text(transaction)
     if _force_new_trace.get():
         _force_new_trace.set(False)
+    baggage: Mapping[str, str]
     if parent_span is not None:
         trace_id = parent_span.trace_id
         parent_span_id = parent_span.span_id
@@ -402,17 +440,17 @@ def start_transaction(
         if sampled is None:
             sampled = parent_span.sampled
     elif trace_context is not None:
-        trace_id = str(trace_context.trace_id).lower()
+        trace_id = _text(trace_context.trace_id).lower()
         if not _valid_trace(trace_id):
             trace_id = secrets.token_hex(16)
             parent_span_id = ""
         else:
             trace_id = _normalize_trace(trace_id)
-            parent_span_id = str(trace_context.parent_span_id).lower()
+            parent_span_id = _text(trace_context.parent_span_id).lower()
             if not _valid_span(parent_span_id):
                 parent_span_id = ""
         tracestate = _clean_tracestate(trace_context.tracestate)
-        baggage = trace_context.baggage
+        baggage = trace_context.baggage if isinstance(trace_context.baggage, Mapping) else {}
         if sampled is None:
             sampled = trace_context.sampled
     else:
@@ -436,9 +474,9 @@ def start_transaction(
         baggage,
         start_timestamp,
     )
-    if source:
+    if source is not None:
         span.set_attribute("transaction.source", source)
-    if bind:
+    if _truthy(bind):
         span.bind()
     return span
 
@@ -493,14 +531,24 @@ def trace(
     return decorate
 
 
-def continue_trace(headers: Mapping[str, Any]) -> Optional[TraceContext]:
-    values = {str(key).lower(): _text(value) for key, value in headers.items()}
+def continue_trace(headers: Optional[Mapping[str, Any]]) -> Optional[TraceContext]:
+    items = _mapping_items(headers)
+    if not items:
+        return None
+    values = {_text(key).lower(): _text(value) for key, value in items}
     traceparent = values.get("traceparent", "").strip()
     if traceparent:
         match = _TRACEPARENT_RE.match(traceparent)
         if match is not None:
-            version, trace_id, parent_span_id, flags = match.groups()
-            if version != "ff" and _valid_w3c_trace(trace_id) and _valid_span(parent_span_id):
+            version, trace_id, parent_span_id, flags, extra = match.groups()
+            if version == "00" and extra is not None:
+                match = None
+            if (
+                match is not None
+                and version != "ff"
+                and _valid_w3c_trace(trace_id)
+                and _valid_span(parent_span_id)
+            ):
                 return TraceContext(
                     trace_id,
                     parent_span_id,
@@ -543,12 +591,19 @@ def capture_trace_context() -> Optional[TraceContext]:
         span.trace_id,
         span.span_id,
         span.sampled,
-        span.tracestate,
-        dict(span.baggage),
+        _clean_tracestate(span.tracestate),
+        _bounded_baggage(span.baggage),
     )
 
 
 def trace_context_from_otel(span_context: Any) -> Optional[TraceContext]:
+    try:
+        return _trace_context_from_otel(span_context)
+    except Exception:
+        return None
+
+
+def _trace_context_from_otel(span_context: Any) -> Optional[TraceContext]:
     if span_context is None:
         return None
     if isinstance(span_context, Mapping):
@@ -574,7 +629,7 @@ def trace_context_from_otel(span_context: Any) -> Optional[TraceContext]:
         trace_id,
         span_id,
         sampled,
-        str(state) if state is not None else "",
+        _text(state) if state is not None else "",
     )
 
 
@@ -607,7 +662,7 @@ def _trace_context_from_mapping(span_context: Mapping[Any, Any]) -> Optional[Tra
         trace_id,
         span_id,
         sampled,
-        str(state) if state is not None else "",
+        _text(state) if state is not None else "",
     )
 
 
@@ -619,12 +674,15 @@ def _otel_id(value: Any, width: int) -> str:
 
 
 def propagation_headers(span: Span) -> dict[str, str]:
+    candidate = _as_span(span)
+    if candidate is None:
+        return {}
     return _propagation_headers(
-        span.trace_id,
-        span.span_id,
-        span.sampled,
-        span.tracestate,
-        span.baggage,
+        candidate.trace_id,
+        candidate.span_id,
+        candidate.sampled,
+        candidate.tracestate,
+        candidate.baggage,
     )
 
 
@@ -635,8 +693,8 @@ def _propagation_headers(
     tracestate: str,
     baggage: Mapping[str, str],
 ) -> dict[str, str]:
-    trace_id = str(trace_id).lower()
-    span_id = str(span_id).lower()
+    trace_id = _text(trace_id).lower()
+    span_id = _text(span_id).lower()
     if not _valid_trace(trace_id) or not _valid_span(span_id):
         return {}
     trace_id = _normalize_trace(trace_id)
@@ -650,11 +708,9 @@ def _propagation_headers(
     tracestate = _clean_tracestate(tracestate)
     if tracestate:
         headers["tracestate"] = tracestate
-    if baggage:
-        headers["baggage"] = ",".join(
-            f"{urllib.parse.quote(str(key), safe='')}={urllib.parse.quote(str(value), safe='')}"
-            for key, value in baggage.items()
-        )
+    encoded = _encode_baggage(baggage)
+    if encoded:
+        headers["baggage"] = encoded
     return headers
 
 
@@ -718,16 +774,11 @@ def _new_span(
         baggage,
     )
     if start_timestamp is not None:
-        span.start_time = float(start_timestamp)
-    for key, value in (attributes or {}).items():
+        with contextlib.suppress(TypeError, ValueError):
+            span.start_time = float(start_timestamp)
+    for key, value in _mapping_items(attributes):
         span.set_attribute(key, value)
-    for link in links or ():
-        link_attributes = link.get("attributes")
-        span.add_link(
-            str(link.get("trace_id", "")),
-            str(link.get("span_id", "")),
-            link_attributes if isinstance(link_attributes, Mapping) else None,
-        )
+    span.add_links(links if isinstance(links, Sequence) else ())
     return span
 
 
@@ -749,7 +800,8 @@ def _sample(trace_id: str, name: str = "", op: str = "") -> bool:
         if isinstance(value, bool):
             return value
         if isinstance(value, (int, float)):
-            rate = max(0.0, min(1.0, float(value)))
+            with contextlib.suppress(Exception):
+                rate = max(0.0, min(1.0, float(value)))
     if rate >= 1.0:
         return True
     if rate <= 0.0:
@@ -761,10 +813,55 @@ def new_trace() -> None:
     _force_new_trace.set(True)
 
 
+def _truthy(value: Any) -> bool:
+    try:
+        return bool(value)
+    except Exception:
+        return False
+
+
+def _coerce_trace_context(value: Any) -> Optional[TraceContext]:
+    return value if isinstance(value, TraceContext) else None
+
+
+def _as_span(value: Any) -> Optional[Span]:
+    return value if isinstance(value, Span) else None
+
+
+def _sequence_items(value: Any) -> list[Any]:
+    if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
+        return []
+    try:
+        return list(value)
+    except Exception:
+        return []
+
+
+def _mapping_get(value: Any, key: str, default: Any = None) -> Any:
+    if not isinstance(value, Mapping):
+        return default
+    try:
+        return value.get(key, default)
+    except Exception:
+        return default
+
+
+def _mapping_items(value: Any) -> list[tuple[Any, Any]]:
+    if not isinstance(value, Mapping):
+        return []
+    try:
+        return list(value.items())
+    except Exception:
+        return []
+
+
 def _text(value: Any) -> str:
     if isinstance(value, bytes):
         return value.decode("latin-1")
-    return str(value)
+    try:
+        return str(value)
+    except Exception:
+        return ""
 
 
 def _valid_trace(trace_id: str) -> bool:
@@ -788,12 +885,45 @@ def _normalize_trace(trace_id: str) -> str:
 
 
 def _clean_tracestate(value: str) -> str:
-    return str(value or "").replace("\r", "").replace("\n", "")[:_MAX_TRACESTATE]
+    text = "" if value is None else _text(value)
+    return text.replace("\r", "").replace("\n", "")[:_MAX_TRACESTATE]
+
+
+def _bounded_baggage(baggage: Any) -> dict[str, str]:
+    items = _mapping_items(baggage)
+    bounded: dict[str, str] = {}
+    for index, (key, value) in enumerate(items):
+        if index >= _MAX_BAGGAGE:
+            break
+        name = _text(key)[:_MAX_BAGGAGE_KEY]
+        if name:
+            bounded[name] = _text(value)[:_MAX_BAGGAGE_VALUE]
+    return bounded
+
+
+def _encode_baggage(baggage: Any) -> str:
+    items = _mapping_items(baggage)
+    parts: list[str] = []
+    total = 0
+    for index, (key, value) in enumerate(items):
+        if index >= _MAX_BAGGAGE:
+            break
+        name = urllib.parse.quote(_text(key)[:_MAX_BAGGAGE_KEY], safe="")
+        if not name:
+            continue
+        pair = f"{name}={urllib.parse.quote(_text(value)[:_MAX_BAGGAGE_VALUE], safe='')}"
+        addition = len(pair) + (1 if parts else 0)
+        if total + addition > _MAX_BAGGAGE_HEADER:
+            break
+        parts.append(pair)
+        total += addition
+    return ",".join(parts)
 
 
 def _parse_baggage(value: str) -> dict[str, str]:
     baggage: dict[str, str] = {}
-    for item in value.split(",")[:_MAX_BAGGAGE]:
+    header = "" if value is None else _text(value)
+    for item in header[:_MAX_BAGGAGE_HEADER].split(",")[:_MAX_BAGGAGE]:
         key, separator, raw = item.partition("=")
         key = urllib.parse.unquote(key.strip())
         if not separator or not key or len(key) > _MAX_BAGGAGE_KEY:
