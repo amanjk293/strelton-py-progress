@@ -1,6 +1,6 @@
 Updated: 2026-12-22T09:00Z
 Phase: A (perfect error events) -> B (frameworks) transition
-Last good commit: pending this run's push (gate green 2026-12-22T09:00Z)
+Last good commit: 40112c06 (full gate green: 568 passed, 56 skipped, EXIT=0, verified 2026-12-22T10:05Z in an existing conversation, not a new sandbox)
 
 ## Done
 - TASK-011 DONE (this run): forked child process crashes produced NO event.
@@ -170,7 +170,9 @@ secrets with no digits/separators (BACKLOG #4).
   (258 files), conformance, 561 tests.
 
 ## Exact next step (merged)
-1. Run `bash tools/verify.sh` on this merged tree and confirm green. If
+1. DONE 2026-12-22T10:05Z: `bash tools/verify.sh` on 40112c06 is green,
+   568 passed, 56 skipped, EXIT=0, run inside an existing conversation
+   because the account daily sandbox limit blocks new automation sandboxes. If
    `test_sigint_flushes_queued_event` fails again, apply B-003's fix: the
    child prints a readiness marker after `capture_message` and the parent
    waits for it instead of sleeping 0.3 s.

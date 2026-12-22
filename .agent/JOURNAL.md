@@ -1,3 +1,11 @@
+
+## 2026-12-22 10:05Z Gate verified on 40112c06 from an existing conversation
+The account hit its daily sandbox limit, so every automation tick was skipped
+with kind=daily_sandbox_limit and no sandbox was created. Rather than keep
+reconfiguring, the work continued in an existing conversation: synced to
+40112c06 (17 commits from earlier runs), ran the full gate and got 568 passed,
+56 skipped, EXIT=0. That closes step 1 of the merged next-step list. Next is
+regenerating the scorecard with process_app and mp_app both present.
 ## 2026-12-22T09:08Z Pool task failures were labelled handled: true (fixed, drill added)
 
 Two runs did BACKLOG 2b at the same time. The concurrent run's `_CapturedTask`
