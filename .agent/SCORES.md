@@ -1,6 +1,6 @@
 # SCORES
 
-Generated: 2026-12-22T08:45Z
+Generated: 2026-12-22T08:03:27Z (this tree, with the celery state fix; the concurrent run's 08:45Z copy came from the same base without it)
 Cases: 43 planted failures across 6 apps
 
 | check | strelton | sentry-sdk |
@@ -15,7 +15,7 @@ Cases: 43 planted failures across 6 apps
 | bounded_time | 2/2 | 2/2 |
 | bounded_delivery | 2/2 | 2/2 |
 | group stable | 3/3 | 3/3 |
-| capture call (us, median) | 0.3 | 521.7 |
+| capture call (us, median) | 0.3 | 512.9 |
 | peak memory per capture (kB) | 0.4 | 19.3 |
 | capture bounded (<= max_capture_ms) | 2/2 | 2/2 |
 | delivery bounded (<= max_deliver_ms) | 2/2 | 2/2 |

@@ -322,6 +322,14 @@ SUCCESS explicitly, so a task event's `state` is always Celery's vocabulary.
   PASS 545.7 ms, with the drill tightened to assert state=="SUCCESS" on the
   success event and state=="FAILURE" on the failure event.
 
+Scorecard after the fix (2026-12-22T08:03Z, 43 planted failures, 6 apps):
+strelton 0 failing cases; captured 43/43, type 43/43, stack 43/43,
+source 43/43, context 23/23, no_secret 43/43, bounded_time 2/2,
+bounded_delivery 2/2, capture call 0.3 us, peak 0.4 kB.
+sentry-sdk 18 failing cases (captured 42/43, type 38/43, no_secret 34/42).
+The celery app's events now report state=FAILURE where status=error.
+Gate after the change: 544 passed, 61 skipped, ruff and mypy clean.
+
 Push collision again, with the remote lock held. This run acquired
 `refs/heads/runlock` at 07:51Z (refresh at 08:00Z) and still had its push
 rejected: a second run had pushed 3dfcb92 and 2e7a52a on the same base
