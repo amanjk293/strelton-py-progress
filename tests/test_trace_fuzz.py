@@ -17,6 +17,11 @@ class BadMapping(dict[str, Any]):
         raise RuntimeError("no items")
 
 
+class BadBool:
+    def __bool__(self) -> bool:
+        raise RuntimeError("no bool")
+
+
 class BadValidity:
     @property
     def is_valid(self) -> bool:
@@ -47,6 +52,7 @@ def _values() -> Iterator[Any]:
         {},
         {1: 2},
         BadMapping(),
+        BadBool(),
         BadValidity(),
         BadFlags(),
     )
@@ -56,6 +62,7 @@ def test_tracing_public_inputs_never_raise() -> None:
     randomizer = random.Random(20261222)
     values = list(_values())
     for _ in range(400):
+        before = tracing.active_span_count()
         first = randomizer.choice(values)
         second = randomizer.choice(values)
         third = randomizer.choice(values)
@@ -107,3 +114,4 @@ def test_tracing_public_inputs_never_raise() -> None:
         )
         context.to_headers()
         context.as_link()
+        assert tracing.active_span_count() == before

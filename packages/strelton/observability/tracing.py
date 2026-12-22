@@ -234,7 +234,11 @@ class Span:
             with contextlib.suppress(ValueError, RuntimeError):
                 _current_span.reset(token)
         try:
-            if not self.sampled:
+            sampled = bool(self.sampled)
+        except Exception:
+            sampled = False
+        try:
+            if not sampled:
                 return
             sink = _sink
             if sink is not None:
@@ -762,7 +766,7 @@ def _new_span(
             span.start_time = float(start_timestamp)
     for key, value in _mapping_items(attributes):
         span.set_attribute(key, value)
-    span.add_links(links or ())
+    span.add_links(links if isinstance(links, Sequence) else ())
     return span
 
 
