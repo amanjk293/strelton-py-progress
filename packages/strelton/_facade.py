@@ -2230,12 +2230,20 @@ def _enrich(event: dict[str, Any], *, metadata: bool = True) -> dict[str, Any]:
 
 
 def _exception_values(node: dict[str, Any]) -> list[dict[str, Any]]:
+    mechanism = _event_get(node, "mechanism")
+    mechanism_type = _event_text(_event_get(mechanism, "type")) or "generic"
+    handled = _event_bool(_event_get(mechanism, "handled", True))
     values: list[dict[str, Any]] = []
     current: Any = node
     while isinstance(current, dict):
         value: dict[str, Any] = {
             "type": _event_get(current, "type", ""),
             "value": _event_get(current, "message", ""),
+            "mechanism": {
+                "type": mechanism_type,
+                "handled": handled,
+                "exception_id": len(values),
+            },
         }
         frames = _event_get(current, "frames")
         if isinstance(frames, list):

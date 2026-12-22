@@ -137,9 +137,6 @@ def _context_extra() -> dict[str, Any]:
         "transaction": f"{method} {route}".strip(),
         "request": request,
     }
-    for key in ("query", "headers", "client_ip", "body", "user"):
-        if key in request:
-            extra[key] = request[key]
     if context.get("user") is not None:
         extra["user"] = context["user"]
     return extra
@@ -281,6 +278,7 @@ def report_exception(
     *,
     framework: Optional[str] = None,
     mechanism: str = "framework",
+    handled: bool = False,
     **extra: Any,
 ) -> Optional[str]:
     if not isinstance(exc, BaseException) or _is_captured(exc):
@@ -288,6 +286,7 @@ def report_exception(
     if framework:
         extra.setdefault("framework", framework)
     extra.setdefault("mechanism", mechanism)
+    extra.setdefault("handled", handled)
     for key, value in _context_extra().items():
         extra.setdefault(key, value)
     if "tags" not in extra:

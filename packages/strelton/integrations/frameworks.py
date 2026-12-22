@@ -123,7 +123,6 @@ def _request_fields(
         "status": status,
         "transaction": f"{selected_method} {selected_route}".strip(),
         "request": request_data,
-        **details,
     }
     user = _request_user(request)
     if user is not None:

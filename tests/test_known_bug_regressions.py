@@ -137,3 +137,73 @@ def test_source_context_can_be_disabled_explicitly():
     ]
     assert frames
     assert "context_line" not in frames[-1]
+
+
+def _fresh_flask(app_factory):
+    from strelton.integrations import frameworks_auto
+
+    frameworks_auto._DONE.clear()
+    frameworks_auto._DISABLED.clear()
+    return app_factory()
+
+
+def test_exception_values_carry_a_mechanism(captured):
+    def raise_handled():
+        raise RuntimeError("handled by the app")
+
+    try:
+        raise_handled()
+    except RuntimeError as exc:
+        _capture(captured, exc)
+
+    value = _error_events(captured)[0]["exception"]["values"][0]
+    assert value["mechanism"] == {
+        "type": "manual",
+        "handled": True,
+        "exception_id": 0,
+    }
+
+
+def test_flask_unhandled_error_is_marked_unhandled(captured):
+    from flask import Flask
+
+    def factory():
+        app = Flask(__name__)
+
+        @app.route("/boom")
+        def boom():
+            raise ValueError("kaboom")
+
+        app.test_client().get("/boom")
+        return app
+
+    _fresh_flask(factory)
+
+    errors = _error_events(captured)
+    assert len(errors) == 1, errors
+    assert errors[0]["mechanism"] == {"type": "framework", "handled": False}
+    assert errors[0]["exception"]["values"][0]["mechanism"]["handled"] is False
+
+
+def test_request_fields_are_not_duplicated_at_top_level(captured):
+    from flask import Flask
+
+    def factory():
+        app = Flask(__name__)
+
+        @app.route("/dup")
+        def dup():
+            raise ValueError("dup")
+
+        app.test_client().get("/dup?token=abc&page=2")
+        return app
+
+    _fresh_flask(factory)
+
+    event = _error_events(captured)[0]
+    request = event["request"]
+    assert request["query"]
+    assert request["headers"]
+    assert request["client_ip"]
+    for key in ("query", "headers", "client_ip", "body"):
+        assert key not in event, (key, sorted(event))
