@@ -55,6 +55,8 @@ from .runtime.reloader import detect_reloader
 
 
 def _event_text(value: Any) -> str:
+    if value is None:
+        return ""
     if isinstance(value, bytes):
         return value.decode("latin-1")
     try:
