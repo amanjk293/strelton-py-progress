@@ -89,6 +89,12 @@ time for the 5 MB message so the worker-thread finalisation cost is also
 bounded, not just the enqueue).
 
 ## Run protocol (see agent.md R-0)
+0. FIRST acquire the remote lock, not just the local file:
+   `python3 tools/lock.py acquire --note "<task>"` (stale after 12 min;
+   `refresh` while working, `release` at shutdown). Evidence 2026-12-22 08:15Z:
+   this run worked from a local lock only, and a concurrent run pushed
+   ce80d41+e404018 on the same base, so the push was rejected and had to be
+   rebased. The remote `refs/heads/runlock` is the only cross-sandbox guard.
 1. `bash tools/loop.sh` prints git state, the lock, STATE.md, VERDICT.md and
    BACKLOG.md in one shot. Use `bash tools/loop.sh gate` and
    `bash tools/loop.sh score` for the gate and the scorecard.
