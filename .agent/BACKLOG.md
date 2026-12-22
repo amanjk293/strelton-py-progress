@@ -2,7 +2,8 @@
 
 | # | Item | Evidence | Status |
 |---|---|---|---|
-| 1 | Package never proven from an installed wheel in a clean venv; all probes use PYTHONPATH=packages | STATE environment note | done 2026-12-22 (264-file wheel, 0 missing; 9 cases pass against installed copy) |
+| 0 | Duplicate work between concurrent runs: STEP 0 must acquire `refs/heads/runlock` via `tools/lock.py`, because a local lock file is invisible to the next sandbox (cost this run a full task) | ce80d418; this run pushed only after dropping 3 commits | todo |
+| 1 | Package proven from an installed wheel | 264-file wheel, 0 missing; 9 cases pass against the installed copy | done 2026-12-22 |
 | 2 | Flaky order-dependent test: tests/test_trace_cross_service.py::test_trace_context_survives_a_real_cross_process_http_request fails in full suite, passes alone | /tmp/suite.log | todo |
 | 3 | `uv pip install -e packages/strelton` silently installs a stale NON-editable copy; the pytest11 entry point then collides with tests/conftest.py (`Plugin already registered`) and breaks the repo's own gate | observed twice | todo |
 | 4 | Celery task event says state="ok" while status="error" | scorecard runner dump | todo |

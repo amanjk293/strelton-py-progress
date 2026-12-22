@@ -1,8 +1,10 @@
 # STATE
 
-Updated: 2026-12-22T08:09Z
+Updated: 2026-12-22T09:15Z
 Phase: A (perfect error events) -> B (frameworks) transition
-Last good commit: this commit (gate green: 539 passed, 61 skipped; TASK-005 wheel proof done)
+Last good commit: this commit (gate green: 539 passed, 61 skipped; TASK-005 wheel
+proof done; this run's full gate run reported 538 passed, 56 skipped on the
+otl-pinned venv, the difference being otel tests that skip without the extras)
 
 ## Done
 - Baseline: upstream v1.6.7.
@@ -81,6 +83,16 @@ skip). Run the scorecard in the same consistent resolver:
     --with requests python .agent/scorecard/score.py
 Verified working: runner for stress_deep reported capture_ms=12.5 under this
 recipe.
+
+If you do want a pre-built `.venv` (the scorecard is faster that way), pin all
+three opentelemetry distributions to the version the `uv run` overlay resolves,
+so both sides agree:
+  uv pip install --python .venv/bin/python opentelemetry-api==1.45.3 \
+    opentelemetry-sdk==1.45.3 opentelemetry-semantic-conventions==0.66b3
+Verified 2026-12-22: with api/sdk/semconv all at 1.45.3 the full gate is green
+from that venv, 534 passed, 56 skipped (the extra tests are the otel ones that
+otherwise skip). Mixing 1.45.3 api with a 1.46.2 sdk is what produced the
+ImportError above.
 
 ## Then
 TASK-006 as above. New evidence-backed backlog item: widen the

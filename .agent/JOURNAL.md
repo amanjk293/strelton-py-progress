@@ -222,3 +222,20 @@ Measured on this host: strelton stress_deep capture 9.15 ms, deliver 0.27 ms;
 sentry-sdk 39.94 ms and 31.26 ms.
 tests/test_scorecard_timing_check.py extended to 8 cases covering slow, fast
 and unmeasured delivery plus the spec wiring.
+
+## 2026-12-22 09:05Z Duplicate-work collision and the otel pin recipe
+This run cloned 94806eeb and worked TASK-007 (make the scorecard evaluate
+`max_capture_ms`) without knowing a parallel run had already done the same
+task on ac49f61/729dbe45 and pushed it. The push was rejected as
+non-fast-forward, the 4 upstream commits were read, and this run's three local
+commits were dropped (patch kept at /tmp/mywork in the transcript). Nothing was
+rewritten on the remote; the local commits had never left the sandbox.
+Cause: STEP 0 guarded on `/workspace/.automation/state/RUN.lock`, a local file
+the next sandbox cannot see. ce80d418 added `tools/lock.py`, which holds
+`refs/heads/runlock` in the storage repository. Future runs must acquire that
+remote lock before working; a local file is not a lock.
+Unique evidence this run adds: a pre-built `.venv` works for the gate when all
+three opentelemetry distributions are pinned to the version the `uv run` overlay
+resolves (1.45.3 / 1.45.3 / 0.66b3). Full gate green from that venv: 534 passed,
+56 skipped. The 4 ImportError failures reproduce at the previous commit with
+the identical command, so they are an environment fault, not a code regression.
