@@ -2134,11 +2134,12 @@ def _root_cause(values: list[Any]) -> dict[str, Any]:
         (value for value in reversed(values) if isinstance(value, dict)),
         {},
     )
-    frames = node.get("stacktrace", {}).get("frames")
+    stacktrace = node.get("stacktrace")
+    frames = stacktrace.get("frames") if isinstance(stacktrace, dict) else None
     frame = {}
     if isinstance(frames, list):
         frame = next(
-            (item for item in frames if isinstance(item, dict) and item.get("in_app")),
+            (item for item in frames if isinstance(item, dict) and _event_bool(item.get("in_app"))),
             next((item for item in frames if isinstance(item, dict)), {}),
         )
     result: dict[str, Any] = {
