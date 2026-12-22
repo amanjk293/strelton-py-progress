@@ -497,6 +497,8 @@ def test_malformed_span_inputs_fail_closed() -> None:
         )
         span.tracestate = "x" * 1000
         span.baggage = {f"key-{index}": "v" * 300 for index in range(100)}
+        span.attributes = {f"key-{index}": index for index in range(100)}
+        span.links = [{"trace_id": "4bf92f3577b34da6a3ce929d0e0e4736"}] * 100
         event = span.to_dict()
     finally:
         span.finish()
@@ -504,7 +506,8 @@ def test_malformed_span_inputs_fail_closed() -> None:
     assert len(event["tracestate"]) == 512
     assert len(event["baggage"]) == 32
     assert all(len(value) == 256 for value in event["baggage"].values())
-    assert len(event["links"]) == 1
+    assert len(event["attributes"]) == 64
+    assert len(event["links"]) == 32
     assert "attributes" not in event["links"][0]
 
 
