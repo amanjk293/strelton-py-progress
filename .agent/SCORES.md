@@ -1,6 +1,6 @@
 # SCORES
 
-Generated: 2026-12-22T07:27:32Z
+Generated: 2026-12-22T08:45Z
 Cases: 43 planted failures across 6 apps
 
 | check | strelton | sentry-sdk |
@@ -11,10 +11,14 @@ Cases: 43 planted failures across 6 apps
 | source | 43/43 | 41/43 |
 | context | 23/23 | 18/23 |
 | no_secret | 43/43 | 34/42 |
+| bounded | 1/1 | 0/1 |
+| bounded_time | 2/2 | 2/2 |
+| bounded_delivery | 2/2 | 2/2 |
 | group stable | 3/3 | 3/3 |
-| capture call (us, median) | 0.3 | 532.0 |
-| peak memory per capture (kB) | 0.4 | 18.2 |
-| capture bounded (<= max_capture_ms) | 2/2 | 1/2 |
+| capture call (us, median) | 0.3 | 521.7 |
+| peak memory per capture (kB) | 0.4 | 19.3 |
+| capture bounded (<= max_capture_ms) | 2/2 | 2/2 |
+| delivery bounded (<= max_deliver_ms) | 2/2 | 2/2 |
 
 ## Failing cases
 ### strelton: 0
@@ -35,5 +39,5 @@ Cases: 43 planted failures across 6 apps
 - stress_chain: type
 - stress_group: type, stack, source
 - stress_asyncio: captured, type, stack, source
-- stress_deep: bounded_time
+- stress_huge_message: bounded
 - stress_locals: no_secret

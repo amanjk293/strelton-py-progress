@@ -43,6 +43,11 @@ exception event and one request event, not a duplicate.
 Lesson for the loop: two runs on a 5 minute schedule will collide on the same
 top backlog item. Check FETCH_HEAD before starting, and prefer the
 unclaimed second item when the top one is already in flight.
+Shutdown verification, commit 81a552c: gate green at 541 passed, 61 skipped
+(GATE_EXIT=0; conformance 436 files 0 problems, ruff clean, mypy 258 files
+clean). Scorecard rerun at 08:45Z shows no regression: strelton 43/43
+captured, 43/43 type, 43/43 source, 43/43 secret, 0.3us overhead, 0.4kB peak;
+sentry-sdk 42/43, 38/43, 41/43, 34/42, 521.7us, 19.3kB.
 
 ## 2026-12-22 08:10Z TASK-005: the package is proven from an installed wheel
 Problem: every probe in this repo ran with PYTHONPATH=packages, so nothing

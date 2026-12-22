@@ -29,7 +29,9 @@ otl-pinned venv, the difference being otel tests that skip without the extras)
   400-frame stack blocks the host ~90 ms). Strelton is now 0 failing cases.
 
 ## Current scorecard (see env recipe below to run)
-Regenerated 2026-12-22T07:27Z by this run.
+Regenerated 2026-12-22T08:45Z. No regression: strelton 43/43 captured,
+43/43 type, 43/43 source, 43/43 secret, 0.3us overhead, 0.4kB peak.
+Sentry 42/43, 38/43, 41/43, 34/42, 521.7us, 19.3kB.
 
 | check | strelton | sentry-sdk |
 |---|---|---|
