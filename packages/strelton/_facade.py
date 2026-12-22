@@ -1996,7 +1996,9 @@ def _enrich(event: dict[str, Any], *, metadata: bool = True) -> dict[str, Any]:
         enriched["event_id"] = f"{rng.getrandbits(128) ^ (os.getpid() << 64):032x}"
     enriched.setdefault("timestamp", time.time())
     enriched.setdefault("platform", "python")
-    if not enriched.get("trace_id"):
+    if enriched.get("event_type") in {"exception", "message", "log"} and not enriched.get(
+        "trace_id"
+    ):
         from .observability.tracing import current_span
 
         span = current_span()
