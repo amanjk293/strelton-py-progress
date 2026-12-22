@@ -576,7 +576,7 @@ def capture_trace_context() -> Optional[TraceContext]:
         span.span_id,
         span.sampled,
         span.tracestate,
-        dict(span.baggage),
+        _bounded_baggage(span.baggage),
     )
 
 

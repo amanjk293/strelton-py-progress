@@ -30,6 +30,7 @@ Entries are newest first and describe work landed in this repository.
   attribute mappings raise during conversion.
 - Add a deterministic fuzz test that exercises malformed tracing inputs.
 - Track active spans weakly so an abandoned span cannot keep itself alive.
+- Bound baggage captured from an active span into a `TraceContext`.
 
 ## [1.6.5] - 2026-12-20
 
