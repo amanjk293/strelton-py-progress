@@ -31,3 +31,22 @@ progress but cannot push, and they will say so in their summary.
 Nothing blocked yet.
 
 Format: item | what is missing | what would unblock it | what was tried.
+
+## B-002 Cross-process trace test reported flaky, not reproducible here
+The 2026-12-22 06:xx run recorded
+tests/test_trace_cross_service.py::test_trace_context_survives_a_real_cross_process_http_request
+failing inside the full suite while passing alone, and asked the next run to
+bisect for the polluting module. Attempted 2026-12-22 07:52Z, no repro:
+- file alone: `PYTHONPATH=packages:. uv run --with pytest --with requests
+  --with httpx pytest -q tests/test_trace_cross_service.py` -> 3 passed; 15
+  consecutive repeats all 3 passed.
+- `pytest -q tests/test_phase1_integrations.py tests/test_trace_cross_service.py`
+  -> 16 passed.
+- Full suite, the verify.sh extras (pytest, requests, httpx, flask, bottle,
+  fastapi): 541 passed, 61 skipped in 255 s, exit 0.
+Hypotheses if it returns: the child server's `strelton.flush(5.0)` can expire
+under heavy host load and leave `record["events"]` empty; or the parent's
+`_request` times out. Both would fail the "events == ['server-handler']"
+assertion. To retry, run the full suite twice with `-p no:randomly` under CPU
+load and capture the assertion text, not just the test name. Do not weaken the
+assertion; the test guards real cross-process trace propagation.

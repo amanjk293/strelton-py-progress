@@ -123,3 +123,14 @@ package entry is absent from the hatch force-include table, and
 distribution instead of PYTHONPATH=packages. Rationale: force-include lists
 every top-level entry by hand, so a new module can be dropped from the artifact
 without any test noticing; a transcript would not catch the next one.
+
+## 2026-12-22T07:58Z D-022 Celery task `state` mirrors Celery's vocabulary
+A task event carries both `status` (ok/error, Strelton's own field) and
+`state` (the task state). They disagreed on the failure path: `after()` took
+`state_name="ok"` as a default and only used the exception for the span and
+the status, so a crashed task emitted `state="ok"`. Fixed in `after()` rather
+than in the two wrappers, because that keeps one source of truth: an error
+implies FAILURE no matter which caller reports it. Success now passes
+`state_name="SUCCESS"` explicitly so both values are Celery's uppercase state
+names instead of a mix of "success" and "FAILURE". Nothing else in the tree
+asserted the old lowercase value (checked tests/, tools/ and the scorecard).

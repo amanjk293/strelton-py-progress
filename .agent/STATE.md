@@ -1,12 +1,25 @@
 # STATE
 
-Updated: 2026-12-22T08:40Z
+Updated: 2026-12-22T08:47Z
 Phase: A (perfect error events) -> B (frameworks) transition
-Last good commit: this commit (gate green: 544 passed, 61 skipped, EXIT=0)
-proof done; this run's full gate run reported 538 passed, 56 skipped on the
-otl-pinned venv, the difference being otel tests that skip without the extras)
+Last good commit: this commit (gate green 2026-12-22 08:09Z: 544 passed,
+61 skipped, ruff and mypy clean; the 3 extra tests over the previous 541 are
+tests/test_celery_task_state.py, and a concurrent run's
+tests/test_scorecard_timing.py landed on the same base).
 
 ## Done
+- TASK-009 (2026-12-22 07:58Z): celery task events carried
+  `state="ok"` while `status="error"`, so a crashed task looked healthy to
+  anything grouping on `state`. `CeleryInstrumentation.after` now derives
+  FAILURE from an error and both wrappers pass SUCCESS, so `state` always uses
+  Celery's vocabulary. New tests/test_celery_task_state.py (3 tests, all failed
+  before the fix); the `celery` drill now asserts both fields and passes
+  against the real library (`uv run --with celery python3 -m drillkit celery`,
+  PASS 545.7 ms).
+- TASK-006 NOT REPRODUCED (2026-12-22 07:52Z): the flaky cross-process trace
+  test passed 15 consecutive repeats, passed after test_phase1_integrations.py,
+  and the full suite was green (541 passed, 61 skipped, 255 s). See BLOCKED
+  B-002 for the commands and the two remaining hypotheses.
 - Baseline: upstream v1.6.7.
 - BUG-1 fixed: redaction no longer turns identifiers into [Filtered].
 - BUG-2 fixed: unhandled framework errors are handled=false; every
@@ -70,14 +83,18 @@ timed on their capture_exception call.
   dropped from the wheel again.
 
 ## Exact next step
-TASK-006 (highest open harm): the flaky order-dependent test
-tests/test_trace_cross_service.py::test_trace_context_survives_a_real_cross_process_http_request
-fails in the full suite but passes alone. Find the leak between tests: run the
-file alone, then after tests/test_phase1_integrations.py and after
-tests/test_ai_instrumentation.py, bisecting with --deselect to find the
-polluting module. Suspects: a global propagation context left set, or an
-import-hook callback that replaces a client patch between tests. Fix the leak,
-not the assertion.
+TASK-010 (highest open harm): BACKLOG #1, `uv pip install -e packages/strelton`
+installs a stale NON-editable copy and the pytest11 entry point then collides
+with tests/conftest.py (`Plugin already registered`), breaking the repo's own
+gate. Reproduce in a throwaway venv, then either make the package's pytest11
+plugin self-disabling when `tests/conftest.py` already declares
+`strelton.qa_plugin`, or make the editable install real. Never fix it by
+removing the entry point: `strelton_events` is part of the public contract.
+
+Then BACKLOG #7: audit the remaining task-like drills (queues, orchestration,
+schedulers, jobs) so each one asserts an event's `state` on the failure path
+and not only `status` - that gap is why the celery state/status split survived
+three runs.
 
 ## Wheel packaging (DONE, two runs overlapped)
 Two runs raced on TASK-005 at 07:47Z. The other run landed first with the

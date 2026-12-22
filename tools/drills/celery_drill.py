@@ -54,6 +54,7 @@ def main() -> int:
         checks["success_event"] = (
             success is not None
             and success["status"] == "ok"
+            and success["state"] == "SUCCESS"
             and success["task_id"]
             and success["duration_ms"] >= 0
         )
@@ -72,6 +73,7 @@ def main() -> int:
         checks["failure_event"] = (
             failure is not None
             and failure["status"] == "error"
+            and failure["state"] == "FAILURE"
             and failure.get("error_type") == "RuntimeError"
         )
 

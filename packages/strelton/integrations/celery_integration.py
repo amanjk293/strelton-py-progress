@@ -83,6 +83,8 @@ class CeleryInstrumentation:
             return
         failed_state = state_name.upper() in {"FAILURE", "REVOKED"}
         failed = error is not None or failed_state
+        if failed and not failed_state:
+            state_name = "FAILURE"
         status = "error" if failed else "ok"
         if state.span is not None:
             if failed:
@@ -196,7 +198,7 @@ def install_celery(
                 task_id=task_id,
             )
             raise
-        instrumentation.after(self, task_id, state_name="success")
+        instrumentation.after(self, task_id, state_name="SUCCESS")
         return result
 
     Task.__call__ = call
@@ -239,7 +241,7 @@ def _wrap_task(task: Any, instrumentation: CeleryInstrumentation) -> Any:
         except BaseException as exc:
             instrumentation.after(task, task_id, error=exc)
             raise
-        instrumentation.after(task, task_id, state_name="success")
+        instrumentation.after(task, task_id, state_name="SUCCESS")
         return result
 
     task.run = run

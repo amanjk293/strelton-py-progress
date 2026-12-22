@@ -290,3 +290,44 @@ three opentelemetry distributions are pinned to the version the `uv run` overlay
 resolves (1.45.3 / 1.45.3 / 0.66b3). Full gate green from that venv: 534 passed,
 56 skipped. The 4 ImportError failures reproduce at the previous commit with
 the identical command, so they are an environment fault, not a code regression.
+
+## 2026-12-22 07:58Z TASK-006 would not reproduce; celery task state fixed instead
+STEP 2 said the exact next step was the flaky cross-process trace test. It did
+not reproduce, and I spent the first 12 minutes proving that rather than
+assuming either way:
+- tests/test_trace_cross_service.py alone: 3 passed, 15 consecutive repeats
+  green.
+- After tests/test_phase1_integrations.py (the suspected import-hook
+  polluter): 16 passed.
+- Full suite with the verify.sh extras (pytest, requests, httpx, flask,
+  bottle, fastapi): 541 passed, 61 skipped in 255 s, exit 0.
+So the earlier /tmp/suite.log failure is not reproducible in this sandbox. It
+is recorded as BLOCKED B-002 with the exact commands, so a future run can
+retry it under load instead of re-deriving the same evidence. The backlog row
+stays, marked NOT REPRODUCED, not deleted.
+
+Worked instead: BACKLOG #4, a wrong-data bug. A failing Celery task emitted
+`{"status": "error", "state": "ok"}` because `CeleryInstrumentation.after`
+defaulted `state_name` to "ok" and only the span/status used the error. Any
+dashboard or alert grouping by `state` counted a crashed task as healthy. The
+success path also used a lowercase "success", which is not a Celery state.
+Fix: `after` derives FAILURE when an error is present, and both wrappers pass
+SUCCESS explicitly, so a task event's `state` is always Celery's vocabulary.
+- Failing test first: tests/test_celery_task_state.py, 3 failed before the fix
+  (status="error" with state="ok").
+- After: 3 passed. No celery install needed - it drives the real
+  `instrument_celery_task` and `CeleryInstrumentation` with a task-shaped
+  object.
+- Against the real library: `uv run --with celery python3 -m drillkit celery`
+  PASS 545.7 ms, with the drill tightened to assert state=="SUCCESS" on the
+  success event and state=="FAILURE" on the failure event.
+
+Push collision again, with the remote lock held. This run acquired
+`refs/heads/runlock` at 07:51Z (refresh at 08:00Z) and still had its push
+rejected: a second run had pushed 3dfcb92 and 2e7a52a on the same base
+81a552c. The lock is advisory only; nothing in the push path reads it. So
+BACKLOG #0 is downgraded from done to partial, with the concrete fix named:
+`tools/push_progress.sh` should refuse to push when the remote lock's owner is
+not this run id, and `tools/lock.py` should be called by the push, not only by
+STEP 0. Rebase, not rewrite: the two local commits were replayed onto 2e7a52a
+and only .agent/STATE.md needed a hand resolution.

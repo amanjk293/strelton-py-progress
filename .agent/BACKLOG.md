@@ -2,17 +2,18 @@
 
 | # | Item | Evidence | Status |
 |---|---|---|---|
-| 0 | Duplicate work between concurrent runs: STEP 0 must acquire `refs/heads/runlock` via `tools/lock.py`, because a local lock file is invisible to the next sandbox (cost this run a full task) | ce80d418; this run pushed only after dropping 3 commits | todo |
-| 1 | Package proven from an installed wheel | 264-file wheel, 0 missing; 9 cases pass against the installed copy | done 2026-12-22 |
-| 2 | Flaky order-dependent test: tests/test_trace_cross_service.py::test_trace_context_survives_a_real_cross_process_http_request fails in full suite, passes alone | /tmp/suite.log | todo |
-| 3 | `uv pip install -e packages/strelton` silently installs a stale NON-editable copy; the pytest11 entry point then collides with tests/conftest.py (`Plugin already registered`) and breaks the repo's own gate | observed twice | todo |
-| 4 | Celery task event says state="ok" while status="error" | scorecard runner dump | todo |
-| 5 | multiprocessing child failures, unraisable exceptions, fork safety not in the scorecard | scorecard covers threads and asyncio only | todo |
-| 6 | Widen timing checks: add max_capture_ms to more cases and measure end-to-end flush time for the 5 MB message so worker-thread finalisation is bounded, not just the enqueue | TASK-007 only covers 2 cases and times capture_exception | todo |
-| 7 | Independent review of every diff by a fresh subagent (VERDICT.md is maintainer-written for now) | mission requirement | todo |
-| 8 | Pure-lowercase secrets with no digits/separators are never entropy-scanned | baseline probe unchanged | todo |
-| 9 | Migration guide from Sentry, CLI, docs for new options (allow_source_context default changed) | allow_source_context default flipped to on | todo |
-| 10 | Release gate never checked wheel completeness, so a release could ship a wheel silently missing modules | tools/release_gate.py:wheel_info audited py.typed, .pth and version only | FIXED 2026-12-22: wheel_info delegates to wheel_audit.source_names(); both directions tested |
+| 0 | Duplicate work between concurrent runs. `tools/lock.py` now holds `refs/heads/runlock`, but it is advisory: this run held the lock from 07:51Z and a second run still pushed to the same base at 08:03Z, so the push was rejected and had to be rebased | ce80d418 (first collision, 08:15Z), 2e7a52a vs aa2a7d9 (second, 08:03Z) | partial: the lock is acquired, but nothing enforces it. Next step is to make `tools/loop.sh`/push refuse when the lock holder is not this run id |
+| 1 | `uv pip install -e packages/strelton` silently installs a stale NON-editable copy; the pytest11 entry point then collides with tests/conftest.py (`Plugin already registered`) and breaks the repo's own gate | observed twice | todo |
+| 2 | multiprocessing child failures, unraisable exceptions, fork safety not in the scorecard | scorecard covers threads and asyncio only | todo |
+| 3 | Widen timing checks: add max_capture_ms to more cases and measure end-to-end flush time for the 5 MB message so worker-thread finalisation is bounded, not just the enqueue | TASK-007 covers 2 cases and times capture_exception; delivery is now bounded separately | todo |
+| 4 | Pure-lowercase secrets with no digits/separators are never entropy-scanned | baseline probe unchanged | todo |
+| 5 | Independent review of every diff by a fresh subagent (VERDICT.md is maintainer-written for now) | mission requirement | todo |
+| 6 | Migration guide from Sentry, CLI, docs for new options (allow_source_context default changed) | allow_source_context default flipped to on | todo |
+| 7 | Every drill that asserts an event's `state` should assert it on the failure path too, not only `status` | the celery state/status split survived 3 runs because no test compared the two fields | partly done 2026-12-22: celery drill checks both; audit the other task-like drills |
+| 8 | Package proven from an installed wheel | 264-file wheel, 0 missing; 9 cases pass against the installed copy | done 2026-12-22 |
+| 9 | Celery task event says state="ok" while status="error" | scorecard runner dump | done 2026-12-22: `after()` derives FAILURE from an error; success emits SUCCESS |
+| 10 | Release gate never checked wheel completeness, so a release could ship a wheel silently missing modules | tools/release_gate.py:wheel_info audited py.typed, .pth and version only | done 2026-12-22: wheel_info delegates to wheel_audit.source_names() |
+| 11 | Flaky order-dependent test: tests/test_trace_cross_service.py::test_trace_context_survives_a_real_cross_process_http_request | /tmp/suite.log from an earlier run | NOT REPRODUCED 2026-12-22: full suite 541 passed / 61 skipped, 15 repeats green, green after test_phase1_integrations.py. See BLOCKED B-002 |
 
 ## Done
 - TASK-005: wheel install proven. `uv build --wheel packages/strelton` yields
@@ -22,7 +23,14 @@
   the installed copy. score.py gained `child_env` + `STRELTON_SCORECARD_INSTALLED=1`
   so the suite can be pointed at an installed distribution; wheel_audit.py now
   fails on a source file missing from the wheel.
-- TASK-007: max_capture_ms is now evaluated (bounded_time check in
-  score.py; runner times capture_exception, not excepthook). Strelton 2/2,
-  sentry-sdk 1/2 (blocks host ~90 ms on a 400-frame stack).
-| 9 | Delivery (flush) time was never budgeted, so a transport regression could add 100 ms per event unseen | FIXED 2026-12-22: max_deliver_ms 250 ms, bounded_delivery check, sentry 31 ms vs strelton 0.27 ms on stress_deep | done |
+- TASK-007: max_capture_ms is now evaluated (bounded_time check in score.py;
+  runner times capture_exception, not excepthook). Strelton 2/2, sentry-sdk
+  1/2 (blocks host ~90 ms on a 400-frame stack).
+- TASK-008 (2026-12-22): delivery (flush) time is bounded. max_deliver_ms
+  250 ms, bounded_delivery check, sentry 31 ms vs strelton 0.27 ms on
+  stress_deep.
+- TASK-009 (2026-12-22): celery task events no longer say state="ok" with
+  status="error". `CeleryInstrumentation.after` sets the state to FAILURE when
+  an error is present, both wrappers emit SUCCESS on success, the celery drill
+  asserts both fields, and tests/test_celery_task_state.py covers the three
+  paths without needing celery installed.
