@@ -1,3 +1,41 @@
+## 2026-12-22 07:27Z TASK-007: scorecard now evaluates max_capture_ms (bounded_time)
+Problem: the stress specs carried `max_capture_ms: 50` but the scorer never
+checked it, so "bounded" meant size only, never time. A 400-frame stack or a
+5 MB message could block the host app indefinitely and the scorecard would
+still say 43/43.
+
+Fix, in three parts:
+1. runner.py: added `_capture(sdk, exc)` and, for specs with max_capture_ms,
+   times the SDK capture call directly (strelton.capture_exception /
+   sentry_sdk.capture_exception), recording `capture_ms`.
+   Critical detail: I first timed `sys.excepthook`, which reported 176 ms for
+   the 5 MB message. That was traceback PRINTING to stderr, not capture:
+   measuring capture_exception directly gives 1 ms. So the check must time the
+   capture API, not the excepthook.
+2. score.py: `bounded_time = capture_ms is not None and capture_ms <=
+   max_capture_ms`; wired into the per-row flags, the broken-case detection
+   (row.get, since most cases have no bounded_time), and a new SCORES.md row.
+3. tests/test_scorecard_timing_check.py: three unit tests of checks()
+   (slow -> False, fast -> True, unmeasured -> False). These fail before the
+   score.py change because the key is absent.
+
+Measured (real code, both SDKs):
+- strelton stress_deep 12-14 ms, stress_huge_message 1-3 ms -> 2/2 bounded.
+- sentry-sdk stress_deep ~91 ms, stress_huge_message ~51 ms -> 1/2 bounded.
+sentry-sdk blocks the host app for ~90 ms on a 400-frame stack; strelton does
+not. That is a genuine user-harm advantage, and now the scorecard proves it.
+
+Full scorecard after: strelton 43/43 on every check (0 failing cases),
+sentry-sdk 42/43 captured, 38/43 type, 41/43 source, 34/42 secret, 1/2 bounded.
+
+Gate: green, 529 passed, 60 skipped, EXIT=0.
+
+Note on the gate: my first attempt ran against a hand-built `.venv` where
+sentry-sdk had pulled opentelemetry-api 1.46.2 and `uv run` overlaid a
+different opentelemetry, so 4 fastapi tests died with
+`ImportError: OTEL_PYTHON_LOGGER_PROVIDER`. Not a code bug: a clean env passes.
+Documented the safe recipe in STATE.md.
+
 
 ## 2026-12-22 07:30Z Durable progress: public mirror, push on every commit
 The supplied token belongs to amanjk293 with pull-only access to strelton/py,

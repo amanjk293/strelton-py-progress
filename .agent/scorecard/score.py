@@ -13,7 +13,7 @@ PYTHON = sys.executable
 SECRET = "ghp_" + "abcdefghijklmnopqrstuvwxyz0123456789"
 APPS = ["plain", "flask_app", "fastapi_app", "django_app", "celery_app", "stress"]
 SDKS = ["strelton", "sentry"]
-CHECK_KEYS = ("captured", "type", "stack", "source", "context", "no_secret")
+CHECK_KEYS = ("captured", "type", "stack", "source", "context", "no_secret", "bounded_time")
 GROUP_CASES = [
     ("plain", "plain_value_error"),
     ("plain", "plain_chain"),
@@ -134,6 +134,11 @@ def checks(payload: dict, spec: dict) -> dict:
         result["locals_private"] = SECRET not in rendered
     if spec.get("max_event_bytes"):
         result["bounded"] = len(rendered.encode("utf-8")) <= spec["max_event_bytes"]
+    if spec.get("max_capture_ms"):
+        capture_ms = payload.get("capture_ms")
+        result["bounded_time"] = (
+            capture_ms is not None and capture_ms <= spec["max_capture_ms"]
+        )
     leaked = "abcdefghijklmnopqrstuvwxyz0123456789"
     result["no_secret"] = SECRET not in rendered and leaked not in rendered
     return result
@@ -168,11 +173,20 @@ def main() -> int:
                     **result,
                     "overhead_us": payload["overhead_us"],
                     "peak_bytes": payload["peak_bytes"],
+                    "capture_ms": payload.get("capture_ms"),
                 }
             )
             flags = "".join(
-                "Y" if result[key] else ("n" if result[key] is False else "-")
-                for key in ("captured", "type", "stack", "source", "context", "no_secret")
+                "Y" if result.get(key) else ("n" if result.get(key) is False else "-")
+                for key in (
+                    "captured",
+                    "type",
+                    "stack",
+                    "source",
+                    "context",
+                    "no_secret",
+                    "bounded_time",
+                )
             )
             print(
                 f"{app:14s} {failure:24s} {sdk:9s} {flags} "
@@ -191,11 +205,17 @@ def main() -> int:
         overheads = [row["overhead_us"] for row in sdk_rows if row["overhead_us"]]
         peaks = [row["peak_bytes"] for row in sdk_rows if row["peak_bytes"]]
         stable = [value for key, value in stability.items() if key.startswith(sdk + ":")]
+        bounded = [
+            row.get("bounded_time")
+            for row in sdk_rows
+            if row.get("bounded_time") is not None
+        ]
         totals[sdk] = {
             "checks": counts,
             "overhead_us": sum(overheads) / len(overheads) if overheads else 0,
             "peak_kb": (sum(peaks) / len(peaks) / 1024) if peaks else 0,
             "group_stable": (sum(1 for v in stable if v), len(stable)),
+            "bounded_time": (sum(1 for v in bounded if v), len(bounded)),
             "rows": sdk_rows,
         }
     lines = ["# SCORES", ""]
@@ -222,20 +242,26 @@ def main() -> int:
         f"| peak memory per capture (kB) | {totals['strelton']['peak_kb']:.1f}"
         f" | {totals['sentry']['peak_kb']:.1f} |"
     )
+    bt_left = totals["strelton"]["bounded_time"]
+    bt_right = totals["sentry"]["bounded_time"]
+    lines.append(
+        f"| capture bounded (<= max_capture_ms) | {bt_left[0]}/{bt_left[1]}"
+        f" | {bt_right[0]}/{bt_right[1]} |"
+    )
     lines.append("")
     lines.append("## Failing cases")
     for sdk in SDKS:
         broken = [
             row
             for row in totals[sdk]["rows"]
-            if not all(row[key] is not False for key in CHECK_KEYS)
+            if not all(row.get(key) is not False for key in CHECK_KEYS)
         ]
         lines.append(f"### {sdk}: {len(broken)}")
         for row in broken:
             flags = [
                 key
-                for key in ("captured", "type", "stack", "source", "context", "no_secret")
-                if row[key] is False
+                for key in CHECK_KEYS
+                if row.get(key) is False
             ]
             lines.append(f"- {row['failure']}: {', '.join(flags)}")
     with open(os.path.join(ROOT, ".agent", "SCORES.md"), "w", encoding="utf-8") as handle:

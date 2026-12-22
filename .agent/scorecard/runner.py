@@ -60,6 +60,17 @@ def _close(sdk: str) -> None:
         sentry_sdk.flush(5.0)
 
 
+def _capture(sdk: str, exc: BaseException) -> None:
+    if sdk == "strelton":
+        import strelton
+
+        strelton.capture_exception(exc)
+    else:
+        import sentry_sdk
+
+        sentry_sdk.capture_exception(exc)
+
+
 def _overhead(sdk: str) -> float:
     samples = []
     if sdk == "strelton":
@@ -121,6 +132,7 @@ def main() -> None:
         "error": None,
         "overhead_us": None,
         "peak_bytes": None,
+        "capture_ms": None,
     }
     try:
         module = importlib.import_module(app_name)
@@ -131,6 +143,14 @@ def main() -> None:
         runner_fn = spec.get("run")
         if runner_fn:
             runner_fn(failure_name)
+        elif spec.get("max_capture_ms"):
+            try:
+                spec["call"]()
+            except BaseException:
+                exc = sys.exc_info()[1]
+                start = time.perf_counter()
+                _capture(sdk, exc)
+                result["capture_ms"] = (time.perf_counter() - start) * 1000.0
         else:
             try:
                 spec["call"]()

@@ -65,3 +65,20 @@ Consequence: the local repo has no remote configured for pushing. Commits stay l
 Date: 2026-12-22
 Why: the operator states files are the truth because context is cut. `.agent/`
 is not in `.gitignore`, so it is committed with the work.
+
+## D-006 Time capture on capture_exception, not sys.excepthook
+Date: 2026-12-22
+Context: the scorecard's max_capture_ms specs were never evaluated. The
+runner reports exceptions through sys.excepthook, and the obvious place to
+time "capture" was that call.
+Finding: sys.excepthook also prints the traceback to stderr, so timing it
+measured 176 ms for a 5 MB message (mostly printing) while
+strelton.capture_exception took 1 ms.
+Decision: for specs with max_capture_ms, the runner times the SDK capture API
+(capture_exception) directly and reports capture_ms. That is the host-block
+cost a user actually pays; printing and worker-thread finalisation are
+separate concerns. A missing capture_ms counts as a failure, so a future
+runner change cannot silently make the check vacuous.
+Consequence: strelton passes 2/2 (12-14 ms deep, 1-3 ms huge); sentry-sdk
+fails 1/2 because it serialises synchronously and blocks ~90 ms on a 400-frame
+stack.
