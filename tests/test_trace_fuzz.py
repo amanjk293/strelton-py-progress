@@ -49,6 +49,7 @@ def _values() -> Iterator[Any]:
         object(),
         [],
         [1, 2],
+        [{"trace_id": BadStr(), "span_id": BadStr(), "attributes": BadMapping()}],
         {},
         {1: 2},
         BadMapping(),

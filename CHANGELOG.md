@@ -42,6 +42,8 @@ Entries are newest first and describe work landed in this repository.
 - Treat an unusable `bind` flag as false instead of raising during span
   creation.
 - Ignore sampler values that fail numeric conversion instead of raising.
+- Read link fields through a guarded mapping so link mappings whose accessors
+  raise are skipped.
 
 ## [1.6.5] - 2026-12-20
 

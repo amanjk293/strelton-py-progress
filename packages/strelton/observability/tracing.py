@@ -175,10 +175,10 @@ class Span:
         for link in _sequence_items(links):
             if not isinstance(link, Mapping):
                 continue
-            attributes = link.get("attributes")
+            attributes = _mapping_get(link, "attributes")
             self.add_link(
-                str(link.get("trace_id", "")),
-                str(link.get("span_id", "")),
+                _text(_mapping_get(link, "trace_id", "")),
+                _text(_mapping_get(link, "span_id", "")),
                 attributes if isinstance(attributes, Mapping) else None,
             )
 
@@ -835,6 +835,15 @@ def _sequence_items(value: Any) -> list[Any]:
         return list(value)
     except Exception:
         return []
+
+
+def _mapping_get(value: Any, key: str, default: Any = None) -> Any:
+    if not isinstance(value, Mapping):
+        return default
+    try:
+        return value.get(key, default)
+    except Exception:
+        return default
 
 
 def _mapping_items(value: Any) -> list[tuple[Any, Any]]:
