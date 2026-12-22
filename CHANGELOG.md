@@ -32,6 +32,7 @@ Entries are newest first and describe work landed in this repository.
 - Track active spans weakly so an abandoned span cannot keep itself alive.
 - Bound baggage captured from an active span into a `TraceContext`.
 - Ignore invalid end timestamps when finishing a span.
+- Bound baggage when a span is created, not only when it is emitted.
 
 ## [1.6.5] - 2026-12-20
 

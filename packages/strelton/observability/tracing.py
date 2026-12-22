@@ -124,10 +124,7 @@ class Span:
         self.op = op
         self.sampled = sampled
         self.tracestate = tracestate
-        try:
-            self.baggage = dict(baggage) if isinstance(baggage, Mapping) else {}
-        except Exception:
-            self.baggage = {}
+        self.baggage = _bounded_baggage(baggage)
         self.start_time = time.time()
         self.end_time: Optional[float] = None
         self.status = "unset"
