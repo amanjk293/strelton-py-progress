@@ -127,7 +127,8 @@ def _install_flask() -> None:
         return middleware(environ, start_response)
 
     wsgi_app._strelton_auto = True
-    Flask.wsgi_app = wsgi_app
+    flask_type: Any = Flask
+    flask_type.wsgi_app = wsgi_app
 
 
 def _patch_build_stack(cls: Any, framework: str) -> None:

@@ -722,8 +722,9 @@ def _init_impl(
         env[variable] = "1" if value is True else "0" if value is False else str(value)
     from .core.stack import configure_capture
 
+    source_context_setting = env.get("STRELTON_ALLOW_SOURCE_CONTEXT")
     configure_capture(
-        source_context=_truthy(env.get("STRELTON_ALLOW_SOURCE_CONTEXT")),
+        source_context=True if source_context_setting is None else _truthy(source_context_setting),
         capture_locals=_truthy(env.get("STRELTON_ALLOW_LOCALS")),
         allowlist=tuple(
             name.strip()

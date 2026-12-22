@@ -10,6 +10,7 @@ from collections.abc import Iterable
 from functools import lru_cache
 from typing import Any, Optional
 
+from .redaction import redact
 from .safe_value import DEFAULT_POLICY, SafeValuePolicy, safe_text, sanitize
 
 DEFAULT_MAX_FRAMES = 50
@@ -38,7 +39,7 @@ def _external_roots() -> tuple[str, ...]:
 
 _EXTERNAL_ROOTS = _external_roots()
 
-_CAPTURE_SOURCE = False
+_CAPTURE_SOURCE = True
 _CAPTURE_LOCALS = False
 _LOCALS_ALLOWLIST: tuple[str, ...] = ()
 _ROOT_LOCK = threading.Lock()
@@ -399,17 +400,35 @@ def _source_context(filename: str, lineno: int) -> dict[str, Any]:
         stat = os.stat(filename)
     except OSError:
         return {}
-    lines = _source_lines(filename, stat.st_mtime_ns, stat.st_size)
-    if not lines:
+    cached = _cached_source_context(filename, stat.st_mtime_ns, stat.st_size, lineno)
+    if not cached:
         return {}
-    index = min(max(lineno - 1, 0), len(lines) - 1)
-    before = [line.rstrip("\n")[:400] for line in lines[max(0, index - 5) : index]]
-    after = [line.rstrip("\n")[:400] for line in lines[index + 1 : index + 6]]
+    context_line, before, after = cached
     return {
-        "context_line": lines[index].rstrip("\n")[:400],
-        "pre_context": before,
-        "post_context": after,
+        "context_line": context_line,
+        "pre_context": list(before),
+        "post_context": list(after),
     }
+
+
+@lru_cache(maxsize=512)
+def _cached_source_context(
+    filename: str,
+    mtime_ns: int,
+    size: int,
+    lineno: int,
+) -> Optional[tuple[str, tuple[str, ...], tuple[str, ...]]]:
+    lines = _source_lines(filename, mtime_ns, size)
+    if not lines:
+        return None
+    index = min(max(lineno - 1, 0), len(lines) - 1)
+    before = tuple(_source_line(line) for line in lines[max(0, index - 5) : index])
+    after = tuple(_source_line(line) for line in lines[index + 1 : index + 6])
+    return _source_line(lines[index]), before, after
+
+
+def _source_line(line: str) -> str:
+    return str(redact(line.rstrip("\n")[:400]))
 
 
 def _module_from_path(filename: str) -> str:

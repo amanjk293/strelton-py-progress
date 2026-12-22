@@ -191,3 +191,74 @@ def test_structural_identifier_length_is_bounded():
     result = redactor.redact({"trace_id": value})
     assert len(result["trace_id"]) < len(value)
     assert result["trace_id"].endswith("...[truncated]")
+
+
+# --- BUG-1 regression: redaction must not mangle code identifiers -------------
+IDENTIFIERS = [
+    "full_dispatch_request",
+    "very_long_function_name_here",
+    "send_welcome_email_to_customer",
+    "http_server_request_duration_seconds",
+    "process_incoming_webhook_payload",
+]
+
+
+def test_long_snake_case_identifiers_are_not_redacted():
+    redactor = Redactor()
+    for name in IDENTIFIERS:
+        assert redactor.redact(name) == name, name
+
+
+def test_stack_frame_identifiers_survive_redaction():
+    redactor = Redactor()
+    frames = [
+        {
+            "function": "full_dispatch_request",
+            "module": "app.views",
+            "filename": "views.py",
+            "abs_path": "/srv/app/views.py",
+            "package": "app.views",
+            "lineno": 12,
+            "in_app": True,
+        }
+    ]
+    result = redactor.redact({"stacktrace": {"frames": frames}})
+    assert result["stacktrace"]["frames"][0]["function"] == "full_dispatch_request"
+    assert result["stacktrace"]["frames"][0]["module"] == "app.views"
+
+
+def test_celery_style_transaction_name_survives_redaction():
+    redactor = Redactor()
+    result = redactor.redact({"transaction": "send_welcome_email_to_customer"})
+    assert result["transaction"] == "send_welcome_email_to_customer"
+
+
+def test_identifiers_in_free_text_survive_but_real_secrets_do_not():
+    redactor = Redactor()
+    message = (
+        "failed inside full_dispatch_request for user alice@example.com "
+        "with key " + "ghp_" + "abcdefghijklmnopqrstuvwxyz0123456789"
+    )
+    out = redactor.redact(message)
+    assert "full_dispatch_request" in out
+    assert "alice@example.com" not in out
+    assert "ghp_" not in out
+
+
+def test_secret_shapes_are_still_redacted_after_identifier_fix():
+    redactor = Redactor()
+    secrets = [
+        "AKIA" + "IOSFODNN7EXAMPLE",
+        "ghp_" + "abcdefghijklmnopqrstuvwxyz0123456789",
+        "xoxb-" + "123456789012-abcdefghijklmnop",
+        "sk_" + "live_" + "abcdefghijklmnopqrstuvwx",
+        "AIza" + "SyA1234567890abcdefghijklmnopqrstuv",
+        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.signature123",
+        "4111 1111 1111 1111",
+        "123-45-6789",
+        "user@example.com",
+        "Bearer " + "abcdefghijklmnopqrstuvwxyz123456",
+    ]
+    for secret in secrets:
+        out = redactor.redact(secret)
+        assert out != secret, f"leaked: {secret!r}"

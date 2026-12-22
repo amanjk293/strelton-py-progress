@@ -20,18 +20,25 @@ _BUDGET_SECONDS = 0.05
 
 _VALUE_SAFE_KEYS = frozenset(
     {
+        "abspath",
         "arch",
         "build",
         "compiler",
         "correlationid",
+        "culprit",
         "eventid",
         "eventtype",
         "family",
+        "filename",
+        "function",
         "implementation",
         "kernelversion",
+        "logger",
         "mechanism",
         "messageid",
         "model",
+        "module",
+        "package",
         "parentspanid",
         "pid",
         "process",
@@ -41,8 +48,10 @@ _VALUE_SAFE_KEYS = frozenset(
         "requestid",
         "sdk",
         "spanid",
+        "symbol",
         "timestamp",
         "traceid",
+        "transaction",
         "transactionsource",
         "version",
     }
@@ -218,6 +227,10 @@ _PHONE_PLAIN = re.compile(r"(?<![0-9A-Za-z])\+?\d{10,13}(?![0-9A-Za-z])")
 _IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 _IPV6 = re.compile(r"\b(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{1,4}\b")
 _ENTROPY_TOKEN = re.compile(r"[A-Za-z0-9+/_=-]{20,}")
+_VOWELS = frozenset("aeiouy")
+_MAX_IDENTIFIER_SEGMENT = 24
+_MAX_ACRONYM_SEGMENT = 5
+_IDENTIFIER = re.compile(r"[a-z]+(?:_[a-z]+)*")
 _DIGITS = re.compile(r"[0-9]")
 _NINE_DIGITS = re.compile(r"\d{9}")
 _NON_DIGIT_SEPARATORS = str.maketrans("", "", " .-")
@@ -963,7 +976,25 @@ def _looks_like_plain_text(token: str) -> bool:
         return True
     if "/" in token and not any(character.isupper() for character in token):
         return True
-    return not any(character.isdigit() for character in token) and "-" in token
+    if any(character.isdigit() for character in token):
+        return False
+    if "-" in token:
+        return True
+    return _looks_like_identifier(token)
+
+
+def _looks_like_identifier(token: str) -> bool:
+    if "_" not in token or not _IDENTIFIER.fullmatch(token):
+        return False
+    vowel_segments = 0
+    for segment in token.split("_"):
+        if not 2 <= len(segment) <= _MAX_IDENTIFIER_SEGMENT:
+            return False
+        if any(character in _VOWELS for character in segment):
+            vowel_segments += 1
+        elif len(segment) > _MAX_ACRONYM_SEGMENT:
+            return False
+    return vowel_segments >= 2
 
 
 def _is_build_id(token: str) -> bool:
