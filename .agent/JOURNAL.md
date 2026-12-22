@@ -1,4 +1,33 @@
 
+## 2026-12-22 07:10Z asyncio loops were never hooked; duplicate thread events (7cd0ead2)
+Extended the scorecard with 8 stress cases: exception chain, ExceptionGroup,
+thread failure, asyncio callback failure, 400-deep recursion, 5 MB message,
+breadcrumbs, locals with an allowlist. Two of them found real data loss.
+
+1. asyncio. Hooks.install() looked for a RUNNING loop at init time and
+   hooked only that. init() is called at import time, so there is never a
+   running loop, so no loop was ever hooked. Every asyncio.run() after init
+   produced a loop whose exceptions went nowhere: 0 events for a callback
+   that raises. Fixed by wrapping asyncio.events.new_event_loop and
+   asyncio.new_event_loop (asyncio.runners calls events.new_event_loop, so
+   asyncio.run is covered) and hooking each loop, remembering the previous
+   handler per loop id. Verified: mechanism asyncio, handled false, full
+   stack ending in the user callback.
+
+2. threading. A thread exception re-raised in the main thread produced TWO
+   events (threading hook + excepthook). _emit() checked a
+   __strelton_captured__ attribute that only the public capture path set.
+   _emit now sets it after a successful capture.
+
+Note for the reviewer: sentry-sdk 3.1.0 captured NOTHING for the same
+asyncio callback case, so this is now a genuine advantage, not parity.
+
+Stress results: chains 3 values, groups keep 3 children, breadcrumbs keep
+order, locals keep only allowlisted names and the planted token never
+appears, 400 frames truncate to 50, a 5 MB message produces a 6.5 kB event.
+
+Gate green: 529 passed, 55 skipped; ruff and mypy clean.
+
 ## 2026-12-22 06:20Z Scorecard built; Django capture and type names fixed (29f7ec2e)
 Built .agent/scorecard: 35 planted failures across plain/Flask/FastAPI/
 Django/Celery, run through Strelton and sentry-sdk, scored on captured,

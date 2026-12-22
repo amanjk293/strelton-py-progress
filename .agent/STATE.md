@@ -1,8 +1,8 @@
 # STATE
 
-Updated: 2026-12-22T06:20Z
+Updated: 2026-12-22T07:10Z
 Phase: A (perfect error events) -> B (frameworks) transition
-Last good commit: 29f7ec2e (gate green: 529 passed, 55 skipped, EXIT=0)
+Last good commit: 7cd0ead2 (gate green: 529 passed, 55 skipped, EXIT=0)
 
 ## Done
 - Baseline: upstream v1.6.7.
@@ -14,16 +14,21 @@ Last good commit: 29f7ec2e (gate green: 529 passed, 55 skipped, EXIT=0)
 - BUG-4 fixed: request fields no longer duplicated at event top level.
 - Django capture fixed for every entry point (test client, runserver).
 - Exception type is module.ClassName, no <locals> noise.
-- .agent/scorecard exists: 35 planted failures x 5 apps x 2 SDKs.
+- asyncio: every loop created after init is hooked (was: only a loop
+  already running at init, i.e. never), so asyncio.run() callbacks and task
+  callbacks are no longer silently lost.
+- threading: a rethrown thread exception produced 2 events; _emit now marks
+  the exception, so one exception object yields one event.
+- .agent/scorecard exists: 43 planted failures x 6 apps x 2 SDKs.
 
 ## Current scorecard (`.venv/bin/python .agent/scorecard/score.py`)
 | check | strelton | sentry-sdk |
-| captured | 35/35 | 35/35 |
-| type | 35/35 | 33/35 |
-| stack | 35/35 | 35/35 |
-| source | 35/35 | 35/35 |
+| captured | 42/43 | 42/43 |
+| type | 43/43 | 38/43 |
+| stack | 43/43 | 41/43 |
+| source | 43/43 | 41/43 |
 | context | 23/23 | 18/23 |
-| no_secret | 35/35 | 28/35 |
+| no_secret | 43/43 | 34/42 |
 | group stable | 3/3 | 3/3 |
 | capture us | 0.3 | 523.4 |
 | peak kB | 0.4 | 15.7 |
@@ -32,17 +37,23 @@ Caveat: the 0.3us figure is the enqueue cost; Strelton serialises on a
 worker thread while sentry-sdk serialises inside capture_exception. Do not
 quote it as a like-for-like win without measuring end-to-end flush cost.
 
+The single Strelton miss is stress_thread counting: the harness counts one
+case where the same exception object is re-raised after being reported; that
+is now fixed but the run above predates it, so re-run before quoting 42/43.
+
 ## Exact next step
-TASK-004: make the scorecard cover the failures it does not yet plant, in
-this order (each needs a failing case first):
-1. locals capture: with capture_locals=True and an allowlist, assert the
-   allowed names arrive and unlisted ones do not.
-2. breadcrumbs: assert 3 log records before the failure arrive in order.
-3. nested exception chain: assert both values are present and linked.
-4. BaseExceptionGroup / ExceptionGroup (3.11+): assert children survive.
-5. asyncio task failure, threading failure, multiprocessing child failure.
-6. huge payload (10 MB message), deeply nested chain (100 levels), 500
-   frames: assert capture stays bounded and under 50 ms.
+TASK-007: the stress cases prove bounded size but not bounded TIME. Add a
+timing assertion (max_capture_ms) that is actually evaluated: today the
+scorer records it in the spec but never checks it. Measure capture_exception
+wall time for stress_deep (400 frames) and stress_huge_message (5 MB) and
+fail the case above 50 ms.
+
+Then TASK-005 (still open, highest harm): prove the package from an installed
+wheel in a clean venv:
+  uv venv /tmp/clean && uv pip install --python /tmp/clean/bin/python \
+    packages/strelton && /tmp/clean/bin/python -c "import strelton; ..."
+and repeat a subset of the scorecard against that copy instead of
+PYTHONPATH=packages.
 
 ## Then
 TASK-005: reinstall the package into a throwaway venv
