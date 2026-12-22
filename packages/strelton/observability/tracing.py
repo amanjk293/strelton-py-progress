@@ -147,7 +147,7 @@ class Span:
             return
         self.attributes[_text(key)] = sanitize(value)
 
-    def set_attributes(self, attributes: Any) -> None:
+    def set_attributes(self, attributes: Mapping[str, Any]) -> None:
         for key, value in _mapping_items(attributes):
             self.set_attribute(key, value)
 
@@ -170,10 +170,8 @@ class Span:
         self.status = status if status in _STATUSES else "unset"
         self.status_message = _text(message)[:512] if message else ""
 
-    def add_links(self, links: Any) -> None:
-        if not isinstance(links, Sequence) or isinstance(links, (str, bytes)):
-            return
-        for link in links:
+    def add_links(self, links: Sequence[Mapping[str, Any]]) -> None:
+        for link in _sequence_items(links):
             if not isinstance(link, Mapping):
                 continue
             attributes = link.get("attributes")
@@ -187,7 +185,7 @@ class Span:
         self,
         trace_id: str,
         span_id: str,
-        attributes: Any = None,
+        attributes: Optional[Mapping[str, Any]] = None,
     ) -> None:
         if len(self.links) >= _MAX_LINKS:
             self.truncated = True
@@ -339,12 +337,10 @@ def start_span(
     start_timestamp: Optional[float] = None,
     bind: bool = True,
     parent_span: Optional[Any] = None,
-    trace_context: Any = None,
+    trace_context: Optional[TraceContext] = None,
 ) -> Span:
-    if not isinstance(trace_context, TraceContext):
-        trace_context = None
-    if not isinstance(parent_span, Span):
-        parent_span = None
+    trace_context = _coerce_trace_context(trace_context)
+    parent_span = _as_span(parent_span)
     if trace_context is not None and parent_span is None:
         return start_transaction(
             name,
@@ -402,7 +398,7 @@ def start_transaction(
     op: str = "http.server",
     attributes: Optional[Mapping[str, Any]] = None,
     links: Optional[Sequence[Mapping[str, Any]]] = None,
-    trace_context: Any = None,
+    trace_context: Optional[TraceContext] = None,
     sampled: Optional[bool] = None,
     start_timestamp: Optional[float] = None,
     bind: bool = True,
@@ -411,10 +407,8 @@ def start_transaction(
     transaction: Optional[str] = None,
     **options: Any,
 ) -> Span:
-    if not isinstance(trace_context, TraceContext):
-        trace_context = None
-    if not isinstance(parent_span, Span):
-        parent_span = None
+    trace_context = _coerce_trace_context(trace_context)
+    parent_span = _as_span(parent_span)
     if transaction is not None:
         name = _text(transaction)
     if _force_new_trace.get():
@@ -661,15 +655,16 @@ def _otel_id(value: Any, width: int) -> str:
     return text if len(text) == width else ""
 
 
-def propagation_headers(span: Any) -> dict[str, str]:
-    if not isinstance(span, Span):
+def propagation_headers(span: Span) -> dict[str, str]:
+    candidate = _as_span(span)
+    if candidate is None:
         return {}
     return _propagation_headers(
-        span.trace_id,
-        span.span_id,
-        span.sampled,
-        span.tracestate,
-        span.baggage,
+        candidate.trace_id,
+        candidate.span_id,
+        candidate.sampled,
+        candidate.tracestate,
+        candidate.baggage,
     )
 
 
@@ -765,7 +760,7 @@ def _new_span(
             span.start_time = float(start_timestamp)
     for key, value in _mapping_items(attributes):
         span.set_attribute(key, value)
-    span.add_links(links)
+    span.add_links(links or ())
     return span
 
 
@@ -797,6 +792,23 @@ def _sample(trace_id: str, name: str = "", op: str = "") -> bool:
 
 def new_trace() -> None:
     _force_new_trace.set(True)
+
+
+def _coerce_trace_context(value: Any) -> Optional[TraceContext]:
+    return value if isinstance(value, TraceContext) else None
+
+
+def _as_span(value: Any) -> Optional[Span]:
+    return value if isinstance(value, Span) else None
+
+
+def _sequence_items(value: Any) -> list[Any]:
+    if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
+        return []
+    try:
+        return list(value)
+    except Exception:
+        return []
 
 
 def _mapping_items(value: Any) -> list[tuple[Any, Any]]:
