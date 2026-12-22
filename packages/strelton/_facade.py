@@ -1989,7 +1989,10 @@ def _normalize_mechanism(enriched: dict[str, Any]) -> None:
     else:
         handled = enriched.pop("handled", True)
     if isinstance(value, dict):
-        mechanism = dict(value)
+        try:
+            mechanism = dict(value)
+        except Exception:
+            mechanism = {}
         mechanism.setdefault("type", "manual")
         mechanism.setdefault("handled", _event_bool(handled))
     else:
