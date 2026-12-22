@@ -506,3 +506,12 @@ def test_malformed_span_inputs_fail_closed() -> None:
     assert all(len(value) == 256 for value in event["baggage"].values())
     assert len(event["links"]) == 1
     assert "attributes" not in event["links"][0]
+
+
+def test_trace_context_as_link_bounds_attributes() -> None:
+    context = tracing.TraceContext(
+        "4bf92f3577b34da6a3ce929d0e0e4736",
+        "00f067aa0ba902b7",
+    )
+    link = context.as_link({f"key-{index}": "v" * 300 for index in range(20)})
+    assert len(link["attributes"]) == 8

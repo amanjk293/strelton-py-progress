@@ -76,7 +76,10 @@ class TraceContext:
             "span_id": span_id,
         }
         if isinstance(attributes, Mapping) and attributes:
-            link["attributes"] = dict(attributes)
+            link["attributes"] = {
+                str(key): sanitize(value)
+                for key, value in list(attributes.items())[:_MAX_LINK_ATTRIBUTES]
+            }
         return link
 
 

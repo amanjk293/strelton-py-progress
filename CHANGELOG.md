@@ -20,6 +20,7 @@ Entries are newest first and describe work landed in this repository.
   of raising, and bound baggage and `tracestate` in emitted span events.
 - Preserve a configured `traces_sampler` when remote configuration updates the
   trace sample rate.
+- Sanitize and bound attributes copied through `TraceContext.as_link`.
 
 ## [1.6.5] - 2026-12-20
 
