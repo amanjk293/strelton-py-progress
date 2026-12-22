@@ -94,3 +94,17 @@ def test_pool_without_strelton_init_is_unchanged():
         result = pool.apply_async(worker_that_raises, (1,))
         with pytest.raises(RuntimeError):
             result.get(10)
+
+
+def test_pool_worker_error_is_labelled_unhandled(sink):
+    ctx = multiprocessing.get_context("fork")
+    with ctx.Pool(1) as pool:
+        pool.apply_async(worker_that_raises, (11,))
+        pool.close()
+        pool.join()
+    events = error_events(sink)
+    assert len(events) == 1
+    assert events[0]["mechanism"] == {
+        "type": "multiprocessing.pool",
+        "handled": False,
+    }

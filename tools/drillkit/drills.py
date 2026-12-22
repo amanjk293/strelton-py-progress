@@ -282,6 +282,10 @@ def otel_bridge() -> DrillResult:
         "otel_bridge_drill.py",
         deps=("opentelemetry-sdk",),
     )
+def pool_capture() -> int:
+    return _json_drill("pool-capture", "pool_capture_drill.py")
+
+
 def pools() -> DrillResult:
     return _json_drill("pools", "pools_drill.py")
 def perf() -> DrillResult:

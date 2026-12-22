@@ -992,7 +992,12 @@ def _init_impl(
     with contextlib.suppress(Exception):
         from .runtime.process import install_pool_capture
 
-        install_pool_capture(capture_exception, flush=lambda: flush(2.0))
+        install_pool_capture(
+            lambda exc: capture_exception(
+                exc, mechanism={"type": "multiprocessing.pool", "handled": False}
+            ),
+            flush=lambda: flush(2.0),
+        )
     instrument_http(disabled=options.get("disabled_integrations") or ())
     if config.profiling:
         from .profiler import start_profiler

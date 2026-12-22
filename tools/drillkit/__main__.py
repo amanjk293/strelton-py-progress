@@ -81,6 +81,7 @@ from .drills import (
     perf,
     performance_loop,
     playbooks,
+    pool_capture,
     pools,
     print_capture,
     privacy_process,
@@ -301,6 +302,11 @@ REGISTRY = {
         "pools",
         "Database and worker pool saturation observations",
         pools,
+    ),
+    "pool-capture": Drill(
+        "pool-capture",
+        "Pool task failures are captured once with the child frames",
+        pool_capture,
     ),
     "perf": Drill(
         "perf",
