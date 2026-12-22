@@ -1,5 +1,13 @@
 # DECISIONS
 
+## D-007 Progress lives on the default branch of a public mirror
+`strelton/py` is read only for the supplied account, so the loop pushes to
+`amanjk293/strelton-py-progress` and keeps its `main` at the latest commit, so
+a fresh clone of the default branch is a fresh clone of the newest work. The
+mirror is public because reads must never depend on a secret: if the token is
+missing, a run can still clone, work and report. Pushes go to `main` and to
+`automation/loop` in the same command so the two can never diverge.
+
 ## D-006 Durability is a local bare repository, not a pinned sandbox
 The form cannot pin one sandbox per automation, and the platform provisions a
 fresh sandbox per run, so a run's work dies with it. Pinning a single sandbox

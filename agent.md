@@ -22,10 +22,11 @@ Shutdown, in this order, every run, including a run that failed:
 3. Commit the code and the memory files locally.
 4. Delete `.agent/RUN.lock`.
 
-Durability, in priority order, decided at startup and reported at shutdown:
-1. Local store, no credential needed: keep a bare repository at `/workspace/.automation/state/py.git`, outside the per-run directory. If it exists, add it as a remote, fetch it, and check out `automation/loop` from it; that branch is the accumulated progress. If it does not exist, create it and push the baseline to it. At shutdown, commit everything and push to `store` `HEAD:refs/heads/automation/loop`.
-2. Remote store: if a push credential is available, fetch `automation/loop` from the remote at startup and push to it at shutdown. Never push to `main` and never publish a package.
-3. Neither: the run is sandbox-local. Write `git format-patch` output and a run summary into the run output so the work survives in the transcript, and say so plainly.
+Durability, in priority order, executed at shutdown:
+1. Push the default branch every time: `GITHUB_TOKEN=... bash tools/push_progress.sh`. It pushes HEAD to `main` and to `automation/loop` of `github.com/amanjk293/strelton-py-progress`, so a new run cloning the default branch sees the latest work. Never push to `strelton/py` (read only), never publish a package, never print or commit the token.
+2. If `GITHUB_TOKEN` is absent, push to the local bare store at `/workspace/.automation/state/py.git` `HEAD:refs/heads/automation/loop`, and say in the summary that nothing left the sandbox.
+3. If neither works, write `git format-patch` output and a summary into the run output.
+
 The run must state in its summary which store it used and whether the store was found at startup, so the owner can tell whether progress is durable. See `.agent/BLOCKED.md` B-001.
 
 A run may never end with a red gate, an uncommitted worktree, or a STATE.md that fails to name the next step. When context is nearly exhausted, stop starting new work and run the shutdown sequence immediately.

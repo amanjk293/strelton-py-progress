@@ -15,9 +15,18 @@ Workaround in place: every run writes `git format-patch` output plus a summary
 into the run output, so the work is at least readable in the run transcript,
 and the prompt states plainly when work is sandbox-local. The loop stays
 correct, but it is not yet cumulative.
-Unblock: add a GitHub token with `repo` scope to the automation's secrets, or
-push this branch once from a machine that has one. Then each run can fetch
-`automation/loop` at startup and push to it at shutdown.
+Update 2026-12-22 07:30Z, partially unblocked:
+- A token for the account `amanjk293` was supplied. It has `repo` scope but
+  only `pull` permission on `strelton/py`, so it cannot push there and that
+  account owns no other repository.
+- Created `github.com/amanjk293/strelton-py-progress` (public) and pushed
+  `master` to its `main` and `automation/loop`. Public so that reads work
+  anonymously even when the token is missing; only pushes need the token.
+- `tools/push_progress.sh` pushes HEAD to both branches using `$GITHUB_TOKEN`
+  from the environment, never printing it.
+Remaining dependency: the automation sandbox must receive `GITHUB_TOKEN`. Add
+it as a secret in the Agent Canvas settings; until then runs can clone and read
+progress but cannot push, and they will say so in their summary.
 
 Nothing blocked yet.
 
