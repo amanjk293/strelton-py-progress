@@ -305,7 +305,7 @@ class _Context:
 
 class Redactor:
     def __init__(self, policy: Optional[RedactionPolicy] = None) -> None:
-        self._policy = policy if policy is not None else RedactionPolicy()
+        self._policy = policy if isinstance(policy, RedactionPolicy) else RedactionPolicy()
         self._deny = frozenset(_normalize_key(key) for key in self._policy.deny_keys)
         self._allow = frozenset(_normalize_key(key) for key in self._policy.allow_keys)
         self._ip = (

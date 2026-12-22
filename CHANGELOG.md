@@ -8,6 +8,20 @@ Entries are newest first and describe work landed in this repository.
 
 ## Unreleased
 
+### Fixed
+
+- `redact` and `Redactor` fall back to the default redaction policy when given
+  an unusable policy object instead of raising during construction.
+- `apply_remote_config` rejects non-`RemoteConfig` values and remote configs
+  whose settings or sampling fields are not mappings.
+- `init` normalizes an unusable `strict` flag and contains remote configs with
+  unreadable sampling or settings fields.
+
+### Added
+
+- Repeatable hostile-input loop in `tools/fuzz_loop.py`, wired into
+  `tools/verify.sh`, plus a randomized public-boundary matrix test.
+
 ## [1.6.7] - 2026-12-13
 
 ### Fixed

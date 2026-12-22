@@ -587,6 +587,7 @@ def _init_impl(
     strict: bool = False,
     **options: Any,
 ) -> bool:
+    strict = _event_bool(strict)
     duplicate = _record_init_attempt()
     if profile is not None:
         profile = safe_text(profile)
@@ -1752,43 +1753,58 @@ def get_remote_config() -> dict[str, Any]:
     state = _state
     if state is None or state.remote is None:
         return {"enabled": False}
-    remote = state.remote
-    return {
-        "enabled": True,
-        "version": remote.version,
-        "expires_at": remote.expires_at,
-        "sampling": dict(remote.sampling),
-        "effective": {
-            "errors": state.effective_sample_rate,
-            "traces": state.effective_traces_sample_rate,
-            "breadcrumbs": _effective_breadcrumbs(state.config, remote),
-        },
-    }
+    try:
+        remote = state.remote
+        return {
+            "enabled": True,
+            "version": remote.version,
+            "expires_at": remote.expires_at,
+            "sampling": dict(remote.sampling),
+            "effective": {
+                "errors": state.effective_sample_rate,
+                "traces": state.effective_traces_sample_rate,
+                "breadcrumbs": _effective_breadcrumbs(state.config, remote),
+            },
+        }
+    except Exception:
+        return {"enabled": False}
 
 
 def apply_remote_config(remote: RemoteConfig) -> bool:
     state = _state
-    if state is None or remote.expired():
+    if state is None or not isinstance(remote, RemoteConfig):
         return False
-    from .core.breadcrumbs import configure_breadcrumbs
-    from .observability.tracing import _tracing_sampler, configure_tracing
+    if not _is_mapping(remote.settings) or not _is_mapping(
+        remote.sampling
+    ):
+        return False
+    try:
+        if remote.expired():
+            return False
+        effective_sample_rate, effective_traces_sample_rate = _effective_rates(
+            state.config, remote
+        )
+        breadcrumb_limit = _effective_breadcrumbs(state.config, remote)
+        from .core.breadcrumbs import configure_breadcrumbs
+        from .observability.tracing import _tracing_sampler, configure_tracing
 
+        configure_tracing(
+            state.config.tracing_enabled,
+            effective_traces_sample_rate,
+            _tracing_sampler(),
+        )
+        configure_breadcrumbs(
+            max_items=breadcrumb_limit,
+            redactor=state.redactor,
+            logging=state.config.breadcrumbs_logging,
+            http=state.config.breadcrumbs_http,
+            db=state.config.breadcrumbs_db,
+        )
+    except Exception:
+        return False
     state.remote = remote
-    state.effective_sample_rate, state.effective_traces_sample_rate = _effective_rates(
-        state.config, remote
-    )
-    configure_tracing(
-        state.config.tracing_enabled,
-        state.effective_traces_sample_rate,
-        _tracing_sampler(),
-    )
-    configure_breadcrumbs(
-        max_items=_effective_breadcrumbs(state.config, remote),
-        redactor=state.redactor,
-        logging=state.config.breadcrumbs_logging,
-        http=state.config.breadcrumbs_http,
-        db=state.config.breadcrumbs_db,
-    )
+    state.effective_sample_rate = effective_sample_rate
+    state.effective_traces_sample_rate = effective_traces_sample_rate
     return True
 
 
@@ -1870,16 +1886,22 @@ def _effective_rates(
 
 
 def _remote_rate(remote: RemoteConfig, kind: str) -> Optional[float]:
-    if kind in remote.sampling:
-        return float(remote.sampling[kind])
-    value = remote.get(f"{kind}_sample_rate")
-    return float(value) if isinstance(value, (int, float)) else None
+    try:
+        if kind in remote.sampling:
+            return float(remote.sampling[kind])
+        value = remote.get(f"{kind}_sample_rate")
+        return float(value) if isinstance(value, (int, float)) else None
+    except Exception:
+        return None
 
 
 def _effective_breadcrumbs(config: Config, remote: Optional[RemoteConfig]) -> int:
     if remote is None:
         return config.max_breadcrumbs
-    value = remote.get("max_breadcrumbs")
+    try:
+        value = remote.get("max_breadcrumbs")
+    except Exception:
+        return config.max_breadcrumbs
     if isinstance(value, int):
         return min(config.max_breadcrumbs, max(0, value))
     return config.max_breadcrumbs
@@ -2400,6 +2422,7 @@ def init(
     strict: bool = False,
     **options: Any,
 ) -> bool:
+    strict = _event_bool(strict)
     preset = options.get("sample_preset")
     if preset is not None:
         preset = safe_text(preset)
