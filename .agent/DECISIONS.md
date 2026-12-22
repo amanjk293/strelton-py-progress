@@ -1,5 +1,17 @@
 # DECISIONS
 
+## D-008 The run lock is a remote git ref, not a local file
+A lock file on local disk is useless when every run gets its own sandbox: run B
+would never see run A's lock, would clone the branch A had not pushed yet, and
+would duplicate or fight over the work. The lock is therefore
+`refs/heads/runlock` in the storage repository, held by an empty commit whose
+message carries a run id and a timestamp. `tools/lock.py acquire` refuses when
+the lock is younger than 12 minutes, takes over when it is older, and loses the
+race safely through `--force-with-lease` compare-and-swap. Working runs refresh
+the lock every 4 minutes, so a live run is never mistaken for a dead one and a
+dead run is detected within 12 minutes. Pushes are never forced, so a stale run
+cannot overwrite newer work: its push is rejected and the next run replays it.
+
 ## D-007 Progress lives on the default branch of a public mirror
 `strelton/py` is read only for the supplied account, so the loop pushes to
 `amanjk293/strelton-py-progress` and keeps its `main` at the latest commit, so

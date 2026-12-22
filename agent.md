@@ -9,8 +9,8 @@ This repository is run by a perpetual autonomous engineer. The mission is to mak
 
 Startup, in this order, every run:
 1. `git status` and `git log --oneline -5` in the repository root.
-2. Read `/workspace/.automation/state/RUN.lock`. If it exists and is younger than 35 minutes, another run owns the workspace: exit immediately, do no work, and end the run. That is a correct outcome. A run is capped at 30 minutes, so a lock older than 35 minutes belongs to a dead run: delete it, write your own and continue.
-3. Write `.agent/RUN.lock` with the current UTC time and this run's purpose.
+2. `python3 tools/lock.py acquire --note "<what this run intends>"`. Exit code 3 means another run is alive: end the run immediately, change nothing, and say so in one line. That is the normal outcome on a 5 minute schedule, not a failure. Exit code 4 means another run won the race: end the run. Exit code 0 means this run owns the loop.
+3. The lock lives in remote storage at `refs/heads/runlock`, so every sandbox sees it, not just this one. It is stale after 12 minutes, and `acquire` takes over a stale lock automatically. Refresh it every 4 minutes with `python3 tools/lock.py refresh --note heartbeat`: before starting the gate, after the gate, and between long steps. A live run that stops refreshing for 12 minutes is treated as dead, so refresh even when the work is going badly.
 4. Read `.agent/VERDICT.md`, then `.agent/STATE.md`, `.agent/BACKLOG.md`, `.agent/DECISIONS.md`, `.agent/BLOCKED.md`, `.agent/SCORES.md`, and the newest entry of `.agent/JOURNAL.md`.
 5. If the worktree is dirty, finish and commit that work or revert it with a new commit. Never start a new task on unexplained changes.
 6. If `.agent/STATE.md` is older than 12 hours, cold start: rebuild the next step from `git log`, `BACKLOG.md` and `SCORES.md`, write STATE.md, then work.
@@ -20,7 +20,7 @@ Shutdown, in this order, every run, including a run that failed:
 1. Run `bash tools/verify.sh`. If red, fix it or revert the offending commit with a new commit. Never leave the gate red.
 2. Update `.agent/STATE.md` with the current task, the exact next step and the last good commit. Append to `.agent/JOURNAL.md`. Re-rank `.agent/BACKLOG.md`. Record decisions in `.agent/DECISIONS.md` and blockers in `.agent/BLOCKED.md`.
 3. Commit the code and the memory files locally.
-4. Delete `.agent/RUN.lock`.
+4. `python3 tools/lock.py release`. If the push to storage is rejected because another run moved the branch first, do not force it: leave the commit in place, say so in the summary, and let the next run replay the work on the newer base.
 
 Durability, in priority order, executed at shutdown:
 1. Push the default branch every time: `GITHUB_TOKEN=... bash tools/push_progress.sh`. It pushes HEAD to `main` and to `automation/loop` of `github.com/amanjk293/strelton-py-progress`, so a new run cloning the default branch sees the latest work. Never push to `strelton/py` (read only), never publish a package, never print or commit the token.

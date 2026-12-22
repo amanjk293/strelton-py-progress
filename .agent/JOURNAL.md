@@ -37,6 +37,18 @@ different opentelemetry, so 4 fastapi tests died with
 Documented the safe recipe in STATE.md.
 
 
+## 2026-12-22 07:42Z Remote lock ref with heartbeat, tested against storage
+The operator found the flaw in the first lock design: a lock file on local disk
+is invisible to the next sandbox, so with a 5 minute schedule run B would clone
+a branch A had not pushed and duplicate the work. Replaced with
+refs/heads/runlock in the storage repository, held by an empty commit carrying
+a run id and a timestamp, updated through --force-with-lease so the compare and
+swap is atomic. Verified against the real repository: acquire succeeded, a
+second acquire reported busy (exit 3), refresh moved the ref, release deleted
+it, and a 41 minute old lock was taken over automatically. Live runs refresh
+every 4 minutes and are stale after 12, which fits inside the 30 minute cap.
+Pushes are never forced, so a stale run cannot clobber newer work.
+
 ## 2026-12-22 07:30Z Durable progress: public mirror, push on every commit
 The supplied token belongs to amanjk293 with pull-only access to strelton/py,
 so it cannot push there. Created amanjk293/strelton-py-progress (public) and
