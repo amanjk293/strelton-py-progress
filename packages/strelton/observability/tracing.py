@@ -34,6 +34,8 @@ _MAX_BAGGAGE_KEY = 64
 _MAX_BAGGAGE_VALUE = 256
 _MAX_BAGGAGE_HEADER = 8192
 _MAX_TRACESTATE = 512
+_MAX_NAME = 512
+_MAX_OP = 128
 
 _sink: Optional[Callable[[dict[str, Any]], Any]] = None
 _http_sink: Optional[Callable[[dict[str, Any]], Any]] = None
@@ -257,8 +259,8 @@ class Span:
             "trace_id": self.trace_id,
             "span_id": self.span_id,
             "parent_span_id": self.parent_span_id,
-            "name": self.name,
-            "op": self.op,
+            "name": _text(self.name)[:_MAX_NAME],
+            "op": _text(self.op)[:_MAX_OP],
             "start_time": self.start_time,
             "end_time": self.end_time,
             "duration_ms": round((end - self.start_time) * 1000.0, 3),

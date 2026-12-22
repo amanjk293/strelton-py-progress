@@ -495,6 +495,8 @@ def test_malformed_span_inputs_fail_closed() -> None:
             "00f067aa0ba902b7",
             attributes=[],  # type: ignore[arg-type]
         )
+        span.name = "n" * 1000
+        span.op = "o" * 500
         span.tracestate = "x" * 1000
         span.baggage = {f"key-{index}": "v" * 300 for index in range(100)}
         span.attributes = {f"key-{index}": index for index in range(100)}
@@ -503,6 +505,8 @@ def test_malformed_span_inputs_fail_closed() -> None:
     finally:
         span.finish()
 
+    assert len(event["name"]) == 512
+    assert len(event["op"]) == 128
     assert len(event["tracestate"]) == 512
     assert len(event["baggage"]) == 32
     assert all(len(value) == 256 for value in event["baggage"].values())

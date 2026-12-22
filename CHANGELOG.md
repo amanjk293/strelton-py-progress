@@ -35,6 +35,8 @@ Entries are newest first and describe work landed in this repository.
 - Bound baggage when a span is created, not only when it is emitted.
 - Bound attributes and links in emitted span events even if the public
   collections were mutated directly.
+- Cap span names at 512 characters and operations at 128 characters in
+  emitted events.
 
 ## [1.6.5] - 2026-12-20
 
