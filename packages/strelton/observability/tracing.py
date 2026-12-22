@@ -520,9 +520,10 @@ def trace(
 
 
 def continue_trace(headers: Optional[Mapping[str, Any]]) -> Optional[TraceContext]:
-    if not isinstance(headers, Mapping):
+    items = _mapping_items(headers)
+    if not items:
         return None
-    values = {_text(key).lower(): _text(value) for key, value in headers.items()}
+    values = {_text(key).lower(): _text(value) for key, value in items}
     traceparent = values.get("traceparent", "").strip()
     if traceparent:
         match = _TRACEPARENT_RE.match(traceparent)

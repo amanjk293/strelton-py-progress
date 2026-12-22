@@ -75,6 +75,7 @@ def test_tracing_public_inputs_never_raise() -> None:
 
         tracing.trace_context_from_otel(first)
         tracing.propagation_headers(first)
+        tracing.continue_trace(BadMapping())
 
         span = tracing.start_span(
             "fuzz",
