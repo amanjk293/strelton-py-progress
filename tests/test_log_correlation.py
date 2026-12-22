@@ -111,6 +111,10 @@ def test_capture_event_tolerates_malformed_fields():
         def items(self):
             raise RuntimeError("no items")
 
+    class BadDict(dict):
+        def keys(self):
+            raise RuntimeError("no keys")
+
     events: list[dict] = []
     _init(events.append)
     try:
@@ -127,10 +131,11 @@ def test_capture_event_tolerates_malformed_fields():
                 "event_type": "message",
                 "mechanism": BadMapping(),
             },
+            BadDict(),
         ):
             strelton.capture_event(event)
         strelton.flush(1.0)
     finally:
         strelton.close(0.1)
-    assert len(events) == 5
+    assert len(events) == 6
     assert all(isinstance(event.get("event_id"), str) for event in events)

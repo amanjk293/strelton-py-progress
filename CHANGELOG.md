@@ -47,6 +47,7 @@ Entries are newest first and describe work landed in this repository.
   raise are skipped.
 - Harden `capture_event` enrichment against unhashable event types and
   malformed event IDs, mechanisms, transactions, severities and levels.
+- Ignore event or hint mappings that fail to copy in `capture_event`.
 
 ## [1.6.5] - 2026-12-20
 

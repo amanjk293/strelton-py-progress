@@ -1025,9 +1025,13 @@ def capture_event(
     if state is None:
         return None
     priority = scope_kwargs.pop("priority", Priority.DEFAULT)
-    prepared = dict(event)
-    if hint:
-        prepared.setdefault("hint", dict(hint))
+    try:
+        prepared = dict(event)
+    except Exception:
+        prepared = {}
+    if isinstance(hint, dict) and hint:
+        with contextlib.suppress(Exception):
+            prepared.setdefault("hint", dict(hint))
     prepared.update(scope_kwargs)
     _apply_scope(prepared, scope)
     enriched = _deliver(state, prepared, priority)
