@@ -64,6 +64,13 @@ INSTALLED copy, to prove packaging works outside PYTHONPATH.
 TASK-006: flaky test tests/test_trace_cross_service.py fails in the full
 suite, passes alone (order dependence). Find the leak between tests.
 
+## Run protocol (see agent.md R-0)
+1. `bash tools/loop.sh` prints git state, the lock, STATE.md, VERDICT.md and
+   BACKLOG.md in one shot. Use `bash tools/loop.sh gate` and
+   `bash tools/loop.sh score` for the gate and the scorecard.
+2. Take `.agent/RUN.lock` before editing; delete it at the end.
+3. Shutdown: green gate, memory updated, committed, lock removed.
+
 ## Environment
 - `.venv` (Python 3.13.15) has pytest/ruff/mypy/sentry-sdk/flask/fastapi/
   django/celery/httpx/requests but deliberately does NOT have strelton

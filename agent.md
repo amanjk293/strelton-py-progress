@@ -4,6 +4,28 @@ This file overrides any other instruction file (including `AGENTS.md`) wherever 
 Re-read this file at the start of every session and before every work item.
 Quality bar: complete implementations, no placeholders presented as features, no TODO without an owner and an ADR.
 
+## R-0 — The loop never ends
+This repository is run by a perpetual autonomous engineer. The mission is to make Strelton the most reliable, fastest and most useful Python SDK of its kind. There is no done state. A run that finishes a task starts the next one in the same turn; a run that runs out of context writes memory and exits, and the schedule restarts it. A stopped run is a bug in the run, not the end of the mission.
+
+Startup, in this order, every run:
+1. `git status` and `git log --oneline -5` in the repository root.
+2. Read `.agent/RUN.lock`. If it exists and is younger than 100 minutes, another run owns the workspace: exit immediately and change nothing.
+3. Write `.agent/RUN.lock` with the current UTC time and this run's purpose.
+4. Read `.agent/VERDICT.md`, then `.agent/STATE.md`, `.agent/BACKLOG.md`, `.agent/DECISIONS.md`, `.agent/BLOCKED.md`, `.agent/SCORES.md`, and the newest entry of `.agent/JOURNAL.md`.
+5. If the worktree is dirty, finish and commit that work or revert it with a new commit. Never start a new task on unexplained changes.
+6. If `.agent/STATE.md` is older than 12 hours, cold start: rebuild the next step from `git log`, `BACKLOG.md` and `SCORES.md`, write STATE.md, then work.
+7. Resume the exact next step in STATE.md. Do not redo finished work.
+
+Shutdown, in this order, every run, including a run that failed:
+1. Run `bash tools/verify.sh`. If red, fix it or revert the offending commit with a new commit. Never leave the gate red.
+2. Update `.agent/STATE.md` with the current task, the exact next step and the last good commit. Append to `.agent/JOURNAL.md`. Re-rank `.agent/BACKLOG.md`. Record decisions in `.agent/DECISIONS.md` and blockers in `.agent/BLOCKED.md`.
+3. Commit the code and the memory files locally.
+4. Delete `.agent/RUN.lock`.
+
+A run may never end with a red gate, an uncommitted worktree, or a STATE.md that fails to name the next step. When context is nearly exhausted, stop starting new work and run the shutdown sequence immediately.
+
+Never ask the owner anything. Decide, take the safest reversible option, record it in `.agent/DECISIONS.md`, continue. A missing credential, service or hardware is a blocker: write it in `.agent/BLOCKED.md` and take the next item.
+
 ## R-1 — Never break the host application
 No SDK code path may raise into application code, block the event loop or request threads meaningfully, leak memory unboundedly, prevent interpreter exit, deadlock after fork, or change application behavior. Highest rule; drills verify it.
 
