@@ -2,11 +2,11 @@
 
 | # | Item | Evidence | Status |
 |---|---|---|---|
-| 1 | BUG-2 exception mechanism is `{}`: unhandled errors are not marked unhandled | `.venv/bin/python /tmp/check2.py` showed `mechanisms=[{}]` for a Flask 500 | in progress |
-| 2 | BUG-4 request fields duplicated at top level and inside `request` (client_ip, headers, query) | same probe: `duplicated keys=['client_ip','headers','query']` | todo |
-| 3 | Flaky order-dependent test: tests/test_trace_cross_service.py::test_trace_context_survives_a_real_cross_process_http_request fails in the full suite, passes alone | full-suite run /tmp/suite.log | todo |
-| 4 | `uv pip install -e packages/strelton` silently installs a stale non-editable copy, so developers test old code | observed: site-packages copy ignored source edits | todo |
-| 5 | pytest11 entry point collides with tests/conftest.py: installed package breaks the repo's own test run (`ValueError: Plugin already registered`) | observed at first pytest run | todo |
-| 6 | No scorecard yet: 30+ planted failures across Django/Flask/FastAPI/Celery/plain script compared against sentry-sdk | mission requirement | todo |
-| 7 | Fresh-subagent review of every diff | mission requirement | todo |
-| 8 | Pure-lowercase secrets with no digits or separators are never entropy-scanned (pre-existing, low risk) | baseline probe `qwertyuiopasdfghjklzxcvbnm` unchanged | todo |
+| 1 | Scorecard misses locals, breadcrumbs, exception groups, asyncio, threading, multiprocessing, huge payloads, 500-frame stacks | scorecard covers 35 cases, all single-threaded single-exception | in progress |
+| 2 | Package never proven from an installed wheel in a clean venv; all probes use PYTHONPATH=packages | STATE environment note | todo |
+| 3 | Flaky order-dependent test: tests/test_trace_cross_service.py::test_trace_context_survives_a_real_cross_process_http_request fails in full suite, passes alone | /tmp/suite.log | todo |
+| 4 | `uv pip install -e packages/strelton` silently installs a stale NON-editable copy; the pytest11 entry point then collides with tests/conftest.py (`Plugin already registered`) and breaks the repo's own gate | observed twice | todo |
+| 5 | Celery task event says state="ok" while status="error" | scorecard runner dump | todo |
+| 6 | Independent review of every diff by a fresh subagent (VERDICT.md is maintainer-written for now) | mission requirement | todo |
+| 7 | Pure-lowercase secrets with no digits/separators are never entropy-scanned | baseline probe unchanged | todo |
+| 8 | Migration guide from Sentry, CLI, docs for new options (allow_source_context default changed) | allow_source_context default flipped to on | todo |

@@ -1,4 +1,26 @@
 
+## 2026-12-22 06:20Z Scorecard built; Django capture and type names fixed (29f7ec2e)
+Built .agent/scorecard: 35 planted failures across plain/Flask/FastAPI/
+Django/Celery, run through Strelton and sentry-sdk, scored on captured,
+type, stack, source lines, request context, grouping stability, secret
+leakage, capture latency and peak memory. Numbers in .agent/SCORES.md.
+
+The first honest run found two defects that no existing test covered:
+- Django captured NOTHING outside get_wsgi_application(): 0/5 cases. Fixed
+  by calling install_django() at init. Now 5/5.
+- Exception type was the raw qualname (app.fn.<locals>.Cls) in two places
+  (core/stack.py and core/safe_value.py). Now module.ClassName.
+
+Also fixed the scorer to count error events only: Strelton emits a separate
+request-info event per web request, which is not a duplicate capture.
+
+Standing comparison after fixes: Strelton 35/35 on every check; sentry-sdk
+33/35 type, 18/23 context, 28/35 secret (it forwards planted GitHub tokens
+and card numbers verbatim). Strelton's capture call is 0.3us vs 523us but
+that is enqueue-vs-serialise, not a fair end-to-end comparison.
+
+Gate green: 529 passed, 55 skipped.
+
 ## 2026-12-22 06:30Z BUG-1 and BUG-3 fixed (commit 398035c8)
 Reproduced with real code, then fixed:
 - BUG-1 REPRODUCED. `Redactor().redact("full_dispatch_request")` returned
