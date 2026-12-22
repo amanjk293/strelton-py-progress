@@ -1,3 +1,14 @@
+## D-007 A scorecard check needs a test, not just code
+Date: 2026-12-22
+Context: TASK-007 existed because max_capture_ms was recorded in the specs and
+read by nobody. The fix added the read, but nothing guarded it, so the same
+regression could return silently.
+Decision: tests/test_scorecard_timing.py drives .agent/scorecard/score.py and
+fails if a declared budget is not evaluated, leaves CHECK_KEYS, passes on a
+slow capture or delivery, or passes with no measurement.
+Why: a harness check that nothing tests is a comment.
+Consequence: dropping or weakening a budget now breaks the gate.
+
 # DECISIONS
 
 ## D-008 The run lock is a remote git ref, not a local file

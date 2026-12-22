@@ -1,8 +1,8 @@
 # STATE
 
-Updated: 2026-12-22T09:15Z
+Updated: 2026-12-22T08:40Z
 Phase: A (perfect error events) -> B (frameworks) transition
-Last good commit: this commit (gate green: 539 passed, 61 skipped; TASK-005 wheel
+Last good commit: this commit (gate green: 544 passed, 61 skipped, EXIT=0)
 proof done; this run's full gate run reported 538 passed, 56 skipped on the
 otl-pinned venv, the difference being otel tests that skip without the extras)
 

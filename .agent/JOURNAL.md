@@ -1,3 +1,22 @@
+## 2026-12-22 08:40Z Guarding the timing budgets with a test
+Problem: the harness now evaluates max_capture_ms and max_deliver_ms, but no
+test in tests/ asserts that. A one-line edit to score.py could drop either
+check and the scorecard would still print green - exactly the failure mode
+that created TASK-007.
+Fix: tests/test_scorecard_timing.py (5 tests, real code, no mocks). It fails
+when a spec declares a budget that score.py does not evaluate, when
+bounded_time / bounded_delivery leave CHECK_KEYS, when a 4x-budget capture or
+delivery passes, when the measurement is missing, or when a real 5 MB capture
+plus flush takes 2 s or more.
+Measured on this host: strelton capture is enqueue-only (~0-1 ms) while
+sentry-sdk serialises inside capture (19.8 ms for the 400-frame case) and
+takes 4.7-6.9 ms to flush on close.
+Note: an earlier commit of mine on this task re-implemented the budget in
+runner.py/score.py; that work was already done upstream in a stronger form
+(median of 5 capture samples plus a separate delivery budget), so I dropped
+the duplicate and kept only the test.
+Gate: 544 passed, 61 skipped, EXIT=0.
+
 ## 2026-12-22 08:30Z TASK-005 finished by two runs; this run wired the release gate
 A concurrent run landed the installed-wheel proof at 07:47Z while this run was
 building the same evidence independently. Its artifact set is better: a
