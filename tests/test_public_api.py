@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import inspect
 import os
 import subprocess
 import sys
@@ -257,3 +259,61 @@ def test_cli_help() -> None:
     assert result.returncode == 0
     assert "doctor" in result.stdout
     assert "manifest" in result.stdout
+
+
+def test_public_optional_argument_surface_is_safe() -> None:
+    events: list[dict[str, Any]] = []
+    assert start(events.append) is True
+    skipped = {
+        "capture_exception",
+        "close",
+        "flush_async",
+        "init",
+        "start_span",
+        "start_transaction",
+    }
+    try:
+        for name in strelton.__all__:
+            value = getattr(strelton, name, None)
+            if not callable(value) or name in skipped:
+                continue
+            try:
+                signature = inspect.signature(value)
+            except (TypeError, ValueError):
+                continue
+            required = [
+                parameter
+                for parameter in signature.parameters.values()
+                if parameter.default is parameter.empty
+                and parameter.kind
+                in (
+                    parameter.POSITIONAL_ONLY,
+                    parameter.POSITIONAL_OR_KEYWORD,
+                    parameter.KEYWORD_ONLY,
+                )
+            ]
+            if required:
+                continue
+            value()
+
+        assert asyncio.run(strelton.flush_async(0.5)) is True
+        assert strelton.capture_exception(ValueError("surface")) is not None
+        strelton.start_span("surface").finish()
+        strelton.start_transaction("surface").finish()
+        with strelton.process_session("surface"):
+            pass
+        with strelton.request_session("surface"):
+            pass
+        with strelton.consent_scope(("errors",)):
+            pass
+        with strelton.isolation():
+            pass
+        with strelton.isolation_scope():
+            pass
+        with strelton.new_scope():
+            pass
+        with strelton.scope():
+            pass
+        strelton.set_organization("org")
+    finally:
+        strelton.close(0.1)

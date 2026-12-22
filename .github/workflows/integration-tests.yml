@@ -77,3 +77,113 @@ jobs:
         env:
           PYTHONPATH: packages
         run: python -m pytest -q ${{ matrix.tests }}
+
+  real-integrations:
+    name: real integration services
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: strelton
+          POSTGRES_PASSWORD: strelton
+          POSTGRES_DB: strelton
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U strelton"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: strelton
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+      mongo:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping: 1})'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      rabbitmq:
+        image: rabbitmq:3-alpine
+        env:
+          RABBITMQ_DEFAULT_USER: guest
+          RABBITMQ_DEFAULT_PASS: guest
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pytest apscheduler rq fakeredis dramatiq huey arq kafka-python pika "psycopg[binary]" pymysql asyncpg pymongo redis django azure-functions aws-lambda-powertools
+      - name: Start Redpanda
+        run: |
+          docker run -d --name strelton-redpanda -p 9092:9092 redpandadata/redpanda:latest \
+            redpanda start --overprovisioned --smp 1 --memory 512M --reserve-memory 0M \
+            --node-id 0 --check=false --kafka-addr PLAINTEXT://0.0.0.0:9092 \
+            --advertise-kafka-addr PLAINTEXT://127.0.0.1:9092
+      - name: Wait for Redpanda
+        run: |
+          python - <<'PY'
+          import socket
+          import time
+          for _ in range(60):
+              try:
+                  with socket.create_connection(("127.0.0.1", 9092), timeout=2):
+                      break
+              except OSError:
+                  time.sleep(2)
+          else:
+              raise SystemExit("Redpanda did not become ready")
+          PY
+      - name: Run real integration tests
+        env:
+          PYTHONPATH: packages
+          STRELTON_TEST_POSTGRES_DSN: "host=127.0.0.1 port=5432 user=strelton password=strelton dbname=strelton"
+          STRELTON_TEST_POSTGRES_URL: "postgresql://strelton:strelton@127.0.0.1:5432/strelton"
+          STRELTON_TEST_MYSQL_HOST: "127.0.0.1"
+          STRELTON_TEST_MYSQL_PORT: "3306"
+          STRELTON_TEST_MYSQL_USER: "root"
+          STRELTON_TEST_MYSQL_PASSWORD: "root"
+          STRELTON_TEST_MYSQL_DATABASE: "strelton"
+          STRELTON_TEST_MONGO_URI: "mongodb://127.0.0.1:27017"
+          STRELTON_TEST_REDIS_URL: "redis://127.0.0.1:6379/0"
+          STRELTON_TEST_RABBITMQ_URL: "amqp://guest:guest@127.0.0.1:5672/%2F"
+          STRELTON_TEST_KAFKA_BOOTSTRAP: "127.0.0.1:9092"
+        run: python -m pytest -q tests/test_integrations_real.py
+      - name: Stop Redpanda
+        if: always()
+        run: docker rm -f strelton-redpanda

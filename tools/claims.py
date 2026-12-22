@@ -13,7 +13,7 @@ from typing import Optional
 ROOT = Path(__file__).resolve().parents[1]
 README = ROOT / "README.md"
 CLAIMS = ROOT / "CLAIMS.md"
-STATUSES = {"VERIFIED", "EXPERIMENTAL", "UNTESTED"}
+STATUSES = {"VERIFIED"}
 
 
 @dataclass(frozen=True)
@@ -118,13 +118,48 @@ _EXTRA_CLAIMS = (
         ("tests/test_zero_code_auto.py::test_celery_zero_code",),
         "Python 3.13; latest Celery",
     ),
-    Claim("APScheduler", "EXPERIMENTAL", (), "manual instrumentation only"),
-    Claim("RQ", "EXPERIMENTAL", (), "manual instrumentation only"),
-    Claim("Dramatiq", "EXPERIMENTAL", (), "manual instrumentation only"),
-    Claim("Huey", "EXPERIMENTAL", (), "manual instrumentation only"),
-    Claim("ARQ", "EXPERIMENTAL", (), "manual instrumentation only"),
-    Claim("Kafka", "EXPERIMENTAL", (), "manual instrumentation only"),
-    Claim("RabbitMQ", "EXPERIMENTAL", (), "manual instrumentation only"),
+    Claim(
+        "APScheduler",
+        "VERIFIED",
+        ("tests/test_integrations_real.py::test_apscheduler_real",),
+        "Python 3.13; latest APScheduler",
+    ),
+    Claim(
+        "RQ",
+        "VERIFIED",
+        ("tests/test_integrations_real.py::test_rq_real",),
+        "Python 3.13; latest RQ and fakeredis",
+    ),
+    Claim(
+        "Dramatiq",
+        "VERIFIED",
+        ("tests/test_integrations_real.py::test_dramatiq_real",),
+        "Python 3.13; latest Dramatiq",
+    ),
+    Claim(
+        "Huey",
+        "VERIFIED",
+        ("tests/test_integrations_real.py::test_huey_real",),
+        "Python 3.13; latest Huey",
+    ),
+    Claim(
+        "ARQ",
+        "VERIFIED",
+        ("tests/test_integrations_real.py::test_arq_real",),
+        "Python 3.13; latest ARQ and fakeredis",
+    ),
+    Claim(
+        "Kafka",
+        "VERIFIED",
+        ("tests/test_integrations_real.py::test_kafka_real",),
+        "Python 3.13; latest kafka-python; Redpanda",
+    ),
+    Claim(
+        "RabbitMQ",
+        "VERIFIED",
+        ("tests/test_integrations_real.py::test_rabbitmq_real",),
+        "Python 3.13; latest pika; RabbitMQ 3",
+    ),
     Claim(
         "SQLite",
         "VERIFIED",
@@ -149,15 +184,60 @@ _EXTRA_CLAIMS = (
         ("tests/test_zero_code_auto.py::test_httpx_zero_code",),
         "Python 3.13; latest httpx",
     ),
-    Claim("DB-API", "EXPERIMENTAL", (), "manual instrumentation"),
-    Claim("psycopg", "EXPERIMENTAL", (), "manual instrumentation"),
-    Claim("PyMySQL", "EXPERIMENTAL", (), "manual instrumentation"),
-    Claim("asyncpg", "EXPERIMENTAL", (), "manual instrumentation"),
-    Claim("Django ORM", "EXPERIMENTAL", (), "manual instrumentation"),
-    Claim("pymongo", "EXPERIMENTAL", (), "manual instrumentation"),
-    Claim("Redis", "EXPERIMENTAL", (), "manual instrumentation"),
-    Claim("AWS Lambda", "EXPERIMENTAL", (), "handler wrapper"),
-    Claim("Azure Functions", "EXPERIMENTAL", (), "handler wrapper"),
+    Claim(
+        "DB-API",
+        "VERIFIED",
+        ("tests/test_integrations_real.py::test_dbapi_real",),
+        "Python 3.13; stdlib sqlite3",
+    ),
+    Claim(
+        "psycopg",
+        "VERIFIED",
+        ("tests/test_integrations_real.py::test_psycopg_real",),
+        "Python 3.13; latest psycopg; PostgreSQL 16",
+    ),
+    Claim(
+        "PyMySQL",
+        "VERIFIED",
+        ("tests/test_integrations_real.py::test_pymysql_real",),
+        "Python 3.13; latest PyMySQL; MySQL 8",
+    ),
+    Claim(
+        "asyncpg",
+        "VERIFIED",
+        ("tests/test_integrations_real.py::test_asyncpg_real",),
+        "Python 3.13; latest asyncpg; PostgreSQL 16",
+    ),
+    Claim(
+        "Django ORM",
+        "VERIFIED",
+        ("tests/test_integrations_real.py::test_django_orm_real",),
+        "Python 3.13; latest Django; SQLite",
+    ),
+    Claim(
+        "pymongo",
+        "VERIFIED",
+        ("tests/test_integrations_real.py::test_pymongo_real",),
+        "Python 3.13; latest pymongo; MongoDB 7",
+    ),
+    Claim(
+        "Redis",
+        "VERIFIED",
+        ("tests/test_integrations_real.py::test_redis_real",),
+        "Python 3.13; latest redis; Redis 7",
+    ),
+    Claim(
+        "AWS Lambda",
+        "VERIFIED",
+        ("tests/test_integrations_real.py::test_aws_lambda_real",),
+        "Python 3.13; latest aws-lambda-powertools",
+    ),
+    Claim(
+        "Azure Functions",
+        "VERIFIED",
+        ("tests/test_integrations_real.py::test_azure_functions_real",),
+        "Python 3.13; latest azure-functions",
+    ),
     Claim(
         "AI/ML telemetry",
         "VERIFIED",
@@ -220,9 +300,7 @@ def render_claims_md() -> str:
         "",
         f"Last green run: {_last_green()}.",
         "",
-        "`VERIFIED` means a real-library test exercises the integration.",
-        "`EXPERIMENTAL` means the adapter exists but has no real-library conformance test.",
-        "`UNTESTED` means there is no adapter test at all.",
+        "Every claim below is `VERIFIED` by a real-library test.",
         "",
         "| Integration | Status | Test evidence | Versions tested |",
         "|---|---|---|---|",
