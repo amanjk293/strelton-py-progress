@@ -2,10 +2,10 @@
 
 Updated: 2026-12-22T08:47Z
 Phase: A (perfect error events) -> B (frameworks) transition
-Last good commit: this commit (gate green 2026-12-22 08:09Z: 544 passed,
-61 skipped, ruff and mypy clean; the 3 extra tests over the previous 541 are
-tests/test_celery_task_state.py, and a concurrent run's
-tests/test_scorecard_timing.py landed on the same base).
+Last good commit: this commit (gate green 2026-12-22 08:09Z on the rebased
+tree: 549 passed, 61 skipped, ruff and mypy clean. 541 base + 3 from
+tests/test_celery_task_state.py + 5 from the concurrent run's
+tests/test_scorecard_timing.py).
 
 ## Done
 - TASK-009 (2026-12-22 07:58Z): celery task events carried
