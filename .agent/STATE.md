@@ -159,9 +159,15 @@ secrets with no digits/separators (BACKLOG #4).
   strelton 1 event, sentry-sdk 0. Tests: tests/test_pool_capture.py (4).
   Both `process_app` (fork child crash) and `mp_app` (pool worker) now run in
   the scorecard; APPS carries both.
-- Gate on the merged tree is NOT yet re-run: the pre-rebase tree reported
-  556 passed / 61 skipped / 1 failed
-  (`tests/test_ultimate.py::test_sigint_flushes_queued_event`, BLOCKED B-003).
+- GATE IS RED on one test: `tests/test_ultimate.py::test_sigint_flushes_queued_event`.
+  Four consecutive full-suite runs failed only on it (556-561 passed, 61
+  skipped, 1 failed); it passes alone in 1.2-1.5 s. A first attempt
+  (f363692) replaced the fixed 0.3 s sleep with a readiness marker the child
+  writes after `capture_message`; the fourth run proves the marker IS
+  reached and the child still does not exit after SIGINT, so that hypothesis
+  was wrong. This is the highest-priority item for the next run - see
+  BLOCKED B-003 for the bisect plan. Everything else is green: ruff, mypy
+  (258 files), conformance, 561 tests.
 
 ## Exact next step (merged)
 1. Run `bash tools/verify.sh` on this merged tree and confirm green. If

@@ -51,7 +51,7 @@ assertion. To retry, run the full suite twice with `-p no:randomly` under CPU
 load and capture the assertion text, not just the test name. Do not weaken the
 assertion; the test guards real cross-process trace propagation.
 
-## B-003 test_sigint_flushes_queued_event fails under load, passes alone
+## B-003 test_sigint_flushes_queued_event fails in the full suite, passes alone - OPEN
 Evidence 2026-12-22 08:41Z and 08:47Z, two consecutive `bash tools/verify.sh`
 runs after the pool-capture change:
 `FAILED tests/test_ultimate.py::test_sigint_flushes_queued_event -
@@ -65,7 +65,24 @@ the signal can arrive before `_install_lifecycle_handlers` runs; the child
 then never takes the flush-and-exit path and the parent times out.
 Not caused by a swallowed KeyboardInterrupt: `_facade.py` has no
 `except BaseException` or `suppress(BaseException)`.
-Next: make the child print a readiness marker after `capture_message` and
-have the parent read it before signalling. That removes the race and keeps
-every assertion (returncode != 0, server.requests non-empty). Then run the
-full gate twice to confirm. Do not shorten the timeout or drop assertions.
+Attempted fix in f363692, NOT sufficient: the child now writes a readiness
+marker after `capture_message` and the parent waits for it before signalling.
+Fourth full run (08:59Z, /tmp/gate6.log): 561 passed, 61 skipped, 1 failed,
+and the traceback proves the marker WAS reached - `assert ready.exists()`
+passed, the SIGINT was sent, and the child still did not exit within 10 s.
+So the "signal arrives during init" hypothesis is WRONG. The child reaches
+`time.sleep(30)` with the lifecycle handlers installed and then fails to
+take the flush-and-exit path, or the signal is never handled at all.
+Next run, in this order:
+1. Reproduce by hand: run the child script with the same dsn against a
+   local server, wait for the marker, send SIGINT, and watch whether it
+   exits. Then bisect causality by stashing `install_pool_capture` (and, if
+   needed, `install_process_capture`) out of `_init_impl` and rerunning the
+   full suite; three full runs failed only on this test since the
+   pool-capture change, and the earlier gate at c1a85b3 was green, so a
+   regression from one of the two process-capture changes is likely.
+2. Suspects to check: whether the pool patch's `register_import_callback`
+   installs a meta_path finder whose loader runs during interpreter
+   shutdown, and whether `flush(2.0)` inside a signal handler re-enters the
+   transport when a worker thread is mid-batch.
+Do not weaken the test: returncode != 0 and server.requests are the point.
