@@ -129,6 +129,7 @@ def _memory(sdk: str) -> int:
 
 def main() -> None:
     sdk, app_name, failure_name = sys.argv[1], sys.argv[2], sys.argv[3]
+    os.environ["SCORECARD_SDK"] = sdk
     sys.path.insert(0, os.path.join(HERE, "apps"))
     events: list = []
     collect = [True]
@@ -162,6 +163,7 @@ def main() -> None:
         runner_fn = spec.get("run")
         if runner_fn:
             runner_fn(failure_name)
+            events.extend(getattr(module, "EVENTS", None) or [])
         elif spec.get("max_capture_ms"):
             samples = []
             for attempt in range(5):

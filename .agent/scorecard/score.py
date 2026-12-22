@@ -19,6 +19,7 @@ APPS = [
     "celery_app",
     "stress",
     "process_app",
+    "mp_app",
 ]
 SDKS = ["strelton", "sentry"]
 CHECK_KEYS = (

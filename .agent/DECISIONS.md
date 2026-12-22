@@ -156,3 +156,22 @@ implies FAILURE no matter which caller reports it. Success now passes
 `state_name="SUCCESS"` explicitly so both values are Celery's uppercase state
 names instead of a mix of "success" and "FAILURE". Nothing else in the tree
 asserted the old lowercase value (checked tests/, tools/ and the scorecard).
+
+## 2026-12-22 Pool task errors are captured by wrapping the task function, not by patching Pool internals
+Context: a `multiprocessing.Pool` task that raises and whose AsyncResult is
+never read produces no exception anywhere the app can see - `worker()` catches
+it and ships it over the pool pipe, so neither `sys.excepthook` nor any
+unraisable/threading hook fires. The scorecard measured `events: []` for both
+strelton and sentry-sdk.
+Decision: patch only `multiprocessing.pool.Pool.__init__` to wrap
+`self._taskqueue` in a proxy, and wrap each task's function in `_CapturedTask`,
+a module-level picklable callable that captures the exception, flushes, and
+re-raises. Rejected alternatives: (a) reimplementing `_handle_tasks`, which is
+private and version-specific; (b) a closure wrapper, which is not picklable and
+would break every pool task with "Can't pickle local object"; (c) capturing in
+`worker()`, which changes stdlib behaviour and loses the parent-side transport.
+The wrapper preserves the original function identity for the pool's
+`_helper_reraises_exception` check, forwards every other `_taskqueue` attribute,
+and degrades to a no-op in a spawned child where the SDK was never initialized.
+Cost: one isinstance check per task in the parent and one try/except per task in
+the worker; only failing tasks pay for capture plus a 2 s flush.

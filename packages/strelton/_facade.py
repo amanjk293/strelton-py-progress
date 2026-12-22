@@ -989,6 +989,10 @@ def _init_impl(
             enabled=bool(options.get("default_integrations", True))
             and bool(options.get("auto_instrument", True)),
         )
+    with contextlib.suppress(Exception):
+        from .runtime.process import install_pool_capture
+
+        install_pool_capture(capture_exception, flush=lambda: flush(2.0))
     instrument_http(disabled=options.get("disabled_integrations") or ())
     if config.profiling:
         from .profiler import start_profiler

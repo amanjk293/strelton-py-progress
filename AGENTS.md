@@ -80,6 +80,8 @@ Request accounting lives in `strelton.accounting` (`accounting` drill). Memory g
 
 Host agent identity, correlation and deploy envelopes live in `strelton.hostagent` (`hostagent` drill).
 
+Multiprocessing pool task errors are captured in `strelton.runtime.process`: `install_pool_capture` (installed by `init`) wraps every `Pool` task function in a picklable `_CapturedTask` that captures the exception and flushes before re-raising, so a pool worker that raises without a retrieved result is no longer silent. Both task-queue shapes are handled (the 3.13 batched list/generator and the plain 5-tuple). Verify with `tests/test_pool_capture.py` and the `mp_app` scorecard cases.
+
 Git does not consume `GITHUB_TOKEN` by itself. Push with an inline credential helper:
 
 ```sh

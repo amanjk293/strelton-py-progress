@@ -4,7 +4,7 @@ import sys
 import threading
 import uuid
 from dataclasses import dataclass
-from typing import Callable
+from typing import Any, Callable
 
 _LOCK = threading.Lock()
 _SEQUENCE = 0
@@ -101,10 +101,116 @@ def _after_fork() -> None:
             callback(_IDENTITY)
 
 
+_POOL_CAPTURE: list[Callable[[BaseException], object]] = []
+_POOL_FLUSH: list[Callable[[], object]] = []
+_POOL_INSTALLED = False
+
+
+class _CapturedTask:
+    __slots__ = ("func",)
+
+    def __init__(self, func: Callable[..., object]) -> None:
+        self.func = func
+
+    def __call__(self, *args: object, **kwargs: object) -> object:
+        try:
+            return self.func(*args, **kwargs)
+        except BaseException as exc:
+            for capture in tuple(_POOL_CAPTURE):
+                with contextlib.suppress(Exception):
+                    capture(exc)
+            for flusher in tuple(_POOL_FLUSH):
+                with contextlib.suppress(Exception):
+                    flusher()
+            raise
+
+    def __reduce__(self) -> tuple[object, ...]:
+        return (_CapturedTask, (self.func,))
+
+
+class _TaskQueueProxy:
+    __slots__ = ("_inner",)
+
+    def __init__(self, inner: object) -> None:
+        object.__setattr__(self, "_inner", inner)
+
+    def put(self, item: object) -> object:
+        inner = object.__getattribute__(self, "_inner")
+        return inner.put(_wrap_task(item))
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(object.__getattribute__(self, "_inner"), name)
+
+
+def _wrap_task(item: object) -> object:
+    if isinstance(item, tuple) and len(item) == 2 and hasattr(item[0], "__iter__"):
+        taskseq, marker = item
+        if isinstance(taskseq, list):
+            return ([_wrap_single(task) for task in taskseq], marker)
+        return ((_wrap_single(task) for task in taskseq), marker)
+    return _wrap_single(item)
+
+
+def _wrap_single(item: object) -> object:
+    if isinstance(item, tuple) and len(item) == 5:
+        job, index, func, args, kwds = item
+        if (
+            callable(func)
+            and not isinstance(func, _CapturedTask)
+            and getattr(func, "__name__", "") != "_helper_reraises_exception"
+        ):
+            return (job, index, _CapturedTask(func), args, kwds)
+    return item
+
+
+def _patch_pool() -> None:
+    global _POOL_INSTALLED
+    module = sys.modules.get("multiprocessing.pool")
+    if module is None:
+        return
+    with _LOCK:
+        if _POOL_INSTALLED:
+            return
+        pool_cls = getattr(module, "Pool", None)
+        if pool_cls is None:
+            return
+        original_init = pool_cls.__init__
+
+        def patched_init(self: Any, *args: object, **kwargs: object) -> None:
+            original_init(self, *args, **kwargs)
+            queue = getattr(self, "_taskqueue", None)
+            if queue is not None and not isinstance(queue, _TaskQueueProxy):
+                self._taskqueue = _TaskQueueProxy(queue)
+
+        pool_cls.__init__ = patched_init
+        _POOL_INSTALLED = True
+
+
+def _pool_import_callback(name: str) -> None:
+    if name == "multiprocessing.pool":
+        _patch_pool()
+
+
+def install_pool_capture(
+    capture: Callable[[BaseException], object],
+    flush: Callable[[], object] | None = None,
+) -> bool:
+    _POOL_CAPTURE[:] = [capture]
+    _POOL_FLUSH[:] = [flush] if flush is not None else []
+    if "multiprocessing.pool" in sys.modules:
+        _patch_pool()
+        return _POOL_INSTALLED
+    from strelton.core.import_hook import register_import_callback
+
+    register_import_callback(_pool_import_callback)
+    return True
+
+
 __all__ = [
     "ProcessIdentity",
     "detect_process_model",
     "install_fork_handler",
+    "install_pool_capture",
     "next_sequence",
     "process_identity",
     "refresh_identity",
