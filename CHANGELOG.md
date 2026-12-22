@@ -8,6 +8,8 @@ Entries are newest first and describe work landed in this repository.
 
 ## Unreleased
 
+## [1.6.6] - 2026-12-13
+
 ### Added
 
 - Exceptions and messages captured inside an active span now carry the span's
@@ -46,7 +48,8 @@ Entries are newest first and describe work landed in this repository.
 - Read link fields through a guarded mapping so link mappings whose accessors
   raise are skipped.
 - Harden `capture_event` enrichment against unhashable event types and
-  malformed event IDs, mechanisms, transactions, severities and levels.
+  malformed event IDs, mechanisms, transactions, severities, levels,
+  relations and root-cause frames.
 - Ignore event or hint mappings that fail to copy in `capture_event`.
 
 ## [1.6.5] - 2026-12-20
