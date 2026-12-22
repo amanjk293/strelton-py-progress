@@ -254,21 +254,31 @@ class Span:
 
     def to_dict(self) -> dict[str, Any]:
         end = self.end_time if self.end_time is not None else self.start_time
+        try:
+            sampled = bool(self.sampled)
+        except Exception:
+            sampled = False
         return {
             "type": "span",
-            "trace_id": self.trace_id,
-            "span_id": self.span_id,
-            "parent_span_id": self.parent_span_id,
+            "trace_id": _text(self.trace_id) if self.trace_id is not None else "",
+            "span_id": _text(self.span_id) if self.span_id is not None else "",
+            "parent_span_id": (
+                _text(self.parent_span_id) if self.parent_span_id is not None else ""
+            ),
             "name": _text(self.name)[:_MAX_NAME],
             "op": _text(self.op)[:_MAX_OP],
             "start_time": self.start_time,
             "end_time": self.end_time,
             "duration_ms": round((end - self.start_time) * 1000.0, 3),
-            "status": self.status,
-            "status_message": self.status_message,
+            "status": (
+                self.status
+                if isinstance(self.status, str) and self.status in _STATUSES
+                else "unset"
+            ),
+            "status_message": _text(self.status_message)[:512],
             "attributes": dict(list(self.attributes.items())[:_MAX_ATTRIBUTES]),
             "links": list(self.links)[:_MAX_LINKS],
-            "sampled": self.sampled,
+            "sampled": sampled,
             "truncated": self.truncated,
             "tracestate": _clean_tracestate(self.tracestate),
             "baggage": _bounded_baggage(self.baggage),

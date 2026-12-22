@@ -37,6 +37,8 @@ Entries are newest first and describe work landed in this repository.
   collections were mutated directly.
 - Cap span names at 512 characters and operations at 128 characters in
   emitted events.
+- Normalize span identifiers, status and sampling when serializing, and cap
+  status messages at 512 characters.
 
 ## [1.6.5] - 2026-12-20
 
