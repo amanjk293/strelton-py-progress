@@ -31,3 +31,4 @@ docs/release/provenance.json
 
 # local work order; never commit
 /STRELTON_PY_ULTIMATE_SDK_WORKBOOK.txt
+.ultimate-loop-coverage.json

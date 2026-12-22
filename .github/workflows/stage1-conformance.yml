@@ -39,6 +39,38 @@ jobs:
         run: python tools/claims.py --check
 
 
+  ultimate-loop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install loop dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pytest coverage ruff mypy
+      - name: Run test, inspect, improve and verify cycles
+        env:
+          PYTHONPATH: packages
+        run: >-
+          python tools/ultimate_loop.py
+          --cycles 3
+          --mypy
+          --strict
+          --json-out ultimate-loop.json
+      - name: Ensure generated files are current
+        run: git diff --exit-code
+      - name: Upload loop evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ultimate-loop-evidence
+          path: ultimate-loop.json
+          retention-days: 30
+
+
   delivery-proof:
     runs-on: ubuntu-latest
     timeout-minutes: 15

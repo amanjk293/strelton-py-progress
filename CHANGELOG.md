@@ -25,13 +25,20 @@ Entries are newest first and describe work landed in this repository.
 
 ### Added
 
-- Repeatable hostile-input loop in `tools/fuzz_loop.py`, wired into
-  `tools/verify.sh`, plus a randomized public-boundary matrix test.
+- Repeatable hostile-input loop in `tools/fuzz_loop.py`, plus a randomized
+  public-boundary matrix test.
 - Real-library conformance tests for APScheduler, RQ, Dramatiq, Huey, ARQ,
   Kafka, RabbitMQ, DB-API, psycopg, PyMySQL, asyncpg, Django ORM, pymongo,
   Redis, AWS Lambda and Azure Functions in `tests/test_integrations_real.py`.
 - CI integration-service job covering PostgreSQL, MySQL, MongoDB, Redis,
   RabbitMQ and Redpanda.
+- `tools/ultimate_loop.py`, a test, inspect, improve and verify loop that
+  rotates fuzz seeds, measures branch coverage, detects public callables that
+  never execute, probes optional-argument entry points, refreshes claims and
+  fails on coverage or surface regressions. It is wired into `tools/verify.sh`
+  and runs as its own CI job.
+- A public-surface smoke test that exercises every optional-argument public
+  callable and the session, consent and scope context managers.
 
 ### Changed
 
