@@ -127,6 +127,11 @@ timed on their capture_exception call.
   dropped from the wheel again.
 
 ## Exact next step
+0. FIRST: run `bash tools/verify.sh` on the tree at 8c219d7. The full gate was
+   green at 565 passed / 61 skipped on its parent commit, but the mechanism
+   label fix and the `pool-capture` drill landed after that and were verified
+   only by targeted checks (tests, drill, ruff, conformance, mypy). Record the
+   number in SCORES.md.
 BACKLOG #2 is closed but it exposed two follow-ups, in this order:
 1. BACKLOG #2b (same class of data loss): a `multiprocessing.Pool` worker that
    raises is still invisible to the child (Pool pickles the exception instead

@@ -1,3 +1,36 @@
+## 2026-12-22T09:08Z Pool task failures were labelled handled: true (fixed, drill added)
+
+Two runs did BACKLOG 2b at the same time. The concurrent run's `_CapturedTask`
+in `runtime/process.py` landed first, so this run dropped its own
+worker-side `runtime/pool_capture.py` (kept at /tmp/my_pool_capture.py for the
+transcript) instead of forcing a push.
+
+What was still wrong in the landed code: `install_pool_capture` was wired to
+the public `capture_exception`, so every pool task failure arrived as
+`mechanism={"type": "manual", "handled": true}`. A task that raises and whose
+result is never read is unhandled - this is the same wrong-data class as the
+framework bug in the operator report. Probe before: `manual`/`True`; after:
+`multiprocessing.pool`/`False`.
+
+Fix: the facade passes a capture that sets
+`mechanism={"type": "multiprocessing.pool", "handled": False}`. The landed
+work had no drill, so `pool-capture` was added: real `fork` Pool, real ingest
+server, asserts one event per failure, the child frames (`boom`, `helper`),
+the unhandled label, `map` still raising, and a clean pool staying silent.
+Regression test `test_pool_worker_error_is_labelled_unhandled` covers the
+label in the suite.
+
+Verified on the rebased tree: probe apply_async 1 event, map 1 event, clean 0;
+tests/test_pool_capture.py 5 passed; drill `pool-capture` PASS 1010 ms; ruff
+all checks passed; conformance 440 files 0 problems; mypy 259 files clean. The
+full gate was green at 565 passed / 61 skipped on the parent commit; this
+delta is small but the next run must re-run `bash tools/verify.sh` to record a
+gate on this exact tree.
+
+Duplicate work cost this run about 15 minutes: the advisory lock did not stop
+a third push from landing mid-run (push rejected at 08:53Z and again at
+09:07Z). BACKLOG 0 stays the top item.
+
 ## 2026-12-22T08:5xZ TASK-011 forked child crashes were lost (fixed)
 
 User problem: every crash inside a forked worker - gunicorn/celery prefork,
