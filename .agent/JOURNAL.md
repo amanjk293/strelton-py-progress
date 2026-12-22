@@ -1,3 +1,30 @@
+## 2026-12-22 08:30Z TASK-005 finished by two runs; this run wired the release gate
+A concurrent run landed the installed-wheel proof at 07:47Z while this run was
+building the same evidence independently. Its artifact set is better: a
+standalone tools/wheel_audit.py, tests/test_packaging_wheel_contents.py, and
+STRELTON_SCORECARD_INSTALLED=1 so the scorecard itself runs against an
+installed distribution (9 cases across all 6 apps). This run's first commit
+duplicated that, so it was dropped by resetting onto the newer base rather
+than merged; my own test file was deleted in favour of theirs.
+What this run added, because it was genuinely still missing: the release gate
+never checked wheel completeness. tools/release_gate.py:wheel_info audited
+py.typed, .pth, metadata placement and version, but a wheel that silently
+dropped modules passed. It now delegates to wheel_audit.source_names() and
+appends "wheel drops N runtime modules: [...]" to problems. Two tests in
+tests/test_release_gate.py build synthetic wheels (complete, and one missing
+strelton/_json.py) and assert both directions; both pass, 13 tests green
+across test_release_gate.py and test_packaging_wheel_contents.py.
+Independent evidence from this run before the reset, kept because it was
+measured separately: the 1.6.7 wheel carries all 259 .py/.typed members with
+0 missing and 0 extra; the installed copy imports in 11.8 ms median; console
+scripts strelton/doctor/manifest work; four Flask scorecard cases give
+identical event count, type, frame count and context_line between wheel and
+PYTHONPATH=packages. Note the wheel yields 2 events per Flask failure: one
+exception event and one request event, not a duplicate.
+Lesson for the loop: two runs on a 5 minute schedule will collide on the same
+top backlog item. Check FETCH_HEAD before starting, and prefer the
+unclaimed second item when the top one is already in flight.
+
 ## 2026-12-22 08:10Z TASK-005: the package is proven from an installed wheel
 Problem: every probe in this repo ran with PYTHONPATH=packages, so nothing
 had ever proven that the artifact users install actually works. A missing

@@ -115,3 +115,34 @@ def test_doctor_gate_has_an_actionable_next_step() -> None:
     check = release_gate._doctor_gate()
     assert check["ok"] is True, check
     assert "actionable=True" in check["detail"]
+
+
+def _synthetic_wheel(path: Path, omit: str | None = None) -> Path:
+    import zipfile
+
+    from tools import release_gate as wheel_release_gate
+
+    with zipfile.ZipFile(path, "w") as archive:
+        for name in sorted(wheel_release_gate.wheel_audit().source_names()):
+            if name != omit:
+                archive.writestr(name, "")
+        archive.writestr(
+            "strelton-1.6.7.dist-info/METADATA",
+            "Metadata-Version: 2.4\nName: strelton\nVersion: 1.6.7\n",
+        )
+    return path
+
+
+def test_wheel_info_rejects_a_wheel_that_drops_a_runtime_module(tmp_path: Path):
+    from tools import release_gate as wheel_release_gate
+
+    wheel = _synthetic_wheel(tmp_path / "partial.whl", omit="strelton/_json.py")
+    problems = wheel_release_gate.wheel_info(wheel, "1.6.7")["problems"]
+    assert any("_json.py" in problem for problem in problems), problems
+
+
+def test_wheel_info_accepts_a_complete_wheel(tmp_path: Path):
+    from tools import release_gate as wheel_release_gate
+
+    wheel = _synthetic_wheel(tmp_path / "complete.whl")
+    assert wheel_release_gate.wheel_info(wheel, "1.6.7")["problems"] == []

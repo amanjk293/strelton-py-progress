@@ -68,9 +68,29 @@ timed on their capture_exception call.
   dropped from the wheel again.
 
 ## Exact next step
-TASK-006: flaky order-dependent test
+TASK-006 (highest open harm): the flaky order-dependent test
 tests/test_trace_cross_service.py::test_trace_context_survives_a_real_cross_process_http_request
-fails in the full suite, passes alone. Find the leak between tests.
+fails in the full suite but passes alone. Find the leak between tests: run the
+file alone, then after tests/test_phase1_integrations.py and after
+tests/test_ai_instrumentation.py, bisecting with --deselect to find the
+polluting module. Suspects: a global propagation context left set, or an
+import-hook callback that replaces a client patch between tests. Fix the leak,
+not the assertion.
+
+## Wheel packaging (DONE, two runs overlapped)
+Two runs raced on TASK-005 at 07:47Z. The other run landed first with the
+better artifact set, so this run kept only the part that was still missing:
+- tools/wheel_audit.py (other run): fails a wheel missing a source file.
+- tests/test_packaging_wheel_contents.py (other run): force-include coverage.
+- .agent/scorecard/score.py child_env() + STRELTON_SCORECARD_INSTALLED=1
+  (other run): scorecard can run against an installed distribution; 9 cases
+  across all 6 apps pass.
+- tools/release_gate.py (this run): the release gate audited the built wheel
+  for py.typed and version but never for completeness, so a release could ship
+  a wheel missing modules and still report ok. wheel_info now calls
+  wheel_audit.source_names() and reports "wheel drops N runtime modules".
+  Tests in tests/test_release_gate.py cover both directions. Proven against
+  the real wheel (no problems) and a copy with strelton/_json.py removed.
 
 ## Scorecard env recipe (IMPORTANT, learned this run)
 Do NOT pre-create a `.venv` with sentry-sdk and then let `uv run` overlay a

@@ -15,6 +15,18 @@ from typing import Any
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGE = ROOT / "packages" / "strelton"
 DOCS = ROOT / "docs" / "release"
+WHEEL_AUDIT = ROOT / "tools" / "wheel_audit.py"
+
+
+def wheel_audit() -> Any:
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("wheel_audit", WHEEL_AUDIT)
+    module = importlib.util.module_from_spec(spec)
+    if spec.loader is None:
+        raise RuntimeError("wheel_audit is not importable")
+    spec.loader.exec_module(module)
+    return module
 
 
 def read_text(path: Path) -> str:
@@ -90,6 +102,11 @@ def wheel_info(path: Path, version: str) -> dict[str, Any]:
             metadata_version = match.group(1).strip() if match else ""
         if metadata_version != version:
             problems.append(f"metadata version {metadata_version!r}")
+        absent = sorted(wheel_audit().source_names() - set(names))
+        if absent:
+            problems.append(
+                f"wheel drops {len(absent)} runtime modules: {absent[:5]}"
+            )
     return {
         "file": path.name,
         "bytes": path.stat().st_size,

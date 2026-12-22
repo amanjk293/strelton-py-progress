@@ -12,6 +12,7 @@
 | 7 | Independent review of every diff by a fresh subagent (VERDICT.md is maintainer-written for now) | mission requirement | todo |
 | 8 | Pure-lowercase secrets with no digits/separators are never entropy-scanned | baseline probe unchanged | todo |
 | 9 | Migration guide from Sentry, CLI, docs for new options (allow_source_context default changed) | allow_source_context default flipped to on | todo |
+| 10 | Release gate never checked wheel completeness, so a release could ship a wheel silently missing modules | tools/release_gate.py:wheel_info audited py.typed, .pth and version only | FIXED 2026-12-22: wheel_info delegates to wheel_audit.source_names(); both directions tested |
 
 ## Done
 - TASK-005: wheel install proven. `uv build --wheel packages/strelton` yields
