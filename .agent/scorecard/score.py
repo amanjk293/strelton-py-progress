@@ -11,7 +11,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 PYTHON = sys.executable
 SECRET = "ghp_" + "abcdefghijklmnopqrstuvwxyz0123456789"
-APPS = ["plain", "flask_app", "fastapi_app", "django_app", "celery_app", "stress"]
+APPS = [
+    "plain",
+    "flask_app",
+    "fastapi_app",
+    "django_app",
+    "celery_app",
+    "stress",
+    "process_app",
+]
 SDKS = ["strelton", "sentry"]
 CHECK_KEYS = (
     "captured",
@@ -20,6 +28,7 @@ CHECK_KEYS = (
     "source",
     "context",
     "no_secret",
+    "mechanism",
     "bounded",
     "bounded_time",
     "bounded_delivery",
@@ -129,6 +138,9 @@ def checks(payload: dict, spec: dict) -> dict:
     elif payload["app"] == "celery_app":
         blob = json.dumps(event)
         result["context"] = "task" in blob or "celery" in blob.lower()
+    if spec.get("expect_mechanism"):
+        mechanism = event.get("mechanism") or {}
+        result["mechanism"] = mechanism.get("type") == spec["expect_mechanism"]
     rendered = json.dumps(event)
     if spec.get("expect_values"):
         result["values"] = len(values) >= spec["expect_values"]
@@ -209,6 +221,7 @@ def main() -> int:
                     "source",
                     "context",
                     "no_secret",
+                    "mechanism",
                     "bounded",
                     "bounded_time",
                     "bounded_delivery",

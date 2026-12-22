@@ -1,10 +1,33 @@
 # STATE
 
-Updated: 2026-12-22T08:19Z
+Updated: 2026-12-22T09:00Z
 Phase: A (perfect error events) -> B (frameworks) transition
-Last good commit: this commit (gate green 2026-12-22T08:19Z: 553 passed, 61 skipped, exit 0)
+Last good commit: pending this run's push (gate green 2026-12-22T09:00Z)
 
 ## Done
+- TASK-011 DONE (this run): forked child process crashes produced NO event.
+  CPython's `multiprocessing.BaseProcess._bootstrap` catches the child
+  exception with a bare `except:` and only calls `traceback.print_exc()`, so
+  `sys.excepthook` never runs in a forked child and no hook-based SDK can see
+  the failure. Probe `/tmp/probe/p4.py` at 08:31Z: `mp.Process(target=boom)`
+  child exited 1 with `EVENTS: NONE`; sentry-sdk also loses it.
+  New `strelton.runtime.process_capture.install_process_capture(handler, flush)`
+  wraps `BaseProcess.run` once, captures with `core.stack.capture_exception`,
+  labels `mechanism={"type":"multiprocessing","handled":False}` and
+  `child_process={name,pid,target}`, flushes, then re-raises so
+  multiprocessing still prints the traceback and exits 1. Wired in
+  `_facade._init_impl`. ADR 0078. Tests: tests/test_process_capture.py (5);
+  the 2 capture tests fail with the wiring removed (verified: 2 failed,
+  3 passed) and pass with it.
+  Scorecard: new `process_app` (child crash, unraisable `__del__`, capture
+  after `os.fork`), runner `cross_process`/`sink_path` for cross-process
+  events, `expect_mechanism` check. Measured: strelton 3/3 captured,
+  sentry-sdk 2/3. Unraisable and after-fork already worked; they are now
+  proven rather than assumed.
+  Detail worth remembering: `process` is a RESERVED event field that the
+  finalizer overwrites - use `child_process` for child details.
+
+## Earlier
 - TASK-010 DONE (this run): `uv pip install -e packages/strelton` installed a
   stale non-editable snapshot AND the pytest11 entry point collided with
   tests/conftest.py (`ValueError: Plugin already registered under a different
@@ -106,17 +129,20 @@ timed on their capture_exception call.
   dropped from the wheel again.
 
 ## Exact next step
-TASK-011 (highest open harm): BACKLOG #2, the scorecard never plants a
-multiprocessing child failure, an unraisable exception or a fork-safety case,
-so "43/43 captured" says nothing about the three ways a real service loses an
-error. Add a multiprocessing app to .agent/scorecard with (a) a pool worker
-that raises, (b) an unraisable `__del__` exception, (c) a capture after fork,
-and record the before number first (expect 0/3 captured for at least two).
+BACKLOG #2 is closed but it exposed two follow-ups, in this order:
+1. BACKLOG #2b (same class of data loss): a `multiprocessing.Pool` worker that
+   raises is still invisible to the child (Pool pickles the exception instead
+   of raising out of `run`), so only the parent re-raise is captured and the
+   child's real frames are lost. Decide whether to wrap
+   `multiprocessing.pool.worker` the same way, and measure it first with a
+   probe like /tmp/probe/p3.py (currently 0 events in the child).
+2. BACKLOG #7: audit the remaining task-like drills (queues, orchestration,
+   schedulers, jobs) so each one asserts an event's `state` on the failure
+   path and not only `status` - that gap is why the celery state/status split
+   survived three runs.
 
-Then BACKLOG #7: audit the remaining task-like drills (queues, orchestration,
-schedulers, jobs) so each one asserts an event's `state` on the failure path
-and not only `status` - that gap is why the celery state/status split survived
-three runs.
+Also open: the 5 MB end-to-end flush timing (BACKLOG #3) and pure-lowercase
+secrets with no digits/separators (BACKLOG #4).
 
 ## Wheel packaging (DONE, two runs overlapped)
 Two runs raced on TASK-005 at 07:47Z. The other run landed first with the

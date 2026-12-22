@@ -17,13 +17,22 @@ SENTRY_DSN = "https://public@" + "example.invalid" + "/1"
 
 def _init(sdk: str, events: list, collect: list, options: dict | None = None) -> None:
     options = options or {}
+    sink_path = options.get("sink_path")
+
+    def record(event):
+        if sink_path:
+            with open(sink_path, "a", encoding="utf-8") as handle:
+                handle.write(json.dumps(event, default=str) + "\n")
+        if collect[0]:
+            events.append(event)
+
     if sdk == "strelton":
         import strelton
 
         strelton.init(
             dsn=STRELTON_DSN,
             dry_run=True,
-            handler=lambda event: collect[0] and events.append(event),
+            handler=record,
             environment="scorecard",
             release="1.0.0",
             tracing=False,
@@ -34,8 +43,7 @@ def _init(sdk: str, events: list, collect: list, options: dict | None = None) ->
         import sentry_sdk
 
         def before_send(event, hint):
-            if collect[0]:
-                events.append(event)
+            record(event)
             return None
 
         sentry_sdk.init(
@@ -140,7 +148,17 @@ def main() -> None:
         if hasattr(module, "configure"):
             module.configure()
         spec = module.FAILURES[failure_name]
-        _init(sdk, events, collect, spec.get("init"))
+        sink_path = None
+        init_options = dict(spec.get("init") or {})
+        if spec.get("cross_process"):
+            sink_path = os.path.join(
+                os.environ.get("TMPDIR", "/tmp"),
+                f"scorecard-{sdk}-{app_name}-{failure_name}-{os.getpid()}.jsonl",
+            )
+            with open(sink_path, "w", encoding="utf-8"):
+                pass
+            init_options["sink_path"] = sink_path
+        _init(sdk, events, collect, init_options)
         runner_fn = spec.get("run")
         if runner_fn:
             runner_fn(failure_name)
@@ -167,6 +185,14 @@ def main() -> None:
         if spec.get("max_deliver_ms"):
             result["deliver_ms"] = (time.perf_counter() - start) * 1000.0
         collect[0] = False
+        if sink_path:
+            with contextlib.suppress(OSError), open(sink_path, encoding="utf-8") as handle:
+                for line in handle:
+                    line = line.strip()
+                    if line:
+                        events.append(json.loads(line))
+            with contextlib.suppress(OSError):
+                os.unlink(sink_path)
         result["overhead_us"] = _overhead(sdk)
         result["peak_bytes"] = _memory(sdk)
         _close(sdk)

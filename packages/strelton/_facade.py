@@ -976,6 +976,10 @@ def _init_impl(
 
         install_kubernetes_instrumentation(handler=sink)
     with contextlib.suppress(Exception):
+        from .runtime.process_capture import install_process_capture
+
+        install_process_capture(handler=sink, flush=lambda: flush(2.0))
+    with contextlib.suppress(Exception):
         from .integrations.frameworks_auto import install_framework_auto
 
         install_framework_auto(

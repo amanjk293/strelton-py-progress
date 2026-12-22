@@ -1,3 +1,39 @@
+## 2026-12-22T08:5xZ TASK-011 forked child crashes were lost (fixed)
+
+User problem: every crash inside a forked worker - gunicorn/celery prefork,
+`multiprocessing.Process` - produced no event at all. Evidence before the fix:
+a `mp.Process(target=boom)` child died with exit code 1 and `EVENTS: NONE`
+(/tmp/probe/p4.py); the same probe after the fix reports one event with the
+real `boom` frame.
+
+Root cause (not a guess - read from CPython 3.13 source): `multiprocessing.
+BaseProcess._bootstrap` catches the child exception with a bare `except:` and
+only calls `traceback.print_exc()`. `sys.excepthook` never runs in the child,
+so strelton's installed hook cannot see it. sentry-sdk has the same blind spot.
+
+Fix: `strelton.runtime.process_capture.install_process_capture(handler, flush)`
+wraps `BaseProcess.run` once, captures the exception with `core.stack.
+capture_exception`, labels it `mechanism={"type":"multiprocessing",
+"handled":False}` and `child_process={name,pid,target}`, flushes, then
+re-raises so multiprocessing still prints the traceback and exits 1. Wired into
+`_facade._init_impl` with `flush=lambda: flush(2.0)`. The `child_process` key
+(not `process`) is deliberate: `process` is a reserved event field that the
+finalizer overwrites, which silently dropped the first version's detail.
+
+Tests: tests/test_process_capture.py, 5 tests. Two of them (captured, labelled)
+fail with the wiring removed - verified by deleting the facade call and
+re-running, 2 failed / 3 passed - and pass with it. Also covers idempotence,
+reversibility, a clean child emitting nothing, and a raising handler never
+changing the child's exit code.
+
+Scorecard: new `process_app` with 3 planted failures (child process crash,
+unraisable `__del__`, capture after `os.fork`). runner.py gained
+`cross_process` + `sink_path` so a child's events are written to JSONL and
+merged back, and score.py gained an `expect_mechanism` check. Measured:
+strelton 3/3 captured, sentry-sdk 2/3 - sentry loses the child crash.
+Unraisable and after-fork already worked in strelton; the scorecard now proves
+it instead of assuming it.
+
 ## 2026-12-22T08:19Z TASK-010 editable install + pytest11 collision (fixed)
 
 Reproduced both halves in throwaway uv venvs, fixed the causes, gate green at

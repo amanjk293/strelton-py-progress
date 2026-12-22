@@ -1,3 +1,25 @@
+# DECISIONS
+
+## ADR 0078: wrap `multiprocessing.BaseProcess.run` to capture child crashes
+
+Context: `BaseProcess._bootstrap` catches the child exception with a bare
+`except:` and calls `traceback.print_exc()`. `sys.excepthook` is never
+invoked in a forked child, so no hook-based SDK can see the failure. Probe:
+`mp.Process(target=boom)` produced 0 events (and sentry-sdk produces 0 too).
+
+Decision: `strelton.runtime.process_capture` wraps `BaseProcess.run` once at
+`init`, captures, labels `mechanism={"type":"multiprocessing",
+"handled":False}` plus `child_process={name,pid,target}`, flushes, and
+re-raises so multiprocessing's own behaviour (stderr traceback, exit code 1)
+is unchanged. Rejected alternatives: patching `_bootstrap` (swallows the
+exception before our code runs), and `os.register_at_fork` alone (cannot see
+an exception that never reaches a hook).
+
+Consequences: subclasses that override `run` without calling `super().run()`
+are not covered; that is documented in the module's test file. The detail key
+is `child_process`, not `process`, because `process` is a reserved event field
+that the finalizer overwrites.
+
 ## D-007 A scorecard check needs a test, not just code
 Date: 2026-12-22
 Context: TASK-007 existed because max_capture_ms was recorded in the specs and
