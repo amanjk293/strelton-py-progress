@@ -22,6 +22,8 @@ Shutdown, in this order, every run, including a run that failed:
 3. Commit the code and the memory files locally.
 4. Delete `.agent/RUN.lock`.
 
+Durability: if a push credential is available, fetch `automation/loop` at startup and push the local commits to it at shutdown. Never push to `main` and never publish a package. If no credential is available, the run is sandbox-local: write `git format-patch` output and a run summary into the run output so the work survives in the transcript, and say so plainly in the summary. See `.agent/BLOCKED.md` B-001.
+
 A run may never end with a red gate, an uncommitted worktree, or a STATE.md that fails to name the next step. When context is nearly exhausted, stop starting new work and run the shutdown sequence immediately.
 
 Never ask the owner anything. Decide, take the safest reversible option, record it in `.agent/DECISIONS.md`, continue. A missing credential, service or hardware is a blocker: write it in `.agent/BLOCKED.md` and take the next item.
