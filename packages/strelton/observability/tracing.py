@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 import urllib.parse
+import weakref
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -45,7 +46,7 @@ _HTTP_MODULES = frozenset(
     {"requests", "urllib3", "httpx", "aiohttp", "httpcore", "curl_cffi", "niquests"}
 )
 _lock = threading.Lock()
-_active_spans: set[Span] = set()
+_active_spans: weakref.WeakSet[Span] = weakref.WeakSet()
 _active_lock = threading.Lock()
 
 
@@ -85,6 +86,7 @@ class TraceContext:
 
 class Span:
     __slots__ = (
+        "__weakref__",
         "_finished",
         "_token",
         "attributes",

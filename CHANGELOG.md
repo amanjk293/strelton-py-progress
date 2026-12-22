@@ -29,6 +29,7 @@ Entries are newest first and describe work landed in this repository.
 - Fail closed when OpenTelemetry contexts, propagation spans, header values or
   attribute mappings raise during conversion.
 - Add a deterministic fuzz test that exercises malformed tracing inputs.
+- Track active spans weakly so an abandoned span cannot keep itself alive.
 
 ## [1.6.5] - 2026-12-20
 

@@ -515,3 +515,14 @@ def test_trace_context_as_link_bounds_attributes() -> None:
     )
     link = context.as_link({f"key-{index}": "v" * 300 for index in range(20)})
     assert len(link["attributes"]) == 8
+
+
+def test_abandoned_span_is_not_retained() -> None:
+    import gc
+
+    before = tracing.active_span_count()
+    span = tracing.start_span("abandoned", bind=False)
+    assert tracing.active_span_count() == before + 1
+    del span
+    gc.collect()
+    assert tracing.active_span_count() == before
