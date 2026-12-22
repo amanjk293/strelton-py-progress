@@ -8,6 +8,11 @@ Entries are newest first and describe work landed in this repository.
 
 ## Unreleased
 
+### Added
+
+- Exceptions and messages captured inside an active span now carry the span's
+  `trace_id` and `span_id`.
+
 ### Fixed
 
 - Bound outgoing `baggage` headers to 32 members and 8 KiB, and cap incoming

@@ -1996,6 +1996,13 @@ def _enrich(event: dict[str, Any], *, metadata: bool = True) -> dict[str, Any]:
         enriched["event_id"] = f"{rng.getrandbits(128) ^ (os.getpid() << 64):032x}"
     enriched.setdefault("timestamp", time.time())
     enriched.setdefault("platform", "python")
+    if not enriched.get("trace_id"):
+        from .observability.tracing import current_span
+
+        span = current_span()
+        if span is not None:
+            enriched["trace_id"] = span.trace_id
+            enriched["span_id"] = span.span_id
     scope_values = merged()
     if scope_values:
         scope_event = dict(scope_values)
