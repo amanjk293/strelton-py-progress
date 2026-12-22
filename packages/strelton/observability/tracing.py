@@ -228,7 +228,7 @@ class Span:
         self._finished = True
         try:
             self.end_time = float(end_timestamp) if end_timestamp is not None else time.time()
-        except (TypeError, ValueError):
+        except Exception:
             self.end_time = time.time()
         token = self._token
         self._token = None
