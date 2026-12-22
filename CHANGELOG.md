@@ -16,6 +16,8 @@ Entries are newest first and describe work landed in this repository.
   rejecting malformed version `00` values and version `ff`.
 - Make malformed `TraceContext` baggage and header inputs fail closed without
   raising.
+- Ignore malformed parent spans, trace contexts, attributes and links instead
+  of raising, and bound baggage and `tracestate` in emitted span events.
 
 ## [1.6.5] - 2026-12-20
 

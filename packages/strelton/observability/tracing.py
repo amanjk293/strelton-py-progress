@@ -141,7 +141,9 @@ class Span:
             return
         self.attributes[str(key)] = sanitize(value)
 
-    def set_attributes(self, attributes: Mapping[str, Any]) -> None:
+    def set_attributes(self, attributes: Any) -> None:
+        if not isinstance(attributes, Mapping):
+            return
         for key, value in attributes.items():
             self.set_attribute(key, value)
 
@@ -164,8 +166,12 @@ class Span:
         self.status = status if status in _STATUSES else "unset"
         self.status_message = str(message)[:512] if message else ""
 
-    def add_links(self, links: Sequence[Mapping[str, Any]]) -> None:
+    def add_links(self, links: Any) -> None:
+        if not isinstance(links, Sequence) or isinstance(links, (str, bytes)):
+            return
         for link in links:
+            if not isinstance(link, Mapping):
+                continue
             attributes = link.get("attributes")
             self.add_link(
                 str(link.get("trace_id", "")),
@@ -177,7 +183,7 @@ class Span:
         self,
         trace_id: str,
         span_id: str,
-        attributes: Optional[Mapping[str, Any]] = None,
+        attributes: Any = None,
     ) -> None:
         if len(self.links) >= _MAX_LINKS:
             self.truncated = True
@@ -190,7 +196,7 @@ class Span:
             "trace_id": _normalize_trace(trace_id),
             "span_id": span_id,
         }
-        if attributes:
+        if isinstance(attributes, Mapping) and attributes:
             link["attributes"] = {
                 str(key): sanitize(value)
                 for key, value in list(attributes.items())[:_MAX_LINK_ATTRIBUTES]
@@ -254,8 +260,8 @@ class Span:
             "links": list(self.links),
             "sampled": self.sampled,
             "truncated": self.truncated,
-            "tracestate": self.tracestate,
-            "baggage": dict(self.baggage),
+            "tracestate": _clean_tracestate(self.tracestate),
+            "baggage": _bounded_baggage(self.baggage),
         }
 
     def __repr__(self) -> str:
@@ -325,8 +331,12 @@ def start_span(
     start_timestamp: Optional[float] = None,
     bind: bool = True,
     parent_span: Optional[Any] = None,
-    trace_context: Optional[TraceContext] = None,
+    trace_context: Any = None,
 ) -> Span:
+    if not isinstance(trace_context, TraceContext):
+        trace_context = None
+    if not isinstance(parent_span, Span):
+        parent_span = None
     if trace_context is not None and parent_span is None:
         return start_transaction(
             name,
@@ -384,7 +394,7 @@ def start_transaction(
     op: str = "http.server",
     attributes: Optional[Mapping[str, Any]] = None,
     links: Optional[Sequence[Mapping[str, Any]]] = None,
-    trace_context: Optional[TraceContext] = None,
+    trace_context: Any = None,
     sampled: Optional[bool] = None,
     start_timestamp: Optional[float] = None,
     bind: bool = True,
@@ -393,10 +403,15 @@ def start_transaction(
     transaction: Optional[str] = None,
     **options: Any,
 ) -> Span:
+    if not isinstance(trace_context, TraceContext):
+        trace_context = None
+    if not isinstance(parent_span, Span):
+        parent_span = None
     if transaction is not None:
         name = str(transaction)
     if _force_new_trace.get():
         _force_new_trace.set(False)
+    baggage: Mapping[str, str]
     if parent_span is not None:
         trace_id = parent_span.trace_id
         parent_span_id = parent_span.span_id
@@ -728,16 +743,12 @@ def _new_span(
         baggage,
     )
     if start_timestamp is not None:
-        span.start_time = float(start_timestamp)
-    for key, value in (attributes or {}).items():
-        span.set_attribute(key, value)
-    for link in links or ():
-        link_attributes = link.get("attributes")
-        span.add_link(
-            str(link.get("trace_id", "")),
-            str(link.get("span_id", "")),
-            link_attributes if isinstance(link_attributes, Mapping) else None,
-        )
+        with contextlib.suppress(TypeError, ValueError):
+            span.start_time = float(start_timestamp)
+    if isinstance(attributes, Mapping):
+        for key, value in attributes.items():
+            span.set_attribute(key, value)
+    span.add_links(links)
     return span
 
 
@@ -799,6 +810,19 @@ def _normalize_trace(trace_id: str) -> str:
 
 def _clean_tracestate(value: str) -> str:
     return str(value or "").replace("\r", "").replace("\n", "")[:_MAX_TRACESTATE]
+
+
+def _bounded_baggage(baggage: Any) -> dict[str, str]:
+    if not isinstance(baggage, Mapping):
+        return {}
+    bounded: dict[str, str] = {}
+    for index, (key, value) in enumerate(baggage.items()):
+        if index >= _MAX_BAGGAGE:
+            break
+        name = str(key)[:_MAX_BAGGAGE_KEY]
+        if name:
+            bounded[name] = str(value)[:_MAX_BAGGAGE_VALUE]
+    return bounded
 
 
 def _encode_baggage(baggage: Any) -> str:

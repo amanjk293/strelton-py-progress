@@ -477,3 +477,32 @@ def test_malformed_trace_context_and_headers_do_not_raise() -> None:
         assert span.baggage == {}
     finally:
         span.finish()
+
+
+def test_malformed_span_inputs_fail_closed() -> None:
+    span = tracing.start_span(
+        "malformed",
+        attributes=[],  # type: ignore[arg-type]
+        links=[None, "bad", {}],  # type: ignore[list-item]
+        parent_span=object(),
+        trace_context=object(),
+    )
+    try:
+        span.set_attributes([])  # type: ignore[arg-type]
+        span.add_links(None)  # type: ignore[arg-type]
+        span.add_link(
+            "4bf92f3577b34da6a3ce929d0e0e4736",
+            "00f067aa0ba902b7",
+            attributes=[],  # type: ignore[arg-type]
+        )
+        span.tracestate = "x" * 1000
+        span.baggage = {f"key-{index}": "v" * 300 for index in range(100)}
+        event = span.to_dict()
+    finally:
+        span.finish()
+
+    assert len(event["tracestate"]) == 512
+    assert len(event["baggage"]) == 32
+    assert all(len(value) == 256 for value in event["baggage"].values())
+    assert len(event["links"]) == 1
+    assert "attributes" not in event["links"][0]
