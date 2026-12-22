@@ -17,13 +17,13 @@ def storage_url():
     token = os.environ.get("GITHUB_TOKEN")
     if not token:
         sys.exit("GITHUB_TOKEN is not set")
-    return "https://x-access-token:%s@%s.git" % (token, STORAGE)
+    return f"https://x-access-token:{token}@{STORAGE}.git"
 
 
 def git(args, check=True):
-    proc = subprocess.run(["git"] + args, capture_output=True, text=True)
+    proc = subprocess.run(["git", *args], capture_output=True, text=True)
     if check and proc.returncode != 0:
-        sys.stderr.write("git %s failed: %s\n" % (" ".join(args[:2]), proc.stderr.strip()))
+        sys.stderr.write(f"git {' '.join(args[:2])} failed: {proc.stderr.strip()}\n")
         sys.exit(5)
     return proc
 
@@ -31,13 +31,13 @@ def git(args, check=True):
 def remote_sha():
     proc = git(["ls-remote", storage_url(), LOCK_REF], check=False)
     if proc.returncode != 0:
-        sys.exit("cannot reach storage: %s" % proc.stderr.strip()[:200])
+        sys.exit(f"cannot reach storage: {proc.stderr.strip()[:200]}")
     out = proc.stdout.strip()
     return out.split()[0] if out else None
 
 
 def fetch_commit(sha):
-    git(["fetch", "--quiet", "--force", storage_url(), "%s:%s" % (sha, LOCAL_REF)])
+    git(["fetch", "--quiet", "--force", storage_url(), f"{sha}:{LOCAL_REF}"])
     age = git(["log", "-1", "--format=%ct", LOCAL_REF]).stdout.strip()
     message = git(["log", "-1", "--format=%s", LOCAL_REF]).stdout.strip()
     return int(age), message
@@ -48,7 +48,7 @@ def lock_commit(note):
     stamp = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
     run_id = read_run_id() or str(uuid.uuid4())
     write_run_id(run_id)
-    message = "lock %s %s %s" % (run_id, stamp, note)
+    message = f"lock {run_id} {stamp} {note}"
     return git(["commit-tree", tree, "-m", message]).stdout.strip(), run_id
 
 
@@ -65,8 +65,8 @@ def write_run_id(run_id):
 
 
 def push_lock(sha, expected):
-    lease = "--force-with-lease=%s:%s" % (LOCK_REF, expected or "")
-    proc = git(["push", "--quiet", lease, storage_url(), "%s:%s" % (sha, LOCK_REF)], check=False)
+    lease = f"--force-with-lease={LOCK_REF}:{expected or ''}"
+    proc = git(["push", "--quiet", lease, storage_url(), f"{sha}:{LOCK_REF}"], check=False)
     return proc.returncode == 0, proc.stderr.strip()
 
 
@@ -77,16 +77,16 @@ def acquire(note):
         age, message = fetch_commit(current)
         minutes = (datetime.datetime.now(datetime.timezone.utc).timestamp() - age) / 60.0
         if minutes < STALE_MINUTES:
-            print("busy %.1f min: %s" % (minutes, message))
+            print(f"busy {minutes:.1f} min: {message}")
             return 3
-        print("taking over a stale lock (%.1f min old): %s" % (minutes, message))
+        print(f"taking over a stale lock ({minutes:.1f} min old): {message}")
         expected = current
     sha, run_id = lock_commit(note)
     ok, error = push_lock(sha, expected)
     if not ok:
-        print("lost the race for the lock: %s" % error[:200])
+        print(f"lost the race for the lock: {error[:200]}")
         return 4
-    print("acquired %s by %s" % (sha[:10], run_id))
+    print(f"acquired {sha[:10]} by {run_id}")
     return 0
 
 
@@ -96,16 +96,16 @@ def refresh(note):
     if not run_id or not current:
         print("no lock to refresh")
         return 3
-    age, message = fetch_commit(current)
+    _age, message = fetch_commit(current)
     if run_id not in message:
-        print("lock is owned by another run: %s" % message)
+        print(f"lock is owned by another run: {message}")
         return 3
     sha, _ = lock_commit(note)
     ok, error = push_lock(sha, current)
     if not ok:
-        print("refresh lost the lock: %s" % error[:200])
+        print(f"refresh lost the lock: {error[:200]}")
         return 4
-    print("refreshed %s" % sha[:10])
+    print(f"refreshed {sha[:10]}")
     return 0
 
 
@@ -115,14 +115,14 @@ def release():
     if not current:
         print("no lock to release")
         return 0
-    age, message = fetch_commit(current)
+    _age, message = fetch_commit(current)
     if not run_id or run_id not in message:
-        print("not the owner, leaving the lock alone: %s" % message)
+        print(f"not the owner, leaving the lock alone: {message}")
         return 3
-    lease = "--force-with-lease=%s:%s" % (LOCK_REF, current)
-    proc = git(["push", "--quiet", lease, storage_url(), ":%s" % LOCK_REF], check=False)
+    lease = f"--force-with-lease={LOCK_REF}:{current}"
+    proc = git(["push", "--quiet", lease, storage_url(), f":{LOCK_REF}"], check=False)
     if proc.returncode != 0:
-        print("release failed: %s" % proc.stderr.strip()[:200])
+        print(f"release failed: {proc.stderr.strip()[:200]}")
         return 4
     if os.path.exists(RUN_ID_FILE):
         os.remove(RUN_ID_FILE)
@@ -137,7 +137,7 @@ def status():
         return 0
     age, message = fetch_commit(current)
     minutes = (datetime.datetime.now(datetime.timezone.utc).timestamp() - age) / 60.0
-    print("held %.1f min: %s" % (minutes, message))
+    print(f"held {minutes:.1f} min: {message}")
     return 0
 
 
