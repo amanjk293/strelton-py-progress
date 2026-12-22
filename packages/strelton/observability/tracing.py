@@ -591,7 +591,7 @@ def capture_trace_context() -> Optional[TraceContext]:
         span.trace_id,
         span.span_id,
         span.sampled,
-        span.tracestate,
+        _clean_tracestate(span.tracestate),
         _bounded_baggage(span.baggage),
     )
 
