@@ -3,8 +3,8 @@
 | # | Item | Evidence | Status |
 |---|---|---|---|
 | 0 | Duplicate work between concurrent runs. `tools/lock.py` now holds `refs/heads/runlock`, but it is advisory: this run held the lock from 07:51Z and a second run still pushed to the same base at 08:03Z, so the push was rejected and had to be rebased | ce80d418 (first collision, 08:15Z), 2e7a52a vs aa2a7d9 (second, 08:03Z) | partial: the lock is acquired, but nothing enforces it. Next step is to make `tools/loop.sh`/push refuse when the lock holder is not this run id |
-| 1 | `uv pip install -e packages/strelton` silently installs a stale NON-editable copy; the pytest11 entry point then collides with tests/conftest.py (`Plugin already registered`) and breaks the repo's own gate | observed twice | todo |
-| 2 | multiprocessing child failures, unraisable exceptions, fork safety not in the scorecard | scorecard covers threads and asyncio only | todo |
+| 1 | `uv pip install -e` installed a stale NON-editable copy and the pytest11 entry point collided with tests/conftest.py | reproduced in throwaway venvs | done 2026-12-22: force-include replaced by include+sources+dev-mode-dirs; entry point named after its module; 7 packaging tests |
+| 2 | multiprocessing child failures, unraisable exceptions, fork safety not in the scorecard | scorecard covers threads and asyncio only | todo - NEXT |
 | 3 | Widen timing checks: add max_capture_ms to more cases and measure end-to-end flush time for the 5 MB message so worker-thread finalisation is bounded, not just the enqueue | TASK-007 covers 2 cases and times capture_exception; delivery is now bounded separately | todo |
 | 4 | Pure-lowercase secrets with no digits/separators are never entropy-scanned | baseline probe unchanged | todo |
 | 5 | Independent review of every diff by a fresh subagent (VERDICT.md is maintainer-written for now) | mission requirement | todo |

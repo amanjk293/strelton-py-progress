@@ -1,3 +1,31 @@
+## 2026-12-22T08:19Z TASK-010 editable install + pytest11 collision (fixed)
+
+Reproduced both halves in throwaway uv venvs, fixed the causes, gate green at
+553 passed / 61 skipped.
+
+- `uv pip install -e packages/strelton` left a 259-file copy in site-packages
+  next to `_strelton.pth`; `import strelton` resolved to the copy, so every edit
+  under packages/strelton was silently ignored. Root cause from hatchling 1.33
+  `builders/wheel.py`: `build_editable_explicit` appends `recurse_forced_files`
+  after the pth, and a force-include-only config maps no packages in detection
+  mode and ships the real files.
+- Replaced the force-include table with an include of `**/*.py` and
+  `py.typed`, a sources map of the empty prefix to `strelton`, and
+  `dev-mode-dirs` of `..`. Site-packages now holds only `_strelton.pth`,
+  `import strelton` and its submodules resolve to the source tree, and
+  `import logger` stays impossible (no namespace pollution).
+- `uv build --wheel` after the change: 258 modules plus py.typed, 0 missing,
+  entry points intact.
+- pytest11 entry point renamed `strelton` to `strelton.qa_plugin`, so a conftest
+  declaring `pytest_plugins = ["strelton.qa_plugin"]` hits pytest's early return
+  instead of `ValueError: Plugin already registered under a different name`.
+  Verified both directions with the real plugin manager and a real pytest run.
+- tests/test_packaging_wheel_contents.py: 4 to 7 tests. ADR 0077 corrected.
+
+Not run this heartbeat: the scorecard. The change touches packaging metadata
+only, no runtime module, so no scorecard number can move; the next run must
+rerun it before quoting any timing figure.
+
 ## 2026-12-22 08:40Z Guarding the timing budgets with a test
 Problem: the harness now evaluates max_capture_ms and max_deliver_ms, but no
 test in tests/ asserts that. A one-line edit to score.py could drop either

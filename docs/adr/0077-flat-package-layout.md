@@ -14,7 +14,12 @@ The package root is `packages/strelton`. It contains `__init__.py`,
 `core`, `observability`, `runtime`, `integrations`, `ai`, `ops`, `_compat` and
 `_remote`. The `src` directory is removed.
 
-Hatchling force-includes each package entry into the wheel under `strelton/`.
+The wheel target maps the project root to `strelton/` with
+`include = ["**/*.py", "py.typed"]` and `sources = {"" = "strelton"}`.
+`force-include` was rejected: hatchling applies that map to editable builds
+too, so `pip install -e` installed a snapshot that shadowed the source tree.
+`dev-mode-dirs = [".."]` points editable installs at `packages/`, the parent
+of the package directory, so `import strelton` resolves to the edited files.
 The source distribution includes Python and typed marker files, the README and
 the project file. Drill and gate commands use `PYTHONPATH=packages:tools` and
 `mypy packages/strelton`.
@@ -23,6 +28,7 @@ the project file. Drill and gate commands use `PYTHONPATH=packages:tools` and
 
 - Imports remain `strelton.<domain>.<module>`.
 - The wheel contains `strelton/` at its root and no project metadata inside it.
+- Editable installs resolve to the source tree instead of a stale copy.
 - Tools, evidence commands and repository memory use the shorter path.
 - A future package split can add distributions under `packages/*` without
   moving the core package again.

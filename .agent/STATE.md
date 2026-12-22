@@ -1,13 +1,36 @@
 # STATE
 
-Updated: 2026-12-22T08:47Z
+Updated: 2026-12-22T08:19Z
 Phase: A (perfect error events) -> B (frameworks) transition
-Last good commit: this commit (gate green 2026-12-22 08:09Z on the rebased
-tree: 549 passed, 61 skipped, ruff and mypy clean. 541 base + 3 from
-tests/test_celery_task_state.py + 5 from the concurrent run's
-tests/test_scorecard_timing.py).
+Last good commit: this commit (gate green 2026-12-22T08:19Z: 553 passed, 61 skipped, exit 0)
 
 ## Done
+- TASK-010 DONE (this run): `uv pip install -e packages/strelton` installed a
+  stale non-editable snapshot AND the pytest11 entry point collided with
+  tests/conftest.py (`ValueError: Plugin already registered under a different
+  name`), breaking the repo's own gate. Two root causes, both proven:
+  1. hatchling applies `force-include` to editable builds too
+     (`build_editable_explicit` appends `recurse_forced_files`), and a
+     force-include-only config maps no packages in detection mode, so the
+     editable wheel shipped all 259 real files. site-packages precedes the
+     `.pth`, so the snapshot shadowed the source tree and edits were silently
+     ignored. Replaced force-include with `include` of `**/*.py` plus
+     `py.typed`, a `sources` map of the empty prefix to `strelton`, and
+     `dev-mode-dirs` set to `..` (the parent of the package directory).
+     Evidence: /tmp/t15, /tmp/t16 - `import strelton` resolves to
+     /workspace/work/packages/strelton/__init__.py, site-packages holds only
+     `_strelton.pth`, and `uv build --wheel` still carries 258 modules plus
+     py.typed with 0 missing.
+  2. the entry point was named `strelton`, so a conftest declaring
+     `pytest_plugins = ["strelton.qa_plugin"]` raised at startup. Renamed to
+     `strelton.qa_plugin`, pytest's own de-dup key: `import_plugin` returns
+     early when `get_plugin(modname)` is set. Old name raises the ValueError,
+     new name imports clean, and a real pytest run in an editable venv no
+     longer crashes at conftest load.
+  tests/test_packaging_wheel_contents.py now guards the include list, the
+  sources mapping, the editable dev-mode invariant and the entry point name
+  (7 tests; 4 are new). ADR 0077 corrected.
+
 - TASK-009 (2026-12-22 07:58Z): celery task events carried
   `state="ok"` while `status="error"`, so a crashed task looked healthy to
   anything grouping on `state`. `CeleryInstrumentation.after` now derives
@@ -83,13 +106,12 @@ timed on their capture_exception call.
   dropped from the wheel again.
 
 ## Exact next step
-TASK-010 (highest open harm): BACKLOG #1, `uv pip install -e packages/strelton`
-installs a stale NON-editable copy and the pytest11 entry point then collides
-with tests/conftest.py (`Plugin already registered`), breaking the repo's own
-gate. Reproduce in a throwaway venv, then either make the package's pytest11
-plugin self-disabling when `tests/conftest.py` already declares
-`strelton.qa_plugin`, or make the editable install real. Never fix it by
-removing the entry point: `strelton_events` is part of the public contract.
+TASK-011 (highest open harm): BACKLOG #2, the scorecard never plants a
+multiprocessing child failure, an unraisable exception or a fork-safety case,
+so "43/43 captured" says nothing about the three ways a real service loses an
+error. Add a multiprocessing app to .agent/scorecard with (a) a pool worker
+that raises, (b) an unraisable `__del__` exception, (c) a capture after fork,
+and record the before number first (expect 0/3 captured for at least two).
 
 Then BACKLOG #7: audit the remaining task-like drills (queues, orchestration,
 schedulers, jobs) so each one asserts an event's `state` on the failure path

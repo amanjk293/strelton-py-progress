@@ -65,7 +65,7 @@ strelton = "strelton.cli:main"
 strelton-run = "strelton.run:main"
 
 [project.entry-points.pytest11]
-strelton = "strelton.qa_plugin"
+"strelton.qa_plugin" = "strelton.qa_plugin"
 
 [project.optional-dependencies]
 django = ["django>=4.2"]
@@ -374,30 +374,9 @@ all = [
 
 [tool.hatch.build.targets.wheel]
 core-metadata-version = "2.4"
-
-[tool.hatch.build.targets.wheel.force-include]
-"__init__.py" = "strelton/__init__.py"
-"__main__.py" = "strelton/__main__.py"
-"_facade.py" = "strelton/_facade.py"
-"_json.py" = "strelton/_json.py"
-"plugins.py" = "strelton/plugins.py"
-"qa_plugin.py" = "strelton/qa_plugin.py"
-"cli.py" = "strelton/cli.py"
-"crons.py" = "strelton/crons.py"
-"logger.py" = "strelton/logger.py"
-"metrics.py" = "strelton/metrics.py"
-"profiler.py" = "strelton/profiler.py"
-"py.typed" = "strelton/py.typed"
-"_compat" = "strelton/_compat"
-"_remote" = "strelton/_remote"
-"ai" = "strelton/ai"
-"cloud" = "strelton/cloud"
-"core" = "strelton/core"
-"integrations" = "strelton/integrations"
-"observability" = "strelton/observability"
-"ops" = "strelton/ops"
-"runtime" = "strelton/runtime"
-"server" = "strelton/server"
+dev-mode-dirs = [".."]
+include = ["**/*.py", "py.typed"]
+sources = {"" = "strelton"}
 
 [tool.hatch.build.targets.sdist]
 core-metadata-version = "2.4"
