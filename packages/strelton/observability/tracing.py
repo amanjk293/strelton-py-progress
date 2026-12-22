@@ -800,7 +800,8 @@ def _sample(trace_id: str, name: str = "", op: str = "") -> bool:
         if isinstance(value, bool):
             return value
         if isinstance(value, (int, float)):
-            rate = max(0.0, min(1.0, float(value)))
+            with contextlib.suppress(Exception):
+                rate = max(0.0, min(1.0, float(value)))
     if rate >= 1.0:
         return True
     if rate <= 0.0:
