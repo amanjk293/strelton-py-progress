@@ -2111,7 +2111,7 @@ def _exception_values(node: dict[str, Any]) -> list[dict[str, Any]]:
         if isinstance(frames, list):
             value["stacktrace"] = {"frames": frames}
         relation = current.get("relation")
-        if relation:
+        if isinstance(relation, str) and relation:
             value["relation"] = relation
         notes = current.get("notes")
         if isinstance(notes, list) and notes:
