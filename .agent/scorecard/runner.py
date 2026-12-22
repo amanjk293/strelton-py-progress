@@ -1,0 +1,150 @@
+from __future__ import annotations
+
+import contextlib
+import importlib
+import json
+import os
+import statistics
+import sys
+import time
+import tracemalloc
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SECRET = "ghp_" + "abcdefghijklmnopqrstuvwxyz0123456789"
+STRELTON_DSN = "https://bra_test_" + "f" * 24 + "@localhost/1"
+SENTRY_DSN = "https://public@" + "example.invalid" + "/1"
+
+
+def _init(sdk: str, events: list, collect: list) -> None:
+    if sdk == "strelton":
+        import strelton
+
+        strelton.init(
+            dsn=STRELTON_DSN,
+            dry_run=True,
+            handler=lambda event: collect[0] and events.append(event),
+            environment="scorecard",
+            release="1.0.0",
+            tracing=False,
+        )
+    else:
+        import sentry_sdk
+
+        def before_send(event, hint):
+            if collect[0]:
+                events.append(event)
+            return None
+
+        sentry_sdk.init(
+            dsn=SENTRY_DSN,
+            before_send=before_send,
+            environment="scorecard",
+            release="1.0.0",
+            traces_sample_rate=0.0,
+            default_integrations=True,
+            auto_enabling_integrations=True,
+        )
+
+
+def _close(sdk: str) -> None:
+    if sdk == "strelton":
+        import strelton
+
+        strelton.close(5.0)
+    else:
+        import sentry_sdk
+
+        sentry_sdk.flush(5.0)
+
+
+def _overhead(sdk: str) -> float:
+    samples = []
+    if sdk == "strelton":
+        import strelton
+
+        for _ in range(120):
+            try:
+                raise RuntimeError("overhead probe")
+            except RuntimeError as exc:
+                start = time.perf_counter()
+                strelton.capture_exception(exc)
+                samples.append((time.perf_counter() - start) * 1_000_000)
+    else:
+        import sentry_sdk
+
+        for _ in range(120):
+            try:
+                raise RuntimeError("overhead probe")
+            except RuntimeError as exc:
+                start = time.perf_counter()
+                sentry_sdk.capture_exception(exc)
+                samples.append((time.perf_counter() - start) * 1_000_000)
+    return statistics.median(samples[20:])
+
+
+def _memory(sdk: str) -> int:
+    tracemalloc.start()
+    try:
+        if sdk == "strelton":
+            import strelton
+
+            try:
+                raise RuntimeError("memory probe")
+            except RuntimeError as exc:
+                strelton.capture_exception(exc)
+        else:
+            import sentry_sdk
+
+            try:
+                raise RuntimeError("memory probe")
+            except RuntimeError as exc:
+                sentry_sdk.capture_exception(exc)
+        _, peak = tracemalloc.get_traced_memory()
+        return int(peak)
+    finally:
+        tracemalloc.stop()
+
+
+def main() -> None:
+    sdk, app_name, failure_name = sys.argv[1], sys.argv[2], sys.argv[3]
+    sys.path.insert(0, os.path.join(HERE, "apps"))
+    events: list = []
+    collect = [True]
+    result = {
+        "sdk": sdk,
+        "app": app_name,
+        "failure": failure_name,
+        "events": events,
+        "error": None,
+        "overhead_us": None,
+        "peak_bytes": None,
+    }
+    try:
+        module = importlib.import_module(app_name)
+        if hasattr(module, "configure"):
+            module.configure()
+        _init(sdk, events, collect)
+        spec = module.FAILURES[failure_name]
+        runner_fn = spec.get("run")
+        if runner_fn:
+            runner_fn(failure_name)
+        else:
+            try:
+                spec["call"]()
+            except BaseException:
+                sys.excepthook(*sys.exc_info())
+        _close(sdk)
+        collect[0] = False
+        result["overhead_us"] = _overhead(sdk)
+        result["peak_bytes"] = _memory(sdk)
+        _close(sdk)
+    except BaseException as exc:
+        result["error"] = f"{type(exc).__name__}: {exc}"
+    finally:
+        with contextlib.suppress(Exception):
+            _close(sdk)
+    sys.stdout.write("__SCORECARD__" + json.dumps(result, default=str) + "\n")
+
+
+if __name__ == "__main__":
+    main()

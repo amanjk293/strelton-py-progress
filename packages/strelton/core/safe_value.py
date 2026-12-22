@@ -292,16 +292,16 @@ def _type_name(tp: type) -> str:
     except Exception:
         module = ""
     try:
-        qualname = type.__getattribute__(tp, "__qualname__")
+        name = type.__getattribute__(tp, "__name__")
     except Exception:
-        qualname = "object"
+        name = "object"
     if not isinstance(module, str):
         module = ""
-    if not isinstance(qualname, str):
-        qualname = "object"
+    if not isinstance(name, str) or not name:
+        name = "object"
     if module and module != "builtins":
-        return f"{module}.{qualname}"
-    return qualname
+        return f"{module}.{name}"
+    return name
 
 
 def _truncate(text: str, limit: int) -> str:

@@ -305,12 +305,14 @@ def _notes(
 def _type_name(tp: type[BaseException]) -> str:
     try:
         module = tp.__module__
-        qualname = tp.__qualname__
+        name = tp.__name__
     except Exception:
         return "unavailable"
+    if not isinstance(name, str) or not name:
+        return "unavailable"
     if isinstance(module, str) and module and module != "builtins":
-        return f"{module}.{qualname}"
-    return qualname if isinstance(qualname, str) else "unavailable"
+        return f"{module}.{name}"
+    return name
 
 
 def _frames(

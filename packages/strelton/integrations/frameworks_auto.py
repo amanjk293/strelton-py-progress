@@ -99,6 +99,7 @@ def _install_django() -> None:
     django_asgi.get_asgi_application = _wrap(
         django_asgi.get_asgi_application, ASGIMiddleware, "django"
     )
+    install_django()
 
 
 def _install_flask() -> None:
