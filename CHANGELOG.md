@@ -39,6 +39,8 @@ Entries are newest first and describe work landed in this repository.
   emitted events.
 - Normalize span identifiers, status and sampling when serializing, and cap
   status messages at 512 characters.
+- Treat an unusable `bind` flag as false instead of raising during span
+  creation.
 
 ## [1.6.5] - 2026-12-20
 

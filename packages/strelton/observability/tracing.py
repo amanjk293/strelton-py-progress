@@ -406,7 +406,7 @@ def start_span(
         parent.baggage,
         start_timestamp,
     )
-    if bind:
+    if _truthy(bind):
         span.bind()
     return span
 
@@ -474,9 +474,9 @@ def start_transaction(
         baggage,
         start_timestamp,
     )
-    if source:
+    if source is not None:
         span.set_attribute("transaction.source", source)
-    if bind:
+    if _truthy(bind):
         span.bind()
     return span
 
@@ -810,6 +810,13 @@ def _sample(trace_id: str, name: str = "", op: str = "") -> bool:
 
 def new_trace() -> None:
     _force_new_trace.set(True)
+
+
+def _truthy(value: Any) -> bool:
+    try:
+        return bool(value)
+    except Exception:
+        return False
 
 
 def _coerce_trace_context(value: Any) -> Optional[TraceContext]:
