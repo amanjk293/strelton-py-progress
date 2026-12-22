@@ -53,6 +53,23 @@ from .ops.remote_config import RemoteConfig
 from .runtime.process import install_fork_handler, process_identity
 from .runtime.reloader import detect_reloader
 
+
+def _event_text(value: Any) -> str:
+    if isinstance(value, bytes):
+        return value.decode("latin-1")
+    try:
+        return str(value)
+    except Exception:
+        return ""
+
+
+def _event_bool(value: Any) -> bool:
+    try:
+        return bool(value)
+    except Exception:
+        return False
+
+
 _KNOWN_INIT_OPTIONS = frozenset(
     {
         "dsn",
@@ -1831,10 +1848,12 @@ def _deliver(
     if not allows(_category(enriched)):
         _reject("consent")
         return enriched
+    event_type = enriched.get("event_type")
     if (
-        enriched.get("event_type") in {"exception", "message"}
+        isinstance(event_type, str)
+        and event_type in {"exception", "message"}
         and state.effective_sample_rate < 1.0
-        and not _sampled(str(enriched.get("event_id", "")), state.effective_sample_rate)
+        and not _sampled(_event_text(enriched.get("event_id")), state.effective_sample_rate)
     ):
         _reject("sample")
         return enriched
@@ -1844,10 +1863,10 @@ def _deliver(
         _reject(reason)
         return enriched
     _yield_gil(state)
-    state.last_event_id = str(enriched.get("event_id", "")) or None
+    state.last_event_id = _event_text(enriched.get("event_id")) or None
     if state.transport.send(enriched, priority):
         telemetry.TELEMETRY.increment("capture_admitted")
-    elif not enriched.get("_dropped"):
+    elif enriched.get("_dropped") is not True:
         _reject("queue_full")
     telemetry.TELEMETRY.increment("events_enqueued")
     return enriched
@@ -1922,7 +1941,7 @@ def _finalize_event(state: _State, event: dict[str, Any]) -> dict[str, Any]:
                 enriched["_dropped"] = True
                 return enriched
             enriched = processed
-        state.last_event_id = str(enriched.get("event_id", "")) or None
+        state.last_event_id = _event_text(enriched.get("event_id")) or None
         if state.handler is not None:
             try:
                 state.handler(enriched)
@@ -1936,28 +1955,28 @@ def _finalize_event(state: _State, event: dict[str, Any]) -> dict[str, Any]:
 
 
 def _default_transaction(event: dict[str, Any]) -> str:
-    event_type = str(event.get("event_type") or "")
+    event_type = _event_text(event.get("event_type"))
     raw_mechanism = event.get("mechanism")
     if isinstance(raw_mechanism, dict):
-        mechanism = str(raw_mechanism.get("type") or "")
+        mechanism = _event_text(raw_mechanism.get("type"))
     else:
-        mechanism = str(raw_mechanism or "")
+        mechanism = _event_text(raw_mechanism)
     if mechanism and mechanism not in {"framework", "logging"}:
         return mechanism
     if event_type == "log":
-        return str(event.get("logger") or "log")
+        return _event_text(event.get("logger")) or "log"
     if event_type == "message":
         return "message"
     if event_type == "span":
-        return str(event.get("name") or event.get("op") or "span")
+        return _event_text(event.get("name")) or _event_text(event.get("op")) or "span"
     if event_type in {"job", "task"}:
-        return str(event.get("job") or event.get("task") or event_type)
+        return _event_text(event.get("job")) or _event_text(event.get("task")) or event_type
     if event_type == "asyncio":
         return "asyncio"
     main = sys.modules.get("__main__")
     command = getattr(main, "__file__", None)
     if command:
-        return os.path.basename(str(command))
+        return os.path.basename(_event_text(command))
     return "background"
 
 
@@ -1970,11 +1989,11 @@ def _normalize_mechanism(enriched: dict[str, Any]) -> None:
     if isinstance(value, dict):
         mechanism = dict(value)
         mechanism.setdefault("type", "manual")
-        mechanism.setdefault("handled", bool(handled))
+        mechanism.setdefault("handled", _event_bool(handled))
     else:
         mechanism = {
-            "type": str(value or "manual"),
-            "handled": bool(handled),
+            "type": _event_text(value) or "manual",
+            "handled": _event_bool(handled),
         }
     enriched["mechanism"] = mechanism
 
@@ -1988,7 +2007,8 @@ def _enrich(event: dict[str, Any], *, metadata: bool = True) -> dict[str, Any]:
         enriched.setdefault("event_type", "message")
     elif event.get("type") == "span":
         enriched.setdefault("event_type", "span")
-    if "event_id" not in enriched:
+    event_id = enriched.get("event_id")
+    if not (isinstance(event_id, str) and event_id):
         rng = getattr(_EVENT_ID_RNG, "rng", None)
         if rng is None:
             rng = random.Random(time.time_ns() ^ threading.get_ident())
@@ -1996,8 +2016,12 @@ def _enrich(event: dict[str, Any], *, metadata: bool = True) -> dict[str, Any]:
         enriched["event_id"] = f"{rng.getrandbits(128) ^ (os.getpid() << 64):032x}"
     enriched.setdefault("timestamp", time.time())
     enriched.setdefault("platform", "python")
-    if enriched.get("event_type") in {"exception", "message", "log"} and not enriched.get(
-        "trace_id"
+    event_type = enriched.get("event_type")
+    trace_id = enriched.get("trace_id")
+    if (
+        isinstance(event_type, str)
+        and event_type in {"exception", "message", "log"}
+        and not (isinstance(trace_id, str) and trace_id)
     ):
         from .observability.tracing import current_span
 
@@ -2027,16 +2051,17 @@ def _enrich(event: dict[str, Any], *, metadata: bool = True) -> dict[str, Any]:
         Scope(scope_event).apply_to_event(enriched)
     else:
         enriched["scope"] = {}
-    if not enriched.get("transaction"):
+    transaction = enriched.get("transaction")
+    if not (isinstance(transaction, str) and transaction):
         enriched["transaction"] = _default_transaction(enriched)
     if "level" not in enriched:
         event_type = enriched.get("event_type")
         if event_type == "exception":
             enriched["level"] = "error"
         elif event_type == "message":
-            enriched["level"] = str(enriched.get("severity") or "error")
+            enriched["level"] = _event_text(enriched.get("severity")) or "error"
         elif event_type == "log":
-            enriched["level"] = str(enriched.get("level") or "info")
+            enriched["level"] = _event_text(enriched.get("level")) or "info"
         else:
             enriched["level"] = "info"
     if "frames" in enriched and "type" in enriched:
@@ -2184,6 +2209,8 @@ def _commit_metadata(release: str) -> str:
 
 def _category(event: dict[str, Any]) -> str:
     event_type = event.get("event_type")
+    if not isinstance(event_type, str):
+        return "errors"
     if event_type in {"exception", "message", "asyncio"}:
         return "errors"
     if event_type in {"request", "session"}:

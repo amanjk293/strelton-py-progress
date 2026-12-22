@@ -45,6 +45,8 @@ Entries are newest first and describe work landed in this repository.
 - Ignore sampler values that fail numeric conversion instead of raising.
 - Read link fields through a guarded mapping so link mappings whose accessors
   raise are skipped.
+- Harden `capture_event` enrichment against unhashable event types and
+  malformed event IDs, mechanisms, transactions, severities and levels.
 
 ## [1.6.5] - 2026-12-20
 

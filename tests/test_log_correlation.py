@@ -85,3 +85,44 @@ def test_exception_outside_span_has_no_trace_ids():
     exception = next(event for event in events if event.get("event_type") == "exception")
     assert "trace_id" not in exception
     assert "span_id" not in exception
+
+
+def test_unusual_event_type_does_not_break_enrichment():
+    events: list[dict] = []
+    _init(events.append)
+    try:
+        strelton.capture_event({"event_type": [], "message": "unusual"})
+        strelton.flush(1.0)
+    finally:
+        strelton.close(0.1)
+    assert events
+
+
+def test_capture_event_tolerates_malformed_fields():
+    class BadStr:
+        def __str__(self) -> str:
+            raise RuntimeError("no string")
+
+    class BadBool:
+        def __bool__(self) -> bool:
+            raise RuntimeError("no bool")
+
+    events: list[dict] = []
+    _init(events.append)
+    try:
+        for event in (
+            {"event_type": [], "event_id": BadStr(), "transaction": BadBool()},
+            {"event_type": "message", "severity": BadStr(), "event_id": object()},
+            {"event_type": "log", "level": BadStr(), "event_id": BadStr()},
+            {
+                "event_type": "exception",
+                "event_id": BadStr(),
+                "mechanism": {"type": BadStr()},
+            },
+        ):
+            strelton.capture_event(event)
+        strelton.flush(1.0)
+    finally:
+        strelton.close(0.1)
+    assert len(events) == 4
+    assert all(isinstance(event.get("event_id"), str) for event in events)
