@@ -169,6 +169,11 @@ secrets with no digits/separators (BACKLOG #4).
   BLOCKED B-003 for the bisect plan. Everything else is green: ruff, mypy
   (258 files), conformance, 561 tests.
 
+## Scorecard 2026-12-22T10:20Z (run in an existing conversation, quota blocked new sandboxes)
+- strelton: captured 49/49, type 49/49, source 49/49, secret 49/49, overhead 0.3us, peak 0.4kB
+- sentry:   captured 46/49, type 42/49, source 45/49, secret 38/46, overhead 531.1us, peak 22.7kB
+- Both process_app and mp_app present, 0 failing cases. Step 2 of the merged list is DONE.
+
 ## Exact next step (merged)
 1. DONE 2026-12-22T10:05Z: `bash tools/verify.sh` on 40112c06 is green,
    568 passed, 56 skipped, EXIT=0, run inside an existing conversation

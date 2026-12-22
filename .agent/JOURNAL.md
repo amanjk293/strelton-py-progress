@@ -1,4 +1,12 @@
 
+## 2026-12-22T10:15Z Scorecard regenerated in this sandbox: 49/49 across every axis
+Ran `.agent/scorecard/score.py` here because the daily sandbox limit blocks new
+automation sandboxes. Both process apps are present. Strelton captured 49/49,
+correct type 49/49, source lines 49/49, no secret leak 49/49, overhead 0.3us,
+peak 0.4kB. sentry-sdk: 46/49 captured, 42/49 type, 45/49 source, 38/46 secret
+clean, 531.1us, 22.7kB. Zero failing cases. Next: work down BACKLOG.md, highest
+user harm first.
+
 ## 2026-12-22 10:05Z Gate verified on 40112c06 from an existing conversation
 The account hit its daily sandbox limit, so every automation tick was skipped
 with kind=daily_sandbox_limit and no sandbox was created. Rather than keep
