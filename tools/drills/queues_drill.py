@@ -87,7 +87,12 @@ def main() -> int:
             )
             == "events"
         )
-        kafka_headers = {key.decode(): value.decode() for key, value in kafka.headers}
+        kafka_headers = {
+            (key.decode() if isinstance(key, bytes) else key): (
+                value.decode() if isinstance(value, bytes) else value
+            )
+            for key, value in kafka.headers
+        }
         checks["kafka_headers"] = (
             kafka_headers.get("existing") == "1"
             and "traceparent" in kafka_headers

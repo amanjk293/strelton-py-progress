@@ -16,11 +16,27 @@ Entries are newest first and describe work landed in this repository.
   whose settings or sampling fields are not mappings.
 - `init` normalizes an unusable `strict` flag and contains remote configs with
   unreadable sampling or settings fields.
+- `instrument_dramatiq` forwards broker options such as `delay` and only sends
+  `queue_name` when the caller supplies it.
+- `instrument_huey` accepts real Huey task objects, including `task.s(...)`
+  calls, instead of passing positional arguments to `Huey.enqueue`.
+- `instrument_kafka_producer` emits Kafka-compatible headers with string keys
+  and byte values.
 
 ### Added
 
 - Repeatable hostile-input loop in `tools/fuzz_loop.py`, wired into
   `tools/verify.sh`, plus a randomized public-boundary matrix test.
+- Real-library conformance tests for APScheduler, RQ, Dramatiq, Huey, ARQ,
+  Kafka, RabbitMQ, DB-API, psycopg, PyMySQL, asyncpg, Django ORM, pymongo,
+  Redis, AWS Lambda and Azure Functions in `tests/test_integrations_real.py`.
+- CI integration-service job covering PostgreSQL, MySQL, MongoDB, Redis,
+  RabbitMQ and Redpanda.
+
+### Changed
+
+- Every entry in `CLAIMS.md` is now `VERIFIED`; the claims generator no longer
+  accepts an experimental status.
 
 ## [1.6.7] - 2026-12-13
 

@@ -193,7 +193,13 @@ class _DramatiqBrokerProxy:
         self._broker = broker
         self._target = target or "dramatiq"
 
-    def enqueue(self, message: Any, *, queue_name: Optional[str] = None) -> Any:
+    def enqueue(
+        self,
+        message: Any,
+        *,
+        queue_name: Optional[str] = None,
+        **kwargs: Any,
+    ) -> Any:
         target = queue_name or self._target
         with publish_span(
             target,
@@ -203,7 +209,10 @@ class _DramatiqBrokerProxy:
             options = getattr(message, "options", None)
             if isinstance(options, dict):
                 options["strelton"] = envelope.headers
-            return self._broker.enqueue(message, queue_name=queue_name)
+            call_kwargs = dict(kwargs)
+            if queue_name is not None:
+                call_kwargs["queue_name"] = queue_name
+            return self._broker.enqueue(message, **call_kwargs)
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._broker, name)
@@ -223,7 +232,13 @@ class _HueyProxy:
             self._target,
             attributes={"messaging.system": "huey"},
         ):
-            return self._huey.enqueue(task, *args, **kwargs)
+            if args or kwargs:
+                builder = getattr(task, "s", None)
+                if callable(builder):
+                    task = builder(*args, **kwargs)
+                else:
+                    return self._huey.enqueue(task, *args, **kwargs)
+            return self._huey.enqueue(task)
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._huey, name)
@@ -374,24 +389,26 @@ def instrument_aio_pika(exchange: Any, target: Optional[str] = None) -> Any:
 def _merge_kafka_headers(headers: Any, propagation: Mapping[str, str]) -> Any:
     if isinstance(headers, Mapping):
         result = [
-            (str(key).encode(), str(value).encode())
-            for key, value in headers.items()
+            (str(key), _header_bytes(value)) for key, value in headers.items()
         ]
     elif headers is None:
         result = []
     else:
         result = [
-            (
-                key.encode() if isinstance(key, str) else key,
-                value.encode() if isinstance(value, str) else value,
-            )
-            for key, value in headers
+            (_header_text(key), _header_bytes(value)) for key, value in headers
         ]
     result.extend(
-        (str(key).encode(), str(value).encode())
-        for key, value in propagation.items()
+        (str(key), str(value).encode()) for key, value in propagation.items()
     )
     return result
+
+
+def _header_text(value: Any) -> str:
+    return value.decode() if isinstance(value, bytes) else str(value)
+
+
+def _header_bytes(value: Any) -> bytes:
+    return value if isinstance(value, bytes) else str(value).encode()
 
 
 __all__ = [
