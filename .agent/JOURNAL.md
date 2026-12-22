@@ -1,3 +1,49 @@
+## 2026-12-22 08:10Z TASK-005: the package is proven from an installed wheel
+Problem: every probe in this repo ran with PYTHONPATH=packages, so nothing
+had ever proven that the artifact users install actually works. A missing
+module, a broken entry point or a dropped py.typed would ship silently.
+
+Evidence gathered (all real, no mocks):
+1. `uv build --wheel --out-dir /tmp/wheelout packages/strelton` ->
+   strelton-1.6.7-py3-none-any.whl, 264 files. A script compared every .py and
+   .typed under packages/strelton with the archive: 0 missing, 0 extra. The
+   hatch force-include mapping is currently complete.
+2. Installed the wheel into a fresh venv (/tmp/clean, python 3.13.15).
+   `strelton.__version__` 1.6.7, module paths resolve inside site-packages.
+   `strelton` and `strelton-run` console scripts and `python -m strelton` all
+   print usage and exit 0. Entry points present: console_scripts strelton,
+   console_scripts strelton-run, pytest11 strelton=strelton.qa_plugin.
+   strelton/py.typed present.
+3. Functional probe from a real file: init(dsn, dry_run=True, handler=...)
+   returns True, capture_exception returns an event id, flush delivers 1
+   event whose frame carries context_line 'raise ValueError("wheel probe
+   boom")' plus pre/post context. BUG-3 holds in the installed copy too.
+   (A heredoc probe showed context_line missing only because the code came
+   from stdin, not from a file; not a packaging bug.)
+4. Installed flask, fastapi, django, celery, httpx, requests into /tmp/clean
+   and ran 9 scorecard cases through runner.py with NO PYTHONPATH: plain x2,
+   flask x2, fastapi, django, celery, stress x2. All 9 deliver events and pass
+   every scorecard check (0 failing). stress_deep capture_ms 8.8 ms.
+   Note: strelton.init() without a DSN returns False and captures nothing
+   (same as sentry-sdk), so a DSN or connection is required even for dry_run.
+
+Changes kept:
+- .agent/scorecard/score.py: new `child_env()`; `STRELTON_SCORECARD_INSTALLED=1`
+  drops PYTHONPATH so the whole suite can be pointed at an installed copy
+  instead of the source tree.
+- tools/wheel_audit.py: `source_names()` + a check that fails when a source
+  file is absent from the wheel. Verified against a wheel I deliberately
+  built without core/redaction.py: it reports
+  "1 source files absent from wheel: ['strelton/core/redaction.py']".
+- tests/test_packaging_wheel_contents.py: every package entry must appear in
+  the hatch force-include table (catches "added a module, forgot the mapping"
+  at gate time), plus both audit directions on synthetic wheels.
+- tests/test_scorecard_timing_check.py: three tests for child_env.
+
+Gate: green, 539 passed, 61 skipped, EXIT=0 (~4m15s).
+Scorecard: NOT regenerated this run (no runtime behaviour changed, only
+tooling). The recorded numbers in SCORES.md still stand from 07:27Z.
+
 ## 2026-12-22 07:27Z TASK-007: scorecard now evaluates max_capture_ms (bounded_time)
 Problem: the stress specs carried `max_capture_ms: 50` but the scorer never
 checked it, so "bounded" meant size only, never time. A 400-frame stack or a

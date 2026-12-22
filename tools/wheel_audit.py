@@ -12,6 +12,16 @@ SECRET_PATTERNS = (
     re.compile(r"bra_(?:live|test)_[A-Za-z0-9]{16,}"),
 )
 TEXT_SUFFIXES = (".py", ".txt", ".md", ".toml", ".json", ".cfg")
+PACKAGE_ROOT = Path(__file__).resolve().parent.parent / "packages" / "strelton"
+
+
+def source_names(root: Path | None = None) -> set[str]:
+    root = root or PACKAGE_ROOT
+    names = set()
+    for path in root.rglob("*"):
+        if path.suffix in {".py", ".typed"} and path.is_file():
+            names.add("strelton/" + path.relative_to(root).as_posix())
+    return names
 
 
 def inspect(wheel: Path) -> int:
@@ -27,6 +37,12 @@ def inspect(wheel: Path) -> int:
                 problems.append(f"forbidden .pth file {name}")
         if not any(name.endswith("strelton/py.typed") for name in names):
             problems.append("missing py.typed marker")
+        present = set(names)
+        missing = sorted(source_names() - present)
+        if missing:
+            problems.append(
+                f"{len(missing)} source files absent from wheel: {missing[:5]}"
+            )
         for name in names:
             if name.endswith(TEXT_SUFFIXES):
                 data = archive.read(name).decode("utf-8", "replace")

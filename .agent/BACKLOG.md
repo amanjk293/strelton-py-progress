@@ -2,7 +2,7 @@
 
 | # | Item | Evidence | Status |
 |---|---|---|---|
-| 1 | Package never proven from an installed wheel in a clean venv; all probes use PYTHONPATH=packages | STATE environment note | todo |
+| 1 | Package never proven from an installed wheel in a clean venv; all probes use PYTHONPATH=packages | STATE environment note | done 2026-12-22 (264-file wheel, 0 missing; 9 cases pass against installed copy) |
 | 2 | Flaky order-dependent test: tests/test_trace_cross_service.py::test_trace_context_survives_a_real_cross_process_http_request fails in full suite, passes alone | /tmp/suite.log | todo |
 | 3 | `uv pip install -e packages/strelton` silently installs a stale NON-editable copy; the pytest11 entry point then collides with tests/conftest.py (`Plugin already registered`) and breaks the repo's own gate | observed twice | todo |
 | 4 | Celery task event says state="ok" while status="error" | scorecard runner dump | todo |
@@ -13,6 +13,13 @@
 | 9 | Migration guide from Sentry, CLI, docs for new options (allow_source_context default changed) | allow_source_context default flipped to on | todo |
 
 ## Done
+- TASK-005: wheel install proven. `uv build --wheel packages/strelton` yields
+  264 files with 0 missing/extra vs the source tree; installed into a clean
+  venv the CLI, `python -m strelton`, `strelton-run`, all entry points and
+  py.typed work, and 9 scorecard cases (all 6 apps) pass every check against
+  the installed copy. score.py gained `child_env` + `STRELTON_SCORECARD_INSTALLED=1`
+  so the suite can be pointed at an installed distribution; wheel_audit.py now
+  fails on a source file missing from the wheel.
 - TASK-007: max_capture_ms is now evaluated (bounded_time check in
   score.py; runner times capture_exception, not excepthook). Strelton 2/2,
   sentry-sdk 1/2 (blocks host ~90 ms on a 400-frame stack).

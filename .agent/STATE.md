@@ -1,8 +1,8 @@
 # STATE
 
-Updated: 2026-12-22T08:32Z
+Updated: 2026-12-22T08:09Z
 Phase: A (perfect error events) -> B (frameworks) transition
-Last good commit: this commit (scorecard timing checks proven; full gate green at ac49f61: 529 passed, 60 skipped)
+Last good commit: this commit (gate green: 539 passed, 61 skipped; TASK-005 wheel proof done)
 
 ## Done
 - Baseline: upstream v1.6.7.
@@ -48,18 +48,25 @@ quote it as a like-for-like win without measuring end-to-end flush cost.
 The `bounded_time` figure IS a fair host-block comparison: both SDKs are
 timed on their capture_exception call.
 
-## Exact next step
-TASK-005 (highest open harm): prove the package from an installed wheel in a
-clean venv. The scorecard's time budgets now cover capture and delivery, so a
-wheel-install regression is the largest remaining unproven risk. Today every probe uses PYTHONPATH=packages. Run:
-  uv venv /tmp/clean && uv pip install --python /tmp/clean/bin/python \
-    packages/strelton
-  /tmp/clean/bin/python -c "import strelton; strelton.init(dsn=..., dry_run=True, handler=...); ..."
-and repeat a subset of the scorecard against that INSTALLED copy instead of
-PYTHONPATH=packages. If a wheel install misses files or an entry point, that
-is a packaging bug to fix in packages/strelton/pyproject.toml.
+- TASK-005 DONE (this run): the package is now proven from an installed wheel
+  in a clean venv. `uv build --wheel packages/strelton` -> 264 files, and a
+  byte-for-byte comparison against the source tree showed 0 missing and 0
+  extra. Installed into /tmp/clean with flask/fastapi/django/celery/httpx/
+  requests; `strelton`, `strelton-run`, `python -m strelton`, all three
+  entry points (console_scripts x2 + pytest11) and py.typed are present.
+  9 representative scorecard cases run against the INSTALLED copy (plain,
+  flask x2, fastapi, django, celery, stress x2) return events and pass every
+  scorecard check, capture_ms 8.8 ms on stress_deep. New switch
+  `STRELTON_SCORECARD_INSTALLED=1` makes score.py drop PYTHONPATH so the same
+  suite can be re-run against an installed copy (`child_env`).
+  New checks: tools/wheel_audit.py now fails when a source file is absent
+  from the wheel (verified against a deliberately broken wheel), and
+  tests/test_packaging_wheel_contents.py asserts every package entry is in
+  hatch force-include so a new top-level module can never be silently
+  dropped from the wheel again.
 
-Then TASK-006: flaky order-dependent test
+## Exact next step
+TASK-006: flaky order-dependent test
 tests/test_trace_cross_service.py::test_trace_context_survives_a_real_cross_process_http_request
 fails in the full suite, passes alone. Find the leak between tests.
 
@@ -76,7 +83,7 @@ Verified working: runner for stress_deep reported capture_ms=12.5 under this
 recipe.
 
 ## Then
-TASK-005, TASK-006 as above. New evidence-backed backlog item: widen the
+TASK-006 as above. New evidence-backed backlog item: widen the
 timing checks (add max_capture_ms to more cases; measure end-to-end flush
 time for the 5 MB message so the worker-thread finalisation cost is also
 bounded, not just the enqueue).

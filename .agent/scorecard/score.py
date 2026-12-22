@@ -45,9 +45,17 @@ def cases() -> list[tuple[str, str, dict]]:
     return found
 
 
+def child_env(base: dict | None = None) -> dict:
+    env = dict(os.environ if base is None else base)
+    if env.get("STRELTON_SCORECARD_INSTALLED") == "1":
+        env.pop("PYTHONPATH", None)
+    else:
+        env["PYTHONPATH"] = os.path.join(ROOT, "packages")
+    return env
+
+
 def run(sdk: str, app: str, failure: str) -> dict:
-    env = dict(os.environ)
-    env["PYTHONPATH"] = os.path.join(ROOT, "packages")
+    env = child_env()
     started = time.time()
     proc = subprocess.run(
         [PYTHON, os.path.join(HERE, "runner.py"), sdk, app, failure],

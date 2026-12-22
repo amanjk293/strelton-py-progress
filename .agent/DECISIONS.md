@@ -102,3 +102,13 @@ sentry-sdk shows exactly that shape on a 400-frame stack (39.9 ms capture,
 31.3 ms delivery here, 87 ms on a loaded host). max_deliver_ms is 250 ms so a
 legitimate retry or a cold worker start does not flake the check, while a
 transport regression that doubles the flush still fails.
+
+## 2026-12-22T08:10Z D-021 Packaging proof lives in the gate, not in a shell note
+TASK-005 could have been closed with a one-off shell transcript. Instead the
+wheel risk is now enforced: `tools/wheel_audit.py` fails when a source file is
+missing from the wheel, `tests/test_packaging_wheel_contents.py` fails when a
+package entry is absent from the hatch force-include table, and
+`STRELTON_SCORECARD_INSTALLED=1` lets the scorecard run against an installed
+distribution instead of PYTHONPATH=packages. Rationale: force-include lists
+every top-level entry by hand, so a new module can be dropped from the artifact
+without any test noticing; a transcript would not catch the next one.

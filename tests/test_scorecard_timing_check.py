@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import subprocess
+import sys
 
 SCORE_PATH = os.path.abspath(
     os.path.join(os.path.dirname(__file__), "..", ".agent", "scorecard", "score.py")
@@ -14,6 +16,43 @@ def _load_score():
     assert spec.loader is not None
     spec.loader.exec_module(module)
     return module
+
+
+def test_installed_source_drops_pythonpath():
+    score = _load_score()
+    base = dict(os.environ, STRELTON_SCORECARD_INSTALLED="1", PYTHONPATH="/elsewhere")
+    env = score.child_env(base)
+    assert "PYTHONPATH" not in env
+
+
+def test_default_source_points_at_packages():
+    score = _load_score()
+    env = score.child_env(dict(os.environ, PYTHONPATH="/elsewhere"))
+    assert env["PYTHONPATH"] == os.path.join(score.ROOT, "packages")
+
+
+def test_installed_source_resolves_the_installed_distribution():
+    score = _load_score()
+    env = score.child_env(
+        dict(os.environ, STRELTON_SCORECARD_INSTALLED="1", PYTHONPATH="/elsewhere")
+    )
+    probe = (
+        "import strelton, sys; "
+        "print(strelton.__file__); "
+        "sys.exit(0 if 'site-packages' in strelton.__file__ else 1)"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", probe],
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd="/",
+    )
+    if proc.returncode != 0:
+        import pytest
+
+        pytest.skip(f"strelton is not installed in {sys.executable}: {proc.stdout.strip()}")
+    assert "site-packages" in proc.stdout
 
 
 def _payload(capture_ms, deliver_ms=None):
