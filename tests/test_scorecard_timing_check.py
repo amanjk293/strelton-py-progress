@@ -16,11 +16,12 @@ def _load_score():
     return module
 
 
-def _payload(capture_ms):
+def _payload(capture_ms, deliver_ms=None):
     return {
         "app": "stress",
         "error": None,
         "capture_ms": capture_ms,
+        "deliver_ms": deliver_ms,
         "events": [
             {
                 "exception": {
@@ -49,6 +50,8 @@ def _spec():
         "expect_type": "RuntimeError",
         "expect_function": "raise_huge_message",
         "max_capture_ms": 50,
+        "max_deliver_ms": 250,
+        "max_event_bytes": 10_000,
     }
 
 
@@ -68,3 +71,49 @@ def test_timing_check_fails_when_capture_unmeasured():
     score = _load_score()
     result = score.checks(_payload(None), _spec())
     assert result.get("bounded_time") is False
+
+
+def test_delivery_check_flags_slow_flush():
+    score = _load_score()
+    result = score.checks(_payload(1.0, 400.0), _spec())
+    assert result.get("bounded_delivery") is False
+
+
+def test_delivery_check_passes_fast_flush():
+    score = _load_score()
+    result = score.checks(_payload(1.0, 0.3), _spec())
+    assert result.get("bounded_delivery") is True
+
+
+def test_delivery_check_fails_when_unmeasured():
+    score = _load_score()
+    result = score.checks(_payload(1.0), _spec())
+    assert result.get("bounded_delivery") is False
+
+
+def test_event_size_check_is_reported():
+    score = _load_score()
+    result = score.checks(_payload(1.0, 0.3), _spec())
+    assert result.get("bounded") is True
+
+
+def test_runner_reports_median_capture_and_delivery():
+    score = _load_score()
+    assert "bounded_delivery" in score.CHECK_KEYS
+    assert "bounded" in score.CHECK_KEYS
+    stress = _load_stress()
+    for name in ("stress_deep", "stress_huge_message"):
+        spec = stress.FAILURES[name]
+        assert spec["max_capture_ms"] == 50
+        assert spec["max_deliver_ms"] == 250
+
+
+def _load_stress():
+    path = os.path.abspath(
+        os.path.join(os.path.dirname(__file__), "..", ".agent", "scorecard", "apps", "stress.py")
+    )
+    spec = importlib.util.spec_from_file_location("scorecard_stress", path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module

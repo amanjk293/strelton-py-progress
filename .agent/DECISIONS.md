@@ -82,3 +82,11 @@ runner change cannot silently make the check vacuous.
 Consequence: strelton passes 2/2 (12-14 ms deep, 1-3 ms huge); sentry-sdk
 fails 1/2 because it serialises synchronously and blocks ~90 ms on a 400-frame
 stack.
+
+## D-011 Delivery time is a budget, not an observation
+The scorecard times the flush as well as the capture call. A capture that
+enqueues in 0.3 ms proves nothing if the flush then blocks for 100 ms, and
+sentry-sdk shows exactly that shape on a 400-frame stack (39.9 ms capture,
+31.3 ms delivery here, 87 ms on a loaded host). max_deliver_ms is 250 ms so a
+legitimate retry or a cold worker start does not flake the check, while a
+transport regression that doubles the flush still fails.

@@ -1,8 +1,8 @@
 # STATE
 
-Updated: 2026-12-22T07:40Z
+Updated: 2026-12-22T08:32Z
 Phase: A (perfect error events) -> B (frameworks) transition
-Last good commit: HEAD after this commit (gate green: 529 passed, 60 skipped, EXIT=0)
+Last good commit: this commit (scorecard timing checks proven; full gate green at ac49f61: 529 passed, 60 skipped)
 
 ## Done
 - Baseline: upstream v1.6.7.
@@ -50,7 +50,8 @@ timed on their capture_exception call.
 
 ## Exact next step
 TASK-005 (highest open harm): prove the package from an installed wheel in a
-clean venv. Today every probe uses PYTHONPATH=packages. Run:
+clean venv. The scorecard's time budgets now cover capture and delivery, so a
+wheel-install regression is the largest remaining unproven risk. Today every probe uses PYTHONPATH=packages. Run:
   uv venv /tmp/clean && uv pip install --python /tmp/clean/bin/python \
     packages/strelton
   /tmp/clean/bin/python -c "import strelton; strelton.init(dsn=..., dry_run=True, handler=...); ..."

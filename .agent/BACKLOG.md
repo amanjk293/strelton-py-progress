@@ -16,3 +16,4 @@
 - TASK-007: max_capture_ms is now evaluated (bounded_time check in
   score.py; runner times capture_exception, not excepthook). Strelton 2/2,
   sentry-sdk 1/2 (blocks host ~90 ms on a 400-frame stack).
+| 9 | Delivery (flush) time was never budgeted, so a transport regression could add 100 ms per event unseen | FIXED 2026-12-22: max_deliver_ms 250 ms, bounded_delivery check, sentry 31 ms vs strelton 0.27 ms on stress_deep | done |

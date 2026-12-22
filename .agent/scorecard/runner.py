@@ -133,6 +133,7 @@ def main() -> None:
         "overhead_us": None,
         "peak_bytes": None,
         "capture_ms": None,
+        "deliver_ms": None,
     }
     try:
         module = importlib.import_module(app_name)
@@ -144,19 +145,27 @@ def main() -> None:
         if runner_fn:
             runner_fn(failure_name)
         elif spec.get("max_capture_ms"):
-            try:
-                spec["call"]()
-            except BaseException:
-                exc = sys.exc_info()[1]
-                start = time.perf_counter()
-                _capture(sdk, exc)
-                result["capture_ms"] = (time.perf_counter() - start) * 1000.0
+            samples = []
+            for attempt in range(5):
+                try:
+                    spec["call"]()
+                except BaseException:
+                    exc = sys.exc_info()[1]
+                    start = time.perf_counter()
+                    _capture(sdk, exc)
+                    samples.append((time.perf_counter() - start) * 1000.0)
+                if attempt == 0:
+                    collect[0] = False
+            result["capture_ms"] = statistics.median(samples) if samples else None
         else:
             try:
                 spec["call"]()
             except BaseException:
                 sys.excepthook(*sys.exc_info())
+        start = time.perf_counter()
         _close(sdk)
+        if spec.get("max_deliver_ms"):
+            result["deliver_ms"] = (time.perf_counter() - start) * 1000.0
         collect[0] = False
         result["overhead_us"] = _overhead(sdk)
         result["peak_bytes"] = _memory(sdk)

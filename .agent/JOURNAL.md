@@ -147,3 +147,20 @@ Reproduced with real code, then fixed:
 - Next: verify the four known bugs with executable evidence.
 
 No claims yet. Nothing has been measured in this workspace so far.
+
+## 2026-12-22 08:30Z Delivery budget, median capture sampling (on top of ac49f61)
+A concurrent run landed the capture-time check at ac49f61 while this run was
+working; this run rebased onto it and kept only what ac49f61 lacked.
+Added:
+- runner.py samples five fresh captures and reports the median, so one slow
+  sample cannot flake the check.
+- max_deliver_ms: the flush is timed too, and score.py fails
+  bounded_delivery when it is unmeasured or over budget. Delivery is where a
+  transport or finalizer regression would show up silently, and it is where
+  sentry-sdk costs most: stress_deep 31.3 ms delivery vs strelton 0.27 ms.
+- bounded (event size) is now a reported check, so a size regression fails a
+  case instead of being computed and dropped.
+Measured on this host: strelton stress_deep capture 9.15 ms, deliver 0.27 ms;
+sentry-sdk 39.94 ms and 31.26 ms.
+tests/test_scorecard_timing_check.py extended to 8 cases covering slow, fast
+and unmeasured delivery plus the spec wiring.

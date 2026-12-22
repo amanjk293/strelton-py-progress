@@ -13,7 +13,17 @@ PYTHON = sys.executable
 SECRET = "ghp_" + "abcdefghijklmnopqrstuvwxyz0123456789"
 APPS = ["plain", "flask_app", "fastapi_app", "django_app", "celery_app", "stress"]
 SDKS = ["strelton", "sentry"]
-CHECK_KEYS = ("captured", "type", "stack", "source", "context", "no_secret", "bounded_time")
+CHECK_KEYS = (
+    "captured",
+    "type",
+    "stack",
+    "source",
+    "context",
+    "no_secret",
+    "bounded",
+    "bounded_time",
+    "bounded_delivery",
+)
 GROUP_CASES = [
     ("plain", "plain_value_error"),
     ("plain", "plain_chain"),
@@ -139,6 +149,11 @@ def checks(payload: dict, spec: dict) -> dict:
         result["bounded_time"] = (
             capture_ms is not None and capture_ms <= spec["max_capture_ms"]
         )
+    if spec.get("max_deliver_ms"):
+        deliver_ms = payload.get("deliver_ms")
+        result["bounded_delivery"] = (
+            deliver_ms is not None and deliver_ms <= spec["max_deliver_ms"]
+        )
     leaked = "abcdefghijklmnopqrstuvwxyz0123456789"
     result["no_secret"] = SECRET not in rendered and leaked not in rendered
     return result
@@ -174,6 +189,7 @@ def main() -> int:
                     "overhead_us": payload["overhead_us"],
                     "peak_bytes": payload["peak_bytes"],
                     "capture_ms": payload.get("capture_ms"),
+                    "deliver_ms": payload.get("deliver_ms"),
                 }
             )
             flags = "".join(
@@ -185,7 +201,9 @@ def main() -> int:
                     "source",
                     "context",
                     "no_secret",
+                    "bounded",
                     "bounded_time",
+                    "bounded_delivery",
                 )
             )
             print(
@@ -199,8 +217,8 @@ def main() -> int:
     for sdk in SDKS:
         sdk_rows = [row for row in rows if row["sdk"] == sdk]
         counts = {}
-        for key in ("captured", "type", "stack", "source", "context", "no_secret"):
-            values = [row[key] for row in sdk_rows if row[key] is not None]
+        for key in CHECK_KEYS:
+            values = [row.get(key) for row in sdk_rows if row.get(key) is not None]
             counts[key] = (sum(1 for value in values if value), len(values))
         overheads = [row["overhead_us"] for row in sdk_rows if row["overhead_us"]]
         peaks = [row["peak_bytes"] for row in sdk_rows if row["peak_bytes"]]
@@ -210,12 +228,18 @@ def main() -> int:
             for row in sdk_rows
             if row.get("bounded_time") is not None
         ]
+        delivered = [
+            row.get("bounded_delivery")
+            for row in sdk_rows
+            if row.get("bounded_delivery") is not None
+        ]
         totals[sdk] = {
             "checks": counts,
             "overhead_us": sum(overheads) / len(overheads) if overheads else 0,
             "peak_kb": (sum(peaks) / len(peaks) / 1024) if peaks else 0,
             "group_stable": (sum(1 for v in stable if v), len(stable)),
             "bounded_time": (sum(1 for v in bounded if v), len(bounded)),
+            "bounded_delivery": (sum(1 for v in delivered if v), len(delivered)),
             "rows": sdk_rows,
         }
     lines = ["# SCORES", ""]
@@ -224,9 +248,11 @@ def main() -> int:
     lines.append("")
     lines.append("| check | strelton | sentry-sdk |")
     lines.append("|---|---|---|")
-    for key in ("captured", "type", "stack", "source", "context", "no_secret"):
+    for key in CHECK_KEYS:
         left = totals["strelton"]["checks"][key]
         right = totals["sentry"]["checks"][key]
+        if not left[1] and not right[1]:
+            continue
         lines.append(f"| {key} | {left[0]}/{left[1]} | {right[0]}/{right[1]} |")
     stable_left = totals["strelton"]["group_stable"]
     stable_right = totals["sentry"]["group_stable"]
@@ -244,9 +270,15 @@ def main() -> int:
     )
     bt_left = totals["strelton"]["bounded_time"]
     bt_right = totals["sentry"]["bounded_time"]
+    bd_left = totals["strelton"]["bounded_delivery"]
+    bd_right = totals["sentry"]["bounded_delivery"]
     lines.append(
         f"| capture bounded (<= max_capture_ms) | {bt_left[0]}/{bt_left[1]}"
         f" | {bt_right[0]}/{bt_right[1]} |"
+    )
+    lines.append(
+        f"| delivery bounded (<= max_deliver_ms) | {bd_left[0]}/{bd_left[1]}"
+        f" | {bd_right[0]}/{bd_right[1]} |"
     )
     lines.append("")
     lines.append("## Failing cases")

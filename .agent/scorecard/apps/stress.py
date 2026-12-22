@@ -114,12 +114,14 @@ FAILURES = {
         "expect_type": "RecursionError",
         "expect_function": "descend",
         "max_capture_ms": 50,
+        "max_deliver_ms": 250,
     },
     "stress_huge_message": {
         "call": raise_huge_message,
         "expect_type": "RuntimeError",
         "expect_function": "raise_huge_message",
         "max_capture_ms": 50,
+        "max_deliver_ms": 250,
         "max_event_bytes": 300_000,
     },
     "stress_breadcrumbs": {
