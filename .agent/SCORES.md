@@ -1,23 +1,24 @@
 # SCORES
 
-Generated: 2026-12-22T05:58:58Z
-Cases: 35 planted failures across 5 apps
+Generated: 2026-12-22T06:11:32Z
+Cases: 43 planted failures across 6 apps
 
 | check | strelton | sentry-sdk |
 |---|---|---|
-| captured | 35/35 | 35/35 |
-| type | 35/35 | 33/35 |
-| stack | 35/35 | 35/35 |
-| source | 35/35 | 35/35 |
+| captured | 42/43 | 42/43 |
+| type | 43/43 | 38/43 |
+| stack | 43/43 | 41/43 |
+| source | 43/43 | 41/43 |
 | context | 23/23 | 18/23 |
-| no_secret | 35/35 | 28/35 |
+| no_secret | 43/43 | 34/42 |
 | group stable | 3/3 | 3/3 |
-| capture call (us, median) | 0.3 | 523.4 |
-| peak memory per capture (kB) | 0.4 | 15.7 |
+| capture call (us, median) | 0.3 | 526.7 |
+| peak memory per capture (kB) | 0.4 | 16.2 |
 
 ## Failing cases
-### strelton: 0
-### sentry: 13
+### strelton: 1
+- stress_thread: captured
+### sentry: 17
 - plain_value_error: no_secret
 - plain_custom_error: type
 - plain_chain: type
@@ -31,3 +32,7 @@ Cases: 35 planted failures across 5 apps
 - django_zero: context
 - django_nested: context
 - celery_secret: no_secret
+- stress_chain: type
+- stress_group: type, stack, source
+- stress_asyncio: captured, type, stack, source
+- stress_locals: no_secret

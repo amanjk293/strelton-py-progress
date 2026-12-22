@@ -207,3 +207,50 @@ def test_request_fields_are_not_duplicated_at_top_level(captured):
     assert request["client_ip"]
     for key in ("query", "headers", "client_ip", "body"):
         assert key not in event, (key, sorted(event))
+
+
+def test_asyncio_loop_created_after_init_is_hooked(captured):
+    import asyncio
+
+    def callback_that_raises() -> None:
+        raise TimeoutError("asyncio callback failure")
+
+    async def main() -> None:
+        asyncio.get_running_loop().call_soon(callback_that_raises)
+        await asyncio.sleep(0.05)
+
+    asyncio.run(main())
+
+    errors = [event for event in captured if event.get("exception")]
+    assert len(errors) == 1
+    assert errors[0]["mechanism"] == {"type": "asyncio", "handled": False}
+    values = errors[0]["exception"]["values"]
+    assert values[0]["type"] == "TimeoutError"
+    functions = [
+        frame["function"] for frame in values[0]["stacktrace"]["frames"]
+    ]
+    assert "callback_that_raises" in functions
+
+
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+def test_rethrown_thread_exception_is_reported_once(captured):
+    import threading
+
+    box: list[BaseException] = []
+
+    def worker() -> None:
+        try:
+            raise RuntimeError("thread failure")
+        except RuntimeError as exc:
+            box.append(exc)
+            raise
+
+    thread = threading.Thread(target=worker)
+    thread.start()
+    thread.join()
+    with pytest.raises(RuntimeError):
+        raise box[0]
+
+    errors = [event for event in captured if event.get("exception")]
+    assert len(errors) == 1
+    assert errors[0]["mechanism"] == {"type": "threading", "handled": False}

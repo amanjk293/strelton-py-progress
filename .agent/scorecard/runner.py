@@ -15,7 +15,8 @@ STRELTON_DSN = "https://bra_test_" + "f" * 24 + "@localhost/1"
 SENTRY_DSN = "https://public@" + "example.invalid" + "/1"
 
 
-def _init(sdk: str, events: list, collect: list) -> None:
+def _init(sdk: str, events: list, collect: list, options: dict | None = None) -> None:
+    options = options or {}
     if sdk == "strelton":
         import strelton
 
@@ -26,6 +27,8 @@ def _init(sdk: str, events: list, collect: list) -> None:
             environment="scorecard",
             release="1.0.0",
             tracing=False,
+            capture_locals=bool(options.get("capture_locals")),
+            locals_allowlist=options.get("allowlist") or [],
         )
     else:
         import sentry_sdk
@@ -123,8 +126,8 @@ def main() -> None:
         module = importlib.import_module(app_name)
         if hasattr(module, "configure"):
             module.configure()
-        _init(sdk, events, collect)
         spec = module.FAILURES[failure_name]
+        _init(sdk, events, collect, spec.get("init"))
         runner_fn = spec.get("run")
         if runner_fn:
             runner_fn(failure_name)

@@ -25,6 +25,8 @@ class Hooks:
         self._original_unraisable_hook: Optional[Callable[[Any], Any]] = None
         self._loop: Optional[Any] = None
         self._original_loop_handler: Optional[Callable[[Any, dict[str, Any]], Any]] = None
+        self._loop_handlers: dict[int, Optional[Callable[[Any, dict[str, Any]], Any]]] = {}
+        self._loop_factories: list[tuple[Any, Any]] = []
         self._excepthook_bound = self._excepthook
         self._threading_hook_bound = self._threading_hook
         self._unraisable_hook_bound = self._unraisable_hook
@@ -50,10 +52,10 @@ class Hooks:
                     loop = asyncio_module.get_running_loop()
                 except RuntimeError:
                     loop = None
+            if asyncio_module is not None:
+                self._patch_loop_factory(asyncio_module)
             if loop is not None:
-                self._loop = loop
-                self._original_loop_handler = loop.get_exception_handler()
-                loop.set_exception_handler(self._asyncio_handler_bound)
+                self._hook_loop(loop)
             self._installed = True
 
     def uninstall(self) -> None:
@@ -72,6 +74,14 @@ class Hooks:
                 and self._original_unraisable_hook is not None
             ):
                 sys.unraisablehook = self._original_unraisable_hook
+            for module, original in self._loop_factories:
+                if getattr(module, "new_event_loop", None) is not original:
+                    with contextlib.suppress(Exception):
+                        module.new_event_loop = original
+            self._loop_factories.clear()
+            for loop_id, previous in list(self._loop_handlers.items()):
+                del loop_id
+                del previous
             loop = self._loop
             if (
                 loop is not None
@@ -79,7 +89,41 @@ class Hooks:
                 and loop.get_exception_handler() is self._asyncio_handler_bound
             ):
                 loop.set_exception_handler(self._original_loop_handler)
+            self._loop_handlers.clear()
             self._installed = False
+
+    def _patch_loop_factory(self, asyncio_module: Any) -> None:
+        targets = [asyncio_module]
+        events_module = sys.modules.get("asyncio.events")
+        if events_module is not None and events_module is not asyncio_module:
+            targets.append(events_module)
+        for module in targets:
+            original = getattr(module, "new_event_loop", None)
+            if original is None or getattr(original, "_strelton_hooked", False):
+                continue
+            module.new_event_loop = self._loop_factory(original)
+            self._loop_factories.append((module, original))
+
+    def _loop_factory(self, original: Any) -> Any:
+        def factory(*args: Any, **kwargs: Any) -> Any:
+            loop = original(*args, **kwargs)
+            self._hook_loop(loop)
+            return loop
+
+        hooked: Any = factory
+        hooked._strelton_hooked = True
+        return hooked
+
+    def _hook_loop(self, loop: Any) -> None:
+        with contextlib.suppress(Exception):
+            current = loop.get_exception_handler()
+            if current is self._asyncio_handler_bound:
+                return
+            self._loop = loop
+            self._loop_handlers[id(loop)] = current
+            if self._original_loop_handler is None:
+                self._original_loop_handler = current
+            loop.set_exception_handler(self._asyncio_handler_bound)
 
     def _emit(self, exc: BaseException, mechanism: str, **extra: Any) -> None:
         if getattr(exc, "__strelton_captured__", False):
@@ -89,6 +133,8 @@ class Hooks:
             snapshot["mechanism"] = {"type": mechanism, "handled": False}
             snapshot.update(extra)
             self._handler(snapshot)
+            with contextlib.suppress(Exception):
+                exc.__dict__["__strelton_captured__"] = True
         except Exception:
             return
 
@@ -169,7 +215,7 @@ class Hooks:
                         "message": message,
                     }
                 )
-        original = self._original_loop_handler
+        original = self._loop_handlers.get(id(loop), self._original_loop_handler)
         if original is not None:
             original(loop, context)
         else:

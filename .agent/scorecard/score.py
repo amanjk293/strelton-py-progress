@@ -11,7 +11,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 PYTHON = sys.executable
 SECRET = "ghp_" + "abcdefghijklmnopqrstuvwxyz0123456789"
-APPS = ["plain", "flask_app", "fastapi_app", "django_app", "celery_app"]
+APPS = ["plain", "flask_app", "fastapi_app", "django_app", "celery_app", "stress"]
 SDKS = ["strelton", "sentry"]
 CHECK_KEYS = ("captured", "type", "stack", "source", "context", "no_secret")
 GROUP_CASES = [
@@ -112,6 +112,28 @@ def checks(payload: dict, spec: dict) -> dict:
         blob = json.dumps(event)
         result["context"] = "task" in blob or "celery" in blob.lower()
     rendered = json.dumps(event)
+    if spec.get("expect_values"):
+        result["values"] = len(values) >= spec["expect_values"]
+    if spec.get("expect_group_children"):
+        children = (values[0] or {}).get("exceptions") or []
+        result["group"] = len(children) >= spec["expect_group_children"]
+    if spec.get("expect_breadcrumbs"):
+        crumbs = event.get("breadcrumbs") or []
+        messages = [str(crumb.get("message") or "") for crumb in crumbs if isinstance(crumb, dict)]
+        wanted = ["step one", "step two", "step three"]
+        result["breadcrumbs"] = len(crumbs) >= spec["expect_breadcrumbs"] and all(
+            any(step in message for message in messages) for step in wanted
+        )
+    if spec.get("expect_locals"):
+        names = []
+        for frame in frames:
+            captured_locals = frame.get("locals")
+            if isinstance(captured_locals, dict):
+                names.extend(captured_locals)
+        result["locals"] = all(name in names for name in spec["expect_locals"])
+        result["locals_private"] = SECRET not in rendered
+    if spec.get("max_event_bytes"):
+        result["bounded"] = len(rendered.encode("utf-8")) <= spec["max_event_bytes"]
     leaked = "abcdefghijklmnopqrstuvwxyz0123456789"
     result["no_secret"] = SECRET not in rendered and leaked not in rendered
     return result
