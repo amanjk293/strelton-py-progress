@@ -1628,7 +1628,7 @@ def apply_remote_config(remote: RemoteConfig) -> bool:
     if state is None or remote.expired():
         return False
     from .core.breadcrumbs import configure_breadcrumbs
-    from .observability.tracing import configure_tracing, tracing_sampler
+    from .observability.tracing import _tracing_sampler, configure_tracing
 
     state.remote = remote
     state.effective_sample_rate, state.effective_traces_sample_rate = _effective_rates(
@@ -1637,7 +1637,7 @@ def apply_remote_config(remote: RemoteConfig) -> bool:
     configure_tracing(
         state.config.tracing_enabled,
         state.effective_traces_sample_rate,
-        tracing_sampler(),
+        _tracing_sampler(),
     )
     configure_breadcrumbs(
         max_items=_effective_breadcrumbs(state.config, remote),

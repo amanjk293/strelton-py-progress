@@ -309,7 +309,7 @@ def tracing_enabled() -> bool:
     return _enabled
 
 
-def tracing_sampler() -> Optional[Callable[[dict[str, Any]], Any]]:
+def _tracing_sampler() -> Optional[Callable[[dict[str, Any]], Any]]:
     return _sampler
 
 
