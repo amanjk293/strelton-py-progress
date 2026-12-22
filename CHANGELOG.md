@@ -18,6 +18,8 @@ Entries are newest first and describe work landed in this repository.
   raising.
 - Ignore malformed parent spans, trace contexts, attributes and links instead
   of raising, and bound baggage and `tracestate` in emitted span events.
+- Preserve a configured `traces_sampler` when remote configuration updates the
+  trace sample rate.
 
 ## [1.6.5] - 2026-12-20
 

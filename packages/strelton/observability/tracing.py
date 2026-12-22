@@ -307,6 +307,10 @@ def tracing_enabled() -> bool:
     return _enabled
 
 
+def tracing_sampler() -> Optional[Callable[[dict[str, Any]], Any]]:
+    return _sampler
+
+
 def active_span_count() -> int:
     with _active_lock:
         return len(_active_spans)
