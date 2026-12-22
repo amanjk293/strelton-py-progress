@@ -1,4 +1,10 @@
 
+## 2026-12-22 07:40Z Timeout cap is 1800s; lock window tightened to 35 minutes
+The automation form rejects timeoutSeconds above 1800, so a run can never
+last longer than 30 minutes. R-0 and D-002 now use a 35 minute lock window
+instead of 100: any lock older than that belongs to a dead run and is taken
+over, so a crashed run delays the loop by at most one tick.
+
 ## 2026-12-22 07:10Z asyncio loops were never hooked; duplicate thread events (7cd0ead2)
 Extended the scorecard with 8 stress cases: exception chain, ExceptionGroup,
 thread failure, asyncio callback failure, 400-deep recursion, 5 MB message,

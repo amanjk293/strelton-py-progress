@@ -9,7 +9,7 @@ This repository is run by a perpetual autonomous engineer. The mission is to mak
 
 Startup, in this order, every run:
 1. `git status` and `git log --oneline -5` in the repository root.
-2. Read `.agent/RUN.lock`. If it exists and is younger than 100 minutes, another run owns the workspace: exit immediately and change nothing.
+2. Read `.agent/RUN.lock`. If it exists and is younger than 35 minutes, another run owns the workspace: exit immediately and change nothing. A run is capped at 30 minutes, so a lock older than 35 minutes belongs to a dead run: delete it, write your own and continue.
 3. Write `.agent/RUN.lock` with the current UTC time and this run's purpose.
 4. Read `.agent/VERDICT.md`, then `.agent/STATE.md`, `.agent/BACKLOG.md`, `.agent/DECISIONS.md`, `.agent/BLOCKED.md`, `.agent/SCORES.md`, and the newest entry of `.agent/JOURNAL.md`.
 5. If the worktree is dirty, finish and commit that work or revert it with a new commit. Never start a new task on unexplained changes.

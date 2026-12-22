@@ -7,13 +7,14 @@ so branch isolation buys nothing. The loop therefore commits to local `master`
 only, in small commits, and never pushes. Reversible: `git switch -c` at any
 time.
 
-## D-002 The loop runs on a 30 minute schedule with a lock file
-A credit-limit or provider failure kills the run, not the automation: the next
-cron tick retries. A 30 minute interval therefore recovers at most 30 minutes
-after the limit resets, instead of an hour. The overlap risk is handled by
-`.agent/RUN.lock`: a run that finds a lock younger than 100 minutes exits
-without touching anything. Both numbers are chosen so a run of up to 90
-minutes can never overlap another.
+## D-002 The loop runs every 30 minutes with a 35 minute lock window
+The automation platform caps a run at 1800 seconds, so a run can never last
+longer than 30 minutes. A credit-limit or provider failure kills the run, not
+the automation: the next cron tick retries, so recovery after a limit reset
+takes at most 30 minutes. The overlap risk is handled by `.agent/RUN.lock`: a
+run that finds a lock younger than 35 minutes exits without touching anything,
+and a lock older than that belongs to a dead run and is taken over. 35 minutes
+is the smallest safe number above the 30 minute cap.
 
 ## D-003 tools/loop.sh exists so a run cannot start blind
 One command prints git state, the lock, STATE.md, VERDICT.md and BACKLOG.md,
