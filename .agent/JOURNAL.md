@@ -1,4 +1,15 @@
 
+## 2026-12-22 07:20Z Persistence without credentials; wake interval to 5 minutes
+The first automation run ended normally: the agent called finish, the Stop hook
+checked its marker and the run closed, leaving nothing behind because the
+sandbox is per-run and there is no push credential. Two changes:
+- The durable store is now a bare repository at
+  /workspace/.automation/state/py.git with branch automation/loop, outside the
+  per-run directory, needing no credential. Runs fetch it at startup and push
+  to it at shutdown, and must report whether it was found.
+- The cron interval drops to 5 minutes so a stopped run resumes within 5
+  minutes. Ticks that find a live lock exit without doing work.
+
 ## 2026-12-22 07:40Z Timeout cap is 1800s; lock window tightened to 35 minutes
 The automation form rejects timeoutSeconds above 1800, so a run can never
 last longer than 30 minutes. R-0 and D-002 now use a 35 minute lock window

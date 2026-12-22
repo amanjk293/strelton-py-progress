@@ -1,5 +1,17 @@
 # DECISIONS
 
+## D-006 Durability is a local bare repository, not a pinned sandbox
+The form cannot pin one sandbox per automation, and the platform provisions a
+fresh sandbox per run, so a run's work dies with it. Pinning a single sandbox
+would not fix it either: one eviction, OOM or TTL cleanup would erase weeks of
+work with no copy left. The durable store is a bare git repository at
+`/workspace/.automation/state/py.git`, outside the per-run directory, with the
+branch `automation/loop` as the single line of progress. It needs no
+credential. If `/workspace` does not survive between runs the store is simply
+absent, the run reports that, and it falls back to printing patches. The lock
+lives next to the store at `/workspace/.automation/state/RUN.lock` so every run
+sees it before cloning anything.
+
 ## D-001 Work on the local master branch, never a branch per wave
 `agent.md` R-11 asks for a branch per wave. An unattended loop that switches
 branches risks losing work when context is cut mid-merge, and it never pushes,

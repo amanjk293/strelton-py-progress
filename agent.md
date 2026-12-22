@@ -9,7 +9,7 @@ This repository is run by a perpetual autonomous engineer. The mission is to mak
 
 Startup, in this order, every run:
 1. `git status` and `git log --oneline -5` in the repository root.
-2. Read `.agent/RUN.lock`. If it exists and is younger than 35 minutes, another run owns the workspace: exit immediately and change nothing. A run is capped at 30 minutes, so a lock older than 35 minutes belongs to a dead run: delete it, write your own and continue.
+2. Read `/workspace/.automation/state/RUN.lock`. If it exists and is younger than 35 minutes, another run owns the workspace: exit immediately, do no work, and end the run. That is a correct outcome. A run is capped at 30 minutes, so a lock older than 35 minutes belongs to a dead run: delete it, write your own and continue.
 3. Write `.agent/RUN.lock` with the current UTC time and this run's purpose.
 4. Read `.agent/VERDICT.md`, then `.agent/STATE.md`, `.agent/BACKLOG.md`, `.agent/DECISIONS.md`, `.agent/BLOCKED.md`, `.agent/SCORES.md`, and the newest entry of `.agent/JOURNAL.md`.
 5. If the worktree is dirty, finish and commit that work or revert it with a new commit. Never start a new task on unexplained changes.
@@ -22,7 +22,11 @@ Shutdown, in this order, every run, including a run that failed:
 3. Commit the code and the memory files locally.
 4. Delete `.agent/RUN.lock`.
 
-Durability: if a push credential is available, fetch `automation/loop` at startup and push the local commits to it at shutdown. Never push to `main` and never publish a package. If no credential is available, the run is sandbox-local: write `git format-patch` output and a run summary into the run output so the work survives in the transcript, and say so plainly in the summary. See `.agent/BLOCKED.md` B-001.
+Durability, in priority order, decided at startup and reported at shutdown:
+1. Local store, no credential needed: keep a bare repository at `/workspace/.automation/state/py.git`, outside the per-run directory. If it exists, add it as a remote, fetch it, and check out `automation/loop` from it; that branch is the accumulated progress. If it does not exist, create it and push the baseline to it. At shutdown, commit everything and push to `store` `HEAD:refs/heads/automation/loop`.
+2. Remote store: if a push credential is available, fetch `automation/loop` from the remote at startup and push to it at shutdown. Never push to `main` and never publish a package.
+3. Neither: the run is sandbox-local. Write `git format-patch` output and a run summary into the run output so the work survives in the transcript, and say so plainly.
+The run must state in its summary which store it used and whether the store was found at startup, so the owner can tell whether progress is durable. See `.agent/BLOCKED.md` B-001.
 
 A run may never end with a red gate, an uncommitted worktree, or a STATE.md that fails to name the next step. When context is nearly exhausted, stop starting new work and run the shutdown sequence immediately.
 
