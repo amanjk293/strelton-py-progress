@@ -21,6 +21,9 @@ Entries are newest first and describe work landed in this repository.
 - Preserve a configured `traces_sampler` when remote configuration updates the
   trace sample rate.
 - Sanitize and bound attributes copied through `TraceContext.as_link`.
+- Fail closed when OpenTelemetry contexts, propagation spans, header values or
+  attribute mappings raise during conversion.
+- Add a deterministic fuzz test that exercises malformed tracing inputs.
 
 ## [1.6.5] - 2026-12-20
 
