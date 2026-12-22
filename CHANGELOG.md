@@ -8,7 +8,14 @@ Entries are newest first and describe work landed in this repository.
 
 ## Unreleased
 
-No unreleased changes.
+### Fixed
+
+- Bound outgoing `baggage` headers to 32 members and 8 KiB, and cap incoming
+  baggage headers before parsing.
+- Accept future W3C `traceparent` versions with trailing fields while
+  rejecting malformed version `00` values and version `ff`.
+- Make malformed `TraceContext` baggage and header inputs fail closed without
+  raising.
 
 ## [1.6.5] - 2026-12-20
 

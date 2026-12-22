@@ -415,3 +415,65 @@ def test_b3_single_and_multi_header_forms_are_accepted() -> None:
     assert multi.trace_id == "4bf92f3577b34da6a3ce929d0e0e4736"
     assert multi.parent_span_id == "00f067aa0ba902b7"
     assert multi.sampled is False
+
+
+def test_w3c_future_version_accepts_extra_fields_but_00_does_not() -> None:
+    trace_id = "4bf92f3577b34da6a3ce929d0e0e4736"
+    span_id = "00f067aa0ba902b7"
+
+    future = tracing.continue_trace({"traceparent": f"01-{trace_id}-{span_id}-01-vendor-extension"})
+    assert future is not None
+    assert future.trace_id == trace_id
+    assert future.parent_span_id == span_id
+
+    assert (
+        tracing.continue_trace({"traceparent": f"00-{trace_id}-{span_id}-01-vendor-extension"})
+        is None
+    )
+    assert tracing.continue_trace({"traceparent": f"ff-{trace_id}-{span_id}-01"}) is None
+
+
+def test_baggage_propagation_is_bounded() -> None:
+    trace_id = "4bf92f3577b34da6a3ce929d0e0e4736"
+    span = tracing.start_transaction(
+        "bounded",
+        trace_context=tracing.TraceContext(trace_id, "00f067aa0ba902b7", True),
+        sampled=True,
+    )
+    span.baggage = {f"key-{index}": "v" * 300 for index in range(100)}
+    try:
+        header = tracing.propagation_headers(span)["baggage"]
+    finally:
+        span.finish()
+
+    assert len(header) <= 8192
+    pairs = header.split(",")
+    assert len(pairs) <= 32
+    for pair in pairs:
+        key, _, value = pair.partition("=")
+        assert len(key) <= 64
+        assert len(value) <= 256
+
+
+def test_malformed_trace_context_and_headers_do_not_raise() -> None:
+    trace_id = "4bf92f3577b34da6a3ce929d0e0e4736"
+    context = tracing.TraceContext(
+        trace_id,
+        "00f067aa0ba902b7",
+        True,
+        baggage=[],  # type: ignore[arg-type]
+    )
+    headers = context.to_headers()
+    assert headers["traceparent"] == f"00-{trace_id}-00f067aa0ba902b7-01"
+    assert "baggage" not in headers
+    assert context.as_link(attributes=[]) == {  # type: ignore[arg-type]
+        "trace_id": trace_id,
+        "span_id": "00f067aa0ba902b7",
+    }
+    assert tracing.continue_trace(None) is None
+
+    span = tracing.start_transaction("malformed", trace_context=context, sampled=True)
+    try:
+        assert span.baggage == {}
+    finally:
+        span.finish()

@@ -19,7 +19,9 @@ from strelton.core.breadcrumbs import record_http
 from strelton.core.import_hook import register_import_callback
 from strelton.core.safe_value import sanitize
 
-_TRACEPARENT_RE = re.compile(r"^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$")
+_TRACEPARENT_RE = re.compile(
+    r"^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})(?:-(.*))?$"
+)
 _B3_RE = re.compile(r"^([0-9a-f]{16}|[0-9a-f]{32})-([0-9a-f]{16})(?:-([0-9a-d]{1}))?$")
 _HEX_RE = re.compile(r"^[0-9a-f]+$")
 _STATUSES = {"ok", "error", "cancelled", "unset"}
@@ -29,6 +31,7 @@ _MAX_LINK_ATTRIBUTES = 8
 _MAX_BAGGAGE = 32
 _MAX_BAGGAGE_KEY = 64
 _MAX_BAGGAGE_VALUE = 256
+_MAX_BAGGAGE_HEADER = 8192
 _MAX_TRACESTATE = 512
 
 _sink: Optional[Callable[[dict[str, Any]], Any]] = None
@@ -72,7 +75,7 @@ class TraceContext:
             "trace_id": _normalize_trace(trace_id),
             "span_id": span_id,
         }
-        if attributes:
+        if isinstance(attributes, Mapping) and attributes:
             link["attributes"] = dict(attributes)
         return link
 
@@ -116,7 +119,7 @@ class Span:
         self.op = op
         self.sampled = sampled
         self.tracestate = tracestate
-        self.baggage = dict(baggage or {})
+        self.baggage = dict(baggage) if isinstance(baggage, Mapping) else {}
         self.start_time = time.time()
         self.end_time: Optional[float] = None
         self.status = "unset"
@@ -412,7 +415,7 @@ def start_transaction(
             if not _valid_span(parent_span_id):
                 parent_span_id = ""
         tracestate = _clean_tracestate(trace_context.tracestate)
-        baggage = trace_context.baggage
+        baggage = trace_context.baggage if isinstance(trace_context.baggage, Mapping) else {}
         if sampled is None:
             sampled = trace_context.sampled
     else:
@@ -493,14 +496,23 @@ def trace(
     return decorate
 
 
-def continue_trace(headers: Mapping[str, Any]) -> Optional[TraceContext]:
+def continue_trace(headers: Optional[Mapping[str, Any]]) -> Optional[TraceContext]:
+    if not isinstance(headers, Mapping):
+        return None
     values = {str(key).lower(): _text(value) for key, value in headers.items()}
     traceparent = values.get("traceparent", "").strip()
     if traceparent:
         match = _TRACEPARENT_RE.match(traceparent)
         if match is not None:
-            version, trace_id, parent_span_id, flags = match.groups()
-            if version != "ff" and _valid_w3c_trace(trace_id) and _valid_span(parent_span_id):
+            version, trace_id, parent_span_id, flags, extra = match.groups()
+            if version == "00" and extra is not None:
+                match = None
+            if (
+                match is not None
+                and version != "ff"
+                and _valid_w3c_trace(trace_id)
+                and _valid_span(parent_span_id)
+            ):
                 return TraceContext(
                     trace_id,
                     parent_span_id,
@@ -650,11 +662,9 @@ def _propagation_headers(
     tracestate = _clean_tracestate(tracestate)
     if tracestate:
         headers["tracestate"] = tracestate
-    if baggage:
-        headers["baggage"] = ",".join(
-            f"{urllib.parse.quote(str(key), safe='')}={urllib.parse.quote(str(value), safe='')}"
-            for key, value in baggage.items()
-        )
+    encoded = _encode_baggage(baggage)
+    if encoded:
+        headers["baggage"] = encoded
     return headers
 
 
@@ -791,9 +801,29 @@ def _clean_tracestate(value: str) -> str:
     return str(value or "").replace("\r", "").replace("\n", "")[:_MAX_TRACESTATE]
 
 
+def _encode_baggage(baggage: Any) -> str:
+    if not isinstance(baggage, Mapping):
+        return ""
+    parts: list[str] = []
+    total = 0
+    for index, (key, value) in enumerate(baggage.items()):
+        if index >= _MAX_BAGGAGE:
+            break
+        name = urllib.parse.quote(str(key)[:_MAX_BAGGAGE_KEY], safe="")
+        if not name:
+            continue
+        pair = f"{name}={urllib.parse.quote(str(value)[:_MAX_BAGGAGE_VALUE], safe='')}"
+        addition = len(pair) + (1 if parts else 0)
+        if total + addition > _MAX_BAGGAGE_HEADER:
+            break
+        parts.append(pair)
+        total += addition
+    return ",".join(parts)
+
+
 def _parse_baggage(value: str) -> dict[str, str]:
     baggage: dict[str, str] = {}
-    for item in value.split(",")[:_MAX_BAGGAGE]:
+    for item in str(value or "")[:_MAX_BAGGAGE_HEADER].split(",")[:_MAX_BAGGAGE]:
         key, separator, raw = item.partition("=")
         key = urllib.parse.unquote(key.strip())
         if not separator or not key or len(key) > _MAX_BAGGAGE_KEY:
