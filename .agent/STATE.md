@@ -1,5 +1,3 @@
-# STATE
-
 Updated: 2026-12-22T09:00Z
 Phase: A (perfect error events) -> B (frameworks) transition
 Last good commit: pending this run's push (gate green 2026-12-22T09:00Z)
@@ -144,65 +142,50 @@ BACKLOG #2 is closed but it exposed two follow-ups, in this order:
 Also open: the 5 MB end-to-end flush timing (BACKLOG #3) and pure-lowercase
 secrets with no digits/separators (BACKLOG #4).
 
-## Wheel packaging (DONE, two runs overlapped)
-Two runs raced on TASK-005 at 07:47Z. The other run landed first with the
-better artifact set, so this run kept only the part that was still missing:
-- tools/wheel_audit.py (other run): fails a wheel missing a source file.
-- tests/test_packaging_wheel_contents.py (other run): force-include coverage.
-- .agent/scorecard/score.py child_env() + STRELTON_SCORECARD_INSTALLED=1
-  (other run): scorecard can run against an installed distribution; 9 cases
-  across all 6 apps pass.
-- tools/release_gate.py (this run): the release gate audited the built wheel
-  for py.typed and version but never for completeness, so a release could ship
-  a wheel missing modules and still report ok. wheel_info now calls
-  wheel_audit.source_names() and reports "wheel drops N runtime modules".
-  Tests in tests/test_release_gate.py cover both directions. Proven against
-  the real wheel (no problems) and a copy with strelton/_json.py removed.
+## Parallel run, TASK-012 (2026-12-22T08:52Z): pool task errors
+- The two runs split BACKLOG #2. This run added `mp_app` (scorecard) with the
+  pool-worker case, plus `install_pool_capture` in `strelton.runtime.process`:
+  `multiprocessing.pool.worker` ships a task exception over the pool pipe to
+  an AsyncResult, so no hook ever sees it. The wrapper is a picklable
+  `_CapturedTask` installed through a `_taskqueue` proxy on `Pool.__init__`;
+  it captures, flushes and re-raises, and handles the 3.13 batched
+  `(taskseq, marker)` shape (list or generator) and the plain 5-tuple.
+  Measured before: `events: []` for BOTH strelton and sentry-sdk. After:
+  strelton 1 event, sentry-sdk 0. Tests: tests/test_pool_capture.py (4).
+  Both `process_app` (fork child crash) and `mp_app` (pool worker) now run in
+  the scorecard; APPS carries both.
+- Gate on the merged tree is NOT yet re-run: the pre-rebase tree reported
+  556 passed / 61 skipped / 1 failed
+  (`tests/test_ultimate.py::test_sigint_flushes_queued_event`, BLOCKED B-003).
 
-## Scorecard env recipe (IMPORTANT, learned this run)
+## Exact next step (merged)
+1. Run `bash tools/verify.sh` on this merged tree and confirm green. If
+   `test_sigint_flushes_queued_event` fails again, apply B-003's fix: the
+   child prints a readiness marker after `capture_message` and the parent
+   waits for it instead of sleeping 0.3 s.
+2. Regenerate the scorecard (recipe below) with BOTH `process_app` and
+   `mp_app` present: expect strelton 49/49 captured, 0 failing cases.
+3. BACKLOG #7: audit the remaining task-like drills (queues, orchestration,
+   schedulers, jobs) so each asserts `state` on the failure path too.
+
+
+## Scorecard env recipe (IMPORTANT)
 Do NOT pre-create a `.venv` with sentry-sdk and then let `uv run` overlay a
-different opentelemetry: two opentelemetry sources mixed and 4 fastapi tests
-died with `ImportError: cannot import name OTEL_PYTHON_LOGGER_PROVIDER`.
-A clean env passes (529 passed, 60 skipped; otel extras absent so otel tests
-skip). Run the scorecard in the same consistent resolver:
+different opentelemetry. Run the scorecard in one consistent resolver:
   cd /workspace/work && PYTHONPATH=packages uv run --with sentry-sdk \
     --with flask --with fastapi --with django --with celery --with httpx \
     --with requests python .agent/scorecard/score.py
-Verified working: runner for stress_deep reported capture_ms=12.5 under this
-recipe.
-
-If you do want a pre-built `.venv` (the scorecard is faster that way), pin all
-three opentelemetry distributions to the version the `uv run` overlay resolves,
-so both sides agree:
-  uv pip install --python .venv/bin/python opentelemetry-api==1.45.3 \
-    opentelemetry-sdk==1.45.3 opentelemetry-semantic-conventions==0.66b3
-Verified 2026-12-22: with api/sdk/semconv all at 1.45.3 the full gate is green
-from that venv, 534 passed, 56 skipped (the extra tests are the otel ones that
-otherwise skip). Mixing 1.45.3 api with a 1.46.2 sdk is what produced the
-ImportError above.
-
-## Then
-TASK-006 as above. New evidence-backed backlog item: widen the
-timing checks (add max_capture_ms to more cases; measure end-to-end flush
-time for the 5 MB message so the worker-thread finalisation cost is also
-bounded, not just the enqueue).
 
 ## Run protocol (see agent.md R-0)
-0. FIRST acquire the remote lock, not just the local file:
-   `python3 tools/lock.py acquire --note "<task>"` (stale after 12 min;
-   `refresh` while working, `release` at shutdown). Evidence 2026-12-22 08:15Z:
-   this run worked from a local lock only, and a concurrent run pushed
-   ce80d41+e404018 on the same base, so the push was rejected and had to be
-   rebased. The remote `refs/heads/runlock` is the only cross-sandbox guard.
-1. `bash tools/loop.sh` prints git state, the lock, STATE.md, VERDICT.md and
-   BACKLOG.md in one shot. Use `bash tools/loop.sh gate` and
-   `bash tools/loop.sh score` for the gate and the scorecard.
-2. Take `.agent/RUN.lock` before editing; delete it at the end.
-3. Shutdown: green gate, memory updated, committed, lock removed.
+0. FIRST acquire the remote lock: `python3 tools/lock.py acquire --note "<task>"`
+   (stale after 12 min; refresh while working, release at shutdown).
+1. `bash tools/loop.sh` prints git state, lock, STATE, VERDICT and BACKLOG.
+   `bash tools/loop.sh gate` and `bash tools/loop.sh score` run the gate and
+   the scorecard.
+2. Shutdown: green gate, memory updated, committed, pushed, lock removed.
 
 ## Environment
 - Python 3.13.15. Gate: `bash tools/verify.sh` (~4.5 min) uses `uv run --with`.
-- A hand-built `.venv` is optional and gitignored; if you make one, keep
-  opentelemetry consistent or omit it entirely (see the env recipe above).
 - Use `PYTHONPATH=packages` for probes.
-- Scorecard: see the env recipe above (~4 min).
+- `mp_app` needs `SCORECARD_SDK` in the environment; `runner.py` sets it, so
+  run mp cases through the runner, not directly.

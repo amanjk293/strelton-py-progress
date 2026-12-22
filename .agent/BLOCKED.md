@@ -50,3 +50,22 @@ under heavy host load and leave `record["events"]` empty; or the parent's
 assertion. To retry, run the full suite twice with `-p no:randomly` under CPU
 load and capture the assertion text, not just the test name. Do not weaken the
 assertion; the test guards real cross-process trace propagation.
+
+## B-003 test_sigint_flushes_queued_event fails under load, passes alone
+Evidence 2026-12-22 08:41Z and 08:47Z, two consecutive `bash tools/verify.sh`
+runs after the pool-capture change:
+`FAILED tests/test_ultimate.py::test_sigint_flushes_queued_event -
+subprocess.TimeoutExpired` (child killed after 10 s), 556 passed, 61 skipped.
+Alone the same test passes in 1.24 s. The gate at HEAD~1 (c1a85b3) was green,
+but the test spawns a fresh interpreter that imports the modified package, so
+HEAD~1 being green is not proof that the change is innocent either.
+Mechanism: the test sleeps a fixed 0.3 s and then sends SIGINT. Under a
+loaded machine the child is still inside `strelton.init` at that point, so
+the signal can arrive before `_install_lifecycle_handlers` runs; the child
+then never takes the flush-and-exit path and the parent times out.
+Not caused by a swallowed KeyboardInterrupt: `_facade.py` has no
+`except BaseException` or `suppress(BaseException)`.
+Next: make the child print a readiness marker after `capture_message` and
+have the parent read it before signalling. That removes the race and keeps
+every assertion (returncode != 0, server.requests non-empty). Then run the
+full gate twice to confirm. Do not shorten the timeout or drop assertions.

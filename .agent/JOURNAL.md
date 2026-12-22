@@ -403,3 +403,33 @@ BACKLOG #0 is downgraded from done to partial, with the concrete fix named:
 not this run id, and `tools/lock.py` should be called by the push, not only by
 STEP 0. Rebase, not rewrite: the two local commits were replayed onto 2e7a52a
 and only .agent/STATE.md needed a hand resolution.
+
+## 2026-12-22T08:50Z - pool worker errors were silent for both SDKs
+Resumed TASK-011 (BACKLOG #2). Built `.agent/scorecard/apps/mp_app.py` with
+the three loss modes a real service has and the scorecard never planted:
+a `multiprocessing.Pool` worker that raises, an unraisable `__del__`
+exception, and a capture in a forked child. Measured before touching the
+SDK: `mp_pool_worker` returned `events: []` for BOTH strelton and sentry-sdk;
+`mp_unraisable` and `mp_after_fork` already produced one event each.
+Cause: `multiprocessing.pool.worker` catches the task exception and sends it
+over the pool pipe to an AsyncResult. Nothing raises it again, so no hook
+fires - a crashed pool worker was invisible.
+Fix: `install_pool_capture` in `strelton.runtime.process`, called by `init`
+with `capture_exception` and `flush(2.0)`. It patches `Pool.__init__` to
+proxy `_taskqueue`, and wraps each task function in `_CapturedTask`, a
+module-level picklable callable that captures, flushes and re-raises.
+Details that mattered: (1) a closure wrapper is not picklable, so the
+wrapper had to be a class with `__reduce__`; (2) Python 3.13 queues
+`([tasks], marker)` with a list or generator, not a bare 5-tuple, and `map`
+sends `mapstar` with a generator of `(func, args)` pairs - all three shapes
+are handled; (3) `_helper_reraises_exception` must not be wrapped or the
+pool wraps the exception twice.
+After: strelton captures all three (3/3), sentry-sdk 2/3. Tests:
+tests/test_pool_capture.py, 4 tests, red before and green after, including
+"pool semantics unchanged" (map results, error_callback, map re-raise).
+Gate: ruff and mypy clean, 556 passed, 61 skipped, 1 failed -
+`tests/test_ultimate.py::test_sigint_flushes_queued_event`, which passes
+alone (1.2 s) and failed in two consecutive full runs. It sleeps a fixed
+0.3 s then signals a child that is still starting up under load, so the
+signal can land mid-init. Recorded as BLOCKED B-003 with the fix direction
+(readiness marker instead of a fixed sleep) rather than weakening it.
