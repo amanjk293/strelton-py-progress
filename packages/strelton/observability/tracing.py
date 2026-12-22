@@ -166,8 +166,8 @@ class Span:
         return self.end_time
 
     def set_status(self, status: str, message: str = "") -> None:
-        self.status = status if status in _STATUSES else "unset"
-        self.status_message = _text(message)[:512] if message else ""
+        self.status = status if isinstance(status, str) and status in _STATUSES else "unset"
+        self.status_message = _text(message)[:512] if message is not None else ""
 
     def add_links(self, links: Sequence[Mapping[str, Any]]) -> None:
         for link in _sequence_items(links):
@@ -852,7 +852,8 @@ def _normalize_trace(trace_id: str) -> str:
 
 
 def _clean_tracestate(value: str) -> str:
-    return (_text(value) if value else "").replace("\r", "").replace("\n", "")[:_MAX_TRACESTATE]
+    text = "" if value is None else _text(value)
+    return text.replace("\r", "").replace("\n", "")[:_MAX_TRACESTATE]
 
 
 def _bounded_baggage(baggage: Any) -> dict[str, str]:
@@ -888,7 +889,7 @@ def _encode_baggage(baggage: Any) -> str:
 
 def _parse_baggage(value: str) -> dict[str, str]:
     baggage: dict[str, str] = {}
-    header = _text(value) if value else ""
+    header = "" if value is None else _text(value)
     for item in header[:_MAX_BAGGAGE_HEADER].split(",")[:_MAX_BAGGAGE]:
         key, separator, raw = item.partition("=")
         key = urllib.parse.unquote(key.strip())
