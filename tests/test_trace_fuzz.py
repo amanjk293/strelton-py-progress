@@ -94,6 +94,7 @@ def test_tracing_public_inputs_never_raise() -> None:
             span.set_status("ok", first)
             span.remove_attribute(second)
             span.to_dict()
+            span.end(first)
         finally:
             span.finish()
 
