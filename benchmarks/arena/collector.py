@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-MODES = ("ok", "slow", "rate_limit", "server_error", "closed", "garbage")
+MODES = ("ok", "slow", "rate_limit", "server_error", "closed", "garbage", "recover")
 
 
 @dataclass
@@ -55,12 +55,19 @@ class Recorder:
     records: list[Record] = field(default_factory=list)
     lock: threading.Lock = field(default_factory=threading.Lock)
     counter: int = 0
+    attempts: int = 0
+    fail_first: int = 2
     started_at: float = field(default_factory=time.time)
 
     def next_seq(self) -> int:
         with self.lock:
             self.counter += 1
             return self.counter
+
+    def note_attempt(self) -> int:
+        with self.lock:
+            self.attempts += 1
+            return self.attempts
 
     def add(self, record: Record) -> None:
         with self.lock:
@@ -170,13 +177,19 @@ class _Handler(BaseHTTPRequestHandler):
         mode = recorder.mode
         if recorder.delay_ms:
             time.sleep(recorder.delay_ms / 1000.0)
+        attempt = recorder.note_attempt()
         if "method=connect" in self.path and mode == "ok":
             return 200, NR_CONNECT, {"Content-Type": "application/json"}
         if mode == "closed":
             self.close_connection = True
             self.connection.close()
             return 0, b"", {}
-        status, payload, headers = _status_for(mode)
+        if mode == "recover":
+            status, payload, headers = _status_for(
+                "server_error" if attempt <= recorder.fail_first else "ok"
+            )
+        else:
+            status, payload, headers = _status_for(mode)
         recorder.add(
             Record(
                 seq=recorder.next_seq(),
@@ -242,6 +255,9 @@ class Collector:
 
     def dump(self, path: Path) -> int:
         return self.recorder.dump(path)
+
+    def attempts(self) -> int:
+        return self.recorder.attempts
 
     def set_mode(self, mode: str) -> None:
         self.recorder.mode = mode

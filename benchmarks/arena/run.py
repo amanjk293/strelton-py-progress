@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
+import signal
 import statistics
 import sys
 import tempfile
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -154,6 +157,7 @@ def spawn_app(
     mode: str,
     collector: arena_collector.Collector,
     extra_env: dict[str, str] | None = None,
+    timeout: float | None = None,
 ) -> tuple[int, str, str]:
     RUNS.mkdir(parents=True, exist_ok=True)
     stamp = f"{sdk}-{mode}-{int(time.time() * 1000)}"
@@ -182,6 +186,20 @@ def spawn_app(
         "benchmarks.arena.apps.cli_app",
     ]
     pid = os.posix_spawn(argv[0], argv, env, file_actions=actions)
+    if timeout:
+        killed = time.monotonic()
+
+        def _kill(pid: int = pid, deadline: float = killed + timeout) -> None:
+            while time.monotonic() < deadline:
+                time.sleep(0.05)
+                with contextlib.suppress(ChildProcessError):
+                    done, _ = os.waitpid(pid, os.WNOHANG)
+                    if done:
+                        return
+            with contextlib.suppress(ProcessLookupError, ChildProcessError):
+                os.kill(pid, signal.SIGKILL)
+
+        threading.Thread(target=_kill, daemon=True).start()
     _, status = os.waitpid(pid, 0)
     code = os.waitstatus_to_exitcode(status)
     return (
@@ -270,6 +288,49 @@ def run_http(
         "headers": bool(request.get("headers")),
         "query_string": bool(request.get("query_string")),
     }
+
+
+RELIABILITY_MODES = ("recover", "server_error", "rate_limit", "garbage", "closed")
+
+
+def run_reliability(
+    sdk: str,
+    pins: dict[str, str],
+    plant_id: str = "unhandled/ValueError",
+    timeout: float = 45.0,
+) -> dict[str, dict[str, Any]]:
+    python = ensure_env(sdk, pins)
+    outcome: dict[str, dict[str, Any]] = {}
+    for mode in RELIABILITY_MODES:
+        with arena_collector.collect(mode=mode) as collector:
+            started = time.perf_counter()
+            try:
+                code, _stdout, stderr = spawn_app(
+                    sdk,
+                    python,
+                    "single",
+                    collector,
+                    {"ARENA_PLANT": plant_id},
+                    timeout=timeout,
+                )
+            except Exception as exc:
+                outcome[mode] = {"error": f"{type(exc).__name__}: {exc}"}
+                continue
+            elapsed = time.perf_counter() - started
+            records = collector.records()
+            accepted = [record for record in records if 200 <= record["status"] < 300]
+            events = arena_decode.decode(
+                accepted, SDK_SPECS[sdk]["decoder"], python
+            )
+        tail = stderr.strip().splitlines()[-1] if stderr.strip() else ""
+        outcome[mode] = {
+            "exit_code": code,
+            "attempts": collector.attempts(),
+            "delivered": len(events),
+            "seconds": round(elapsed, 2),
+            "error": tail[:120],
+        }
+    return outcome
 
 
 def _message_key(text: Any) -> str:
@@ -474,7 +535,9 @@ def report(
     perf: dict[str, dict[str, Any]],
     pins: dict[str, str],
     http: dict[str, dict[str, Any]],
+    reliability: dict[str, dict[str, Any]] | None = None,
 ) -> str:
+    reliability = reliability or {}
     lines: list[str] = []
     lines.append("# Arena scores")
     lines.append("")
@@ -564,6 +627,28 @@ def report(
                 f"{stats['spread_p50'][0]:.3f}-{stats['spread_p50'][1]:.3f} |"
             )
     lines.append("")
+    lines.append("## F. reliability (collector misbehaving, one planted failure)")
+    lines.append("")
+    lines.append(
+        "| sdk | mode | exit | attempts | delivered | seconds | error |"
+    )
+    lines.append("| --- | --- | --- | --- | --- | --- | --- |")
+    for sdk, modes in reliability.items():
+        for mode in RELIABILITY_MODES:
+            info = modes.get(mode) if isinstance(modes, dict) else None
+            if not info:
+                lines.append(f"| {sdk} | {mode} | n/a | n/a | n/a | n/a | not run |")
+                continue
+            if "exit_code" not in info:
+                lines.append(
+                    f"| {sdk} | {mode} | n/a | n/a | n/a | n/a | {info.get('error', '')[:60]} |"
+                )
+                continue
+            lines.append(
+                f"| {sdk} | {mode} | {info['exit_code']} | {info['attempts']} | "
+                f"{info['delivered']} | {info['seconds']} | {info['error'] or 'none'} |"
+            )
+    lines.append("")
     lines.append("## H. http request context (flask view raising)")
     lines.append("")
     lines.append("| sdk | events | status | url | method | headers | query | error |")
@@ -614,6 +699,7 @@ def main(argv: list[str]) -> int:
     results: list[RunResult] = []
     perf: dict[str, dict[str, Any]] = {}
     http: dict[str, dict[str, Any]] = {}
+    reliability: dict[str, dict[str, Any]] = {}
     for sdk in requested:
         result = run_sdk(sdk, pins)
         results.append(result)
@@ -631,17 +717,22 @@ def main(argv: list[str]) -> int:
                 http[sdk] = run_http(sdk, pins)
             except Exception as exc:
                 http[sdk] = {"error": f"{type(exc).__name__}: {exc}"}
+            try:
+                reliability[sdk] = run_reliability(sdk, pins)
+            except Exception as exc:
+                reliability[sdk] = {"recover": {"error": f"{type(exc).__name__}: {exc}"}}
         except Exception as exc:
             error = f"{type(exc).__name__}: {exc}"
             perf[sdk] = {"repeat": {"error": error}, "unique": {"error": error}}
             http[sdk] = {"error": error}
+            reliability[sdk] = {"recover": {"error": error}}
         print(
             f"{sdk}: events={len(result.events)} records={result.records} exit={result.exit_code} "
             f"error={result.error[:120]}",
             flush=True,
         )
     SCORES.parent.mkdir(parents=True, exist_ok=True)
-    SCORES.write_text(report(results, perf, pins, http))
+    SCORES.write_text(report(results, perf, pins, http, reliability))
     print(f"wrote {SCORES}", flush=True)
     return 0
 
