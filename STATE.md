@@ -161,3 +161,11 @@ python scorecard/run_scorecard.py
   diskqueue, contract, redaction drills now PASS; conformance 429/0; ruff clean.
 - Wider drill sweep at fc2948d8: 8/8 PASS (facade, accounting, contract,
   breadcrumbs, logs, metrics, attachments, exception-groups); worktree clean.
+- FULL DRILL SWEEP: `drillkit all` initially 118 PASS / 5 FAIL. Triaged:
+  privacy-process (stats now include "disabled"), soak (exact stats dict),
+  jobs (asserted CheckInError, but fuzz robustness requires hostile inputs
+  never to raise => lenient contract) = stale checks, fixed aa81cb51;
+  frameworks/gpu-soft = optional deps. Full sweep on a dedicated venv
+  (/tmp/drillvenv with aiohttp tornado flask django fastapi starlette httpx
+  requests celery): 123 PASS / 0 FAIL. conformance 429/0, secret-scan 0,
+  ruff repo-wide clean.

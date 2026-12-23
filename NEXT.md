@@ -121,3 +121,6 @@ measurably improves and nothing gets worse.
 - DONE: wider drill sweep 8/8 PASS.
 - TODO: run ALL drills (count via tools/drills/*_drill.py), triage failures into
   environment preconditions vs stale assertions, fix stale ones.
+- DONE: all 119 drills green (aa81cb51); drill env recipe in STATE.
+- TODO: document the drill-sweep environment recipe in AGENTS.md (dedicated
+  venv + extra deps) so a full sweep is reproducible.
