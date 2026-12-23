@@ -35,6 +35,7 @@ def main() -> int:
     sendgrid = "SG." + "c" * 16 + "." + "d" * 16
     anthropic = "sk-ant-" + "e" * 24
     huggingface = "hf_" + "f" * 34
+    openai = "sk-proj-" + "a" * 30
     payload = {
         "github": github,
         "aws": aws,
@@ -58,6 +59,7 @@ def main() -> int:
         "sendgrid": sendgrid,
         "anthropic": anthropic,
         "huggingface": huggingface,
+        "openai": openai,
         "safe": "hello",
         "nested": {"token": github, "items": [github, "hello"]},
     }
@@ -86,6 +88,7 @@ def main() -> int:
         "sendgrid": sendgrid not in encoded,
         "anthropic": anthropic not in encoded,
         "huggingface": huggingface not in encoded,
+        "openai": openai not in encoded,
         "marker": "[Filtered]" in encoded,
         "build": output["build"] == build,
         "safe": output["safe"] == "hello",
