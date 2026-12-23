@@ -512,3 +512,17 @@ for a reachable collector that keeps returning 500/429.
 - Full suite: 692 passed, 74 skipped, 0 failed. Arena H2: 4/4 frameworks green; section G
   strelton import 12 ms, first event 171 ms, process 193 ms, 1.3 MB own / 2.1 MB deps / 7 dists.
 - Next: extend the parity probe to the frameworks the arena never exercises (NEXT item 10).
+
+## Session update — D42 (Sentry chain order + four more frameworks)
+- Found via pyramid in H2: `exception.values` was ordered main-first; sentry-sdk orders
+  cause-first with the raised exception last. Every Sentry-compatible consumer (and our own
+  arena decoder) therefore showed the *cause* as the primary error. `_exception_values` now
+  reverses; `_root_cause` reads `values[0]`; dedupe/backend/qa_plugin read `values[-1]`.
+  Wire size for the 97-event sweep 36 819 -> 34 770 bytes, capture still 97/97.
+- cherrypy request objects expose only `path_info`/`script_name`/`base`: `_request_fields`
+  rebuilds the path and `_request_url` accepts `base`.
+- H2 now runs eight frameworks (flask, starlette, fastapi, django, bottle, cherrypy, falcon,
+  pyramid), all one ValueError with url/method/headers/query and exit 0. Missing packages are
+  reported as `not installed`.
+- Full suite: 701 passed, 67 skipped, 0 failed. CHANGELOG updated.
+- Next: the native-server frameworks need a real-socket probe (NEXT item 11).

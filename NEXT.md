@@ -32,13 +32,15 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
    whether the extra 15 KB is source-line pre/post context that users actually want, and
    whether compression level is the better trade than dropping data.
 
-10. **NEW: audit the remaining integration modules for the same class of gap** H2 found the
-    django/ASGI capture gaps by *running* each framework end to end. No such probe exists for
-    bottle, falcon, quart, litestar, aiohttp, tornado, sanic, cherrypy, pyramid, hug, robyn,
-    blacksheep, reflex (registered installers in `integrations/frameworks_auto.py` that the
-    arena never exercises), nor for celery, sqlalchemy, mcp, data_apps, verify, otel_bridge.
-    Install the missing frameworks in the project venv, extend `PARITY_FRAMEWORKS`, and expect
-    more `_context_extra` vs `_request_fields` asymmetries.
+10. ~~bottle/cherrypy/falcon/pyramid parity~~ DONE (D42): installed all four, H2 covers eight
+    frameworks, and the probe found a bigger defect than expected — `exception.values` was
+    ordered main-first, the reverse of Sentry's contract, so every Sentry-compatible consumer
+    showed the *cause* as the primary error. Fixed, plus cherrypy's mount-relative path/url.
+11. **NEW: still unprobed** quart, litestar, aiohttp, tornado, sanic, hug, robyn, blacksheep,
+    reflex (registered installers in `integrations/frameworks_auto.py` that nothing exercises),
+    and the non-web side: celery, sqlalchemy, mcp, data_apps, verify, otel_bridge. The
+    native-server ones (aiohttp, tornado, sanic) need a real socket in the probe, which is why
+    they were left for now.
 
 ## Parked / needs a decision
 - newrelic: to score it fairly someone must emulate the New Relic connect handshake
@@ -57,5 +59,5 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
    `import strelton` is 15 ms because the facade loads in `init()`. Lazy imports only move the
    cost to first capture, so the real option is cheaper compilation (fewer/simpler patterns,
    `__slots__` classes). Section G shows bugsnag at 87 ms first event vs strelton 169 ms.
-11. **deps footprint**: strelton 7 distributions / 2.1 MB against otel 29 / 9.4 MB and ddtrace
+12. **deps footprint**: strelton 7 distributions / 2.1 MB against otel 29 / 9.4 MB and ddtrace
     29.5 MB own. Worth re-checking after any dependency change so the lead stays real.

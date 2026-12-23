@@ -331,3 +331,44 @@ and query, django signal connected without a wsgi application, django factory ma
 Also made the django ORM test order-independent by giving the settings the conformance test
 configures a real sqlite database, and skipped the bottle verify stage when bottle is absent.
 Full suite: 692 passed, 74 skipped, 0 failed.
+
+## D42 — The chain order was reversed against Sentry's wire contract
+Extending H2 to bottle, cherrypy, falcon and pyramid (all four installed into the project
+venv for this) turned up a pyramid row that reported `pyramid.httpexceptions.HTTPNotFound`
+instead of the planted `ValueError`. Pyramid wraps the view error: its excview tween raises
+`HTTPNotFound` inside the error handler and then re-raises the original `ValueError`, so the
+`ValueError` has a `__context__`. That exposed the ordering question, and the answer was not
+what the scorecard assumed.
+
+Checked against sentry-sdk 3.1.0 capturing `raise ValueError from KeyError`: sentry emits
+`exception.values = [KeyError, ValueError]` — the oldest cause first, the raised exception
+last, `values[-1]` is what backends show and what `root_cause` is meant to complement.
+Strelton emitted `[ValueError, KeyError]`, i.e. main-first. Every consumer that follows the
+Sentry convention (`values[-1]`, or `next(reversed(...))`, which is how our own arena decoder
+normalizes both SDKs) then displayed the *cause* as the primary error, with the cause's
+stacktrace as the headline. For users on any Sentry-compatible ingest that is the wrong
+error, the wrong grouping key and the wrong culprit — and it silently affected every
+`raise X from Y` and every framework that raises during error handling (pyramid, any
+`except ... raise` retry loop).
+
+Fix: `_exception_values` now reverses the main→chained walk before returning, so `values`
+matches sentry-sdk byte-order; `_root_cause` reads the first entry instead of the last. The
+internal consumers moved with it: `core/dedupe.py` `grouping_inputs` and
+`server/backend.py` `_fingerprint`/`_title` and `qa_plugin` now read `values[-1]` (the raised
+exception), and `_normalize_mechanism`'s `values[-1]` is now the main exception, which is
+where Sentry puts the mechanism. Wire size for the 97-event sweep fell 36 819 → 34 770 bytes
+with capture unchanged at 97/97.
+
+Also fixed while probing cherrypy: its request object has no `path` and no `url` — only
+`path_info` ("/48213", mount-relative), `script_name` ("/orders") and `base`
+("http://parity.local"). `_request_fields` now rebuilds `path` from `script_name`+`path_info`
+when no path exists, and `_request_url` accepts a `base` that is already an absolute URL.
+Cherrypy went from `url=None`, `path="/48213"` to the same shape every other framework
+reports.
+
+H2 now covers eight auto-instrumented frameworks — flask, starlette, fastapi, django,
+bottle, cherrypy, falcon, pyramid — one `ValueError` each, url/method/headers/query present,
+exit 0. Frameworks whose package is missing are reported as `not installed` rather than
+silently dropped. Regression tests: chained order/root_cause (`test_parity_contract`) and the
+mount-relative request shape (`test_framework_request_context`). Full suite 701 passed,
+67 skipped, 0 failed.
