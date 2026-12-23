@@ -95,3 +95,7 @@ measurably improves and nothing gets worse.
 - DONE: lifecycle thread-leak test (66e9f61d).
 - TODO: full pytest round 5 (/tmp/full_pytest5.log) to confirm no regression
   (~527 passed, only known sigint flake).
+- DONE: full pytest round 5 (527 passed, only sigint test).
+- TODO: root-cause test_sigint_flushes_queued_event (failed 5 rounds straight;
+  may be deterministic in this container, not flaky). Read test, run standalone,
+  capture the subprocess error, then fix or justify a targeted skip.

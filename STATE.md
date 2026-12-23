@@ -130,3 +130,6 @@ python scorecard/run_scorecard.py
   workers=4) three times, proves +5 threads spawn, sends+flushes, and asserts
   active_count returns to baseline after close (no thread leak). Pushed
   66e9f61d (54 targeted tests).
+- Full pytest round 5: 527 passed / 75 skipped / 1 failed in 265.63s. Only the
+  same tests/test_ultimate.py::test_sigint_flushes_queued_event failure; +2
+  tests vs round 4, no regression.
