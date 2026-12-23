@@ -92,3 +92,6 @@ measurably improves and nothing gets worse.
 - DONE: concurrency privacy test (49f14ec6).
 - TODO: add a lifecycle/thread-leak test: after N init/close cycles the thread
   count returns to baseline (no leaked worker threads).
+- DONE: lifecycle thread-leak test (66e9f61d).
+- TODO: full pytest round 5 (/tmp/full_pytest5.log) to confirm no regression
+  (~527 passed, only known sigint flake).

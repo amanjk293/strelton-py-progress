@@ -126,3 +126,7 @@ python scorecard/run_scorecard.py
   secret-bearing messages + custom events; asserts 3200 events, dropped=0, no
   secret substring, [Filtered] present. Pushed 49f14ec6 (53 targeted tests,
   repo-wide ruff clean).
+- Added tests/test_lifecycle_threads.py: builds Transport(mode=thread,
+  workers=4) three times, proves +5 threads spawn, sends+flushes, and asserts
+  active_count returns to baseline after close (no thread leak). Pushed
+  66e9f61d (54 targeted tests).
