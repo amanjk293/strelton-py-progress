@@ -39,3 +39,6 @@ python scorecard/run_scorecard.py
   run=true; resumes PAUSED sandboxes. It kept the heartbeat awake already.
 - Worker id sent to the heartbeat via API (HTTP 200).
 - Self-heal: `bash .agent/ensure_pipeline.sh` restarts the daemon if missing.
+- Added OpenAI `sk-` redaction (word-boundary anchored, spares hyphenated words)
+  with a false-positive test; drill updated. Branch head 16f841ef on temp repo.
+- Full pytest running in background (log /tmp/full_pytest.log).

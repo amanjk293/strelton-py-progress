@@ -19,3 +19,5 @@ measurably improves and nothing gets worse.
 
 ## Every turn
 - First run `bash .agent/ensure_pipeline.sh` so the never-idle driver stays up.
+- DONE 2026-12-23: OpenAI `sk-` token family (16f841ef).
+- TODO: confirm full pytest green; then evaluate Telegram bot-token family.
