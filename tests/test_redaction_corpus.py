@@ -179,6 +179,20 @@ def test_platform_tokens_redacted_in_text_and_nested() -> None:
         assert token not in cleaned, "leaked platform token"
 
 
+def test_redaction_is_idempotent() -> None:
+    payload = {
+        "message": " ".join(SECRETS),
+        "exception": {"values": [{"value": " ".join(SECRETS)}]},
+        "extra": {"leaks": list(SECRETS)},
+        "nested": [{"v": secret} for secret in SECRETS],
+    }
+    once = redact(payload)
+    twice = redact(once)
+    assert json.dumps(once, sort_keys=True, default=str) == json.dumps(
+        twice, sort_keys=True, default=str
+    )
+
+
 def test_openai_prefix_spares_hyphenated_words() -> None:
     text = "risk-management task-runner long-hyphenated-word"
     cleaned = json.dumps(redact({"message": text}), default=str)
