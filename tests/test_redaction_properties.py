@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import base64
+import random
+import string
 
 import pytest
 from test_redaction_provider_tokens import (
@@ -64,3 +66,22 @@ def test_repeated_token_bomb_is_masked() -> None:
     body = redact({"body": (token + " ") * 200})["body"]
     assert token not in body
     assert body.count("[Filtered]") >= 100
+
+
+HOSTILE_ALPHABET = string.printable + "\u00ff\u4e2d\U0001f511"
+
+
+def test_hostile_text_does_not_crash_and_is_idempotent() -> None:
+    rng = random.Random(20261223)
+    for _ in range(200):
+        kind = rng.randrange(3)
+        if kind == 0:
+            text = "".join(rng.choice(HOSTILE_ALPHABET) for _ in range(rng.randrange(200)))
+        elif kind == 1:
+            raw = bytes(rng.randrange(256) for _ in range(rng.randrange(40, 160)))
+            text = base64.b64encode(raw).decode()
+        else:
+            text = "".join(rng.choice("abcdef-_+/=") for _ in range(rng.randrange(30, 300)))
+        once = redact({"body": text})["body"]
+        assert isinstance(once, str)
+        assert redact({"body": once})["body"] == once
