@@ -87,3 +87,5 @@ python scorecard/run_scorecard.py
   backpressure accounting, privacy leakage 17 passed, crash-restart 12 passed);
   items_audit 173/173 done 0 problems; edge_catalog 54 rows/0 problems;
   repo-wide ruff clean. ultimate_loop 3 cycles running (/tmp/ultimate3.log).
+- ultimate_loop passed 3 cycles (report /tmp/strelton-ultimate-loop.json); its
+  improve step left the worktree clean. Full verify.sh gate set is green.

@@ -52,3 +52,6 @@ measurably improves and nothing gets worse.
 - TODO: confirm ultimate_loop; then add distinctive prefixed families: Vault
   (hvs./hvb.), Doppler (dp.pt.), Postman (PMAK-), PlanetScale (pscale_tkn_),
   Supabase (sbp_).
+- DONE: ultimate_loop 3 cycles passed.
+- IN PROGRESS: add Vault (hvs./hvb./hvr.), Doppler (dp.st./pt./ct.), Postman
+  (PMAK-), PlanetScale (pscale_tkn_/pw_/oauth_), Supabase (sbp_) families.
