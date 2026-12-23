@@ -34,3 +34,7 @@ measurably improves and nothing gets worse.
 - TODO: audit redaction coverage against a common leak corpus; then add the
   most distinctive remaining prefixed families (Shopify shpat_/shpss_, GitLab
   glptt-, Linear lin_api_) OR pivot to the sentry-sdk benchmark comparison.
+- DONE: Shopify/GitLab-trigger/Linear families (b47c451c).
+- TODO: confirm /tmp/mypy3.log; then inspect tools/ for a sentry-sdk benchmark
+  harness (run compare if present), else design an overhead micro-benchmark
+  reporting p50/p99 redaction cost.

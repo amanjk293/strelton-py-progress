@@ -63,3 +63,7 @@ python scorecard/run_scorecard.py
   tokens are credentials), with corpus secrets, a lookalike-URL false-positive
   test, and drill coverage. Pushed 742e3e58. Gates: drill PASS, 49 tests, ruff,
   conformance, secret-scan, claims all green.
+- Added Shopify (shpat_/shpss_/shpca_/shppa_), GitLab pipeline-trigger (glptt-)
+  and Linear (lin_api_) token redaction with low-entropy corpus vectors and
+  drill coverage. Pushed b47c451c. Gates: drill PASS, 49 tests, ruff,
+  conformance, secret-scan, claims all green.
