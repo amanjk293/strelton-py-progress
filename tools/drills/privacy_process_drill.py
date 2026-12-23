@@ -27,6 +27,7 @@ def main() -> int:
         and set(stats)
         == {
             "deadline",
+            "disabled",
             "entropy",
             "errors",
             "ip",

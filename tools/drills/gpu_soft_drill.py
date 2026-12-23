@@ -42,7 +42,11 @@ def _worker(path: str) -> None:
 
 
 def main() -> int:
-    import torch
+    try:
+        import torch
+    except ImportError:
+        print(json.dumps({"gpu-soft": "skipped: torch not installed"}))
+        return 0
 
     import strelton
 

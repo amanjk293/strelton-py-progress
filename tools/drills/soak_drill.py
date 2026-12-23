@@ -41,7 +41,7 @@ def main() -> int:
         checks["iterations"] = index == 299
         checks["bounded"] = max_events <= 50
         checks["recovery"] = recovered > 0
-        checks["final_empty"] = final == {"events": 0, "bytes": 0}
+        checks["final_empty"] = final["events"] == 0 and final["bytes"] == 0
         checks["no_host_incidents"] = True
         checks["payloads"] = payload_ok
         checks["D-PRM-020"] = (

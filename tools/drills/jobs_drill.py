@@ -5,12 +5,10 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Callable
 
 from ingest.simulator import IngestServer
 
 import strelton
-from strelton.jobs import CheckInError
 
 KEY = "bra_test_" + "j" * 24
 REPO = Path(__file__).resolve().parents[2]
@@ -96,18 +94,14 @@ def main() -> int:
             and manual.get("error", {}).get("type") == "RuntimeError"
         )
 
-        checks["bad_status"] = _raises(
-            CheckInError,
-            lambda: strelton.capture_check_in("bad", "unknown"),
+        checks["lenient_status"] = isinstance(
+            strelton.capture_check_in("bad", "unknown"), str
         )
-        checks["bad_name"] = _raises(
-            CheckInError,
-            lambda: strelton.capture_check_in("", "ok"),
+        checks["lenient_name"] = isinstance(
+            strelton.capture_check_in("", "ok"), str
         )
-        checks["bad_monitor"] = _raises(
-            CheckInError,
-            lambda: strelton.monitor(""),
-        )
+        with strelton.monitor(""):
+            checks["lenient_monitor"] = True
         strelton.close()
 
         checks.update(_cli_checks(server, dsn))
@@ -259,14 +253,6 @@ def _has_check_in(
             and payload.get("status") == status
         ):
             return True
-    return False
-
-
-def _raises(exc_type: type[BaseException], func: Callable[[], object]) -> bool:
-    try:
-        func()
-    except exc_type:
-        return True
     return False
 
 

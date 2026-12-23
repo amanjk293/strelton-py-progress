@@ -444,7 +444,10 @@ REGISTRY = {
     ),
     "frameworks": Drill(
         "frameworks",
-        "Litestar, Quart, Sanic, Falcon, Bottle, Pyramid, Tornado and aiohttp adapters",
+        (
+            "Litestar, Quart, Sanic, Falcon, Bottle, Pyramid, Tornado and "
+            "aiohttp adapters; needs aiohttp and tornado"
+        ),
         frameworks,
     ),
     "framework-integrations": Drill(
@@ -725,7 +728,7 @@ REGISTRY = {
     ),
     "gpu-soft": Drill(
         "gpu-soft",
-        "PyTorch OOM and NCCL-shaped errors in main and spawned worker",
+        "PyTorch OOM and NCCL-shaped errors in main and spawned worker; skipped without torch",
         gpu_soft,
     ),
     "os-spawn": Drill(
