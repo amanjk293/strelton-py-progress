@@ -1262,6 +1262,38 @@ def test_retryable_failure_preserves_events_and_recovers() -> None:
         assert sum(1 for request in server.requests if request["status"] == 200) == 100
 
 
+def test_unreachable_sink_does_not_burn_the_flush_deadline(tmp_path: Path) -> None:
+    """A refused connection cannot be fixed by retrying, so shutdown must not wait it out."""
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = int(sock.getsockname()[1])
+    sock.close()
+    transport = Transport(
+        TransportConfig(
+            endpoint=f"http://127.0.0.1:{port}/api/demo/envelope",
+            mode="thread",
+            workers=2,
+            batch_size=10,
+            wire_format="event",
+            max_retries=5,
+            breaker_threshold=100,
+            base_backoff=0.05,
+            max_backoff=0.1,
+            spool_dir=str(tmp_path),
+        )
+    )
+    try:
+        assert transport.send({"event_id": "evt-unreachable"})
+        started = time.monotonic()
+        report = transport.flush_report(8.0)
+        elapsed = time.monotonic() - started
+    finally:
+        transport.close()
+    assert elapsed < 4.0, elapsed
+    assert report["dropped"] == 0
+    assert report["spool_events"] >= 1
+
+
 def test_dead_sink_preserves_events_until_destination_returns(tmp_path: Path) -> None:
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))

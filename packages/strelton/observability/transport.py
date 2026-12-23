@@ -31,6 +31,15 @@ from .tracing import _suppress_http_requests
 
 _LOGGER = logging.getLogger("strelton.transport")
 _ENVELOPE_FALLBACK = frozenset({400, 404, 405, 413, 415, 422})
+# Failures where no HTTP exchange completed: retrying milliseconds later does not help,
+# and the event is spooled instead, so delivery is deferred rather than lost.
+_UNREACHABLE = (
+    ConnectionRefusedError,
+    ConnectionResetError,
+    ConnectionAbortedError,
+    http.client.RemoteDisconnected,
+    http.client.BadStatusLine,
+)
 _ENVELOPE_TYPE = "application/x-strelton-envelope"
 _FINALIZED_KEY = "__strelton_finalized__"
 
@@ -201,6 +210,8 @@ class Transport:
         self._last_status: Optional[int] = None
         self._last_error = ""
         self._last_retry_after: Optional[float] = None
+        self._last_unreachable = False
+        self._flush_stalled = False
         self._drop_reasons: dict[str, int] = {}
         self._client_reports_sent = 0
         self._client_reports_failed = 0
@@ -619,7 +630,17 @@ class Transport:
             result = self._flush_at_exit_report(deadline)
         else:
             wait = None if deadline is None else max(0.0, deadline - time.monotonic())
-            self._idle.wait(wait)
+            if wait is None:
+                self._idle.wait(None)
+            else:
+                end = time.monotonic() + wait
+                while not self._idle.wait(min(0.1, max(0.0, end - time.monotonic()))):
+                    if self._spool_pending() and (
+                        self._last_unreachable or self._rate_limited_until > end
+                    ):
+                        break
+                    if time.monotonic() >= end:
+                        break
             snapshot = self.stats()
             queued = snapshot["queued"]
             remaining = snapshot["pending"]
@@ -660,6 +681,7 @@ class Transport:
         result["ok"] = result["flushed"] and not result["timed_out"] and result["lossless"]
         with self._lock:
             self._last_flush = dict(result)
+            self._flush_stalled = bool(result["pending"]) and not result["delivered"]
         return result
 
     def _flush_result(
@@ -828,7 +850,12 @@ class Transport:
         started = time.monotonic()
         deadline = None if timeout is None else started + max(0.0, timeout)
         flush_timeout = None if timeout is None else max(0.0, timeout) / 2.0
-        result = self.flush_report(flush_timeout)
+        # A flush that just gave up with nothing delivered will not do better here: the
+        # events are already on disk, so shut down instead of spending the budget twice.
+        stalled = self._flush_stalled
+        result = dict(self._last_flush) if stalled else self.flush_report(flush_timeout)
+        if stalled:
+            result["flush_skipped"] = "stalled" 
         if self._config.mode == "thread":
             self._stop.set()
             for thread in self._threads:
@@ -961,6 +988,7 @@ class Transport:
         self._last_status = None
         self._last_error = ""
         self._last_retry_after = None
+        self._last_unreachable = False
         self._drop_reasons = {}
         self._client_reports_sent = 0
         self._client_reports_failed = 0
@@ -1807,6 +1835,7 @@ class Transport:
             else:
                 self._http_initial += 1
             self._http_bytes += len(payload)
+            self._last_unreachable = False
         last_error: Optional[BaseException] = None
         for attempt in range(2):
             connection, path = self._persistent_connection(endpoint)
@@ -1828,6 +1857,7 @@ class Transport:
                     self._last_status = None
                     self._last_error = type(exc).__name__
                     self._last_retry_after = None
+                    self._last_unreachable = isinstance(exc, _UNREACHABLE)
                 return False, None, True, 0
         else:
             with self._lock:
@@ -1985,6 +2015,7 @@ class Transport:
                 self._last_status = None
                 self._last_error = type(exc).__name__
                 self._last_retry_after = None
+                self._last_unreachable = isinstance(exc, _UNREACHABLE)
             return False, None, True, 0
 
     def _send_client_report(self) -> bool:
