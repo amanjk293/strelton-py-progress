@@ -4,6 +4,7 @@ import base64
 
 import pytest
 
+from strelton.core.redaction import RedactionPolicy, Redactor
 from strelton.redaction import redact
 
 # Synthetic, low-entropy tokens so each case can only pass via its prefix
@@ -158,4 +159,19 @@ def test_base64url_wrapped_secret_is_masked() -> None:
     blob = base64.urlsafe_b64encode(inner).decode().rstrip("=")
     assert any(character in blob for character in "-_")
     body = redact({"body": f"payload {blob} end"})["body"]
+    assert blob not in body
+
+
+def test_patterns_add_applies_to_base64_decoded_content() -> None:
+    redactor = Redactor(RedactionPolicy(patterns_add=(r"EMP-\d{6}",), entropy=False))
+    blob = base64.b64encode(b"the employee id EMP-123456 ok").decode()
+    body = redactor.redact({"body": f"payload {blob} end"})["body"]
+    assert blob not in body
+
+
+def test_custom_deny_key_applies_to_base64_decoded_content() -> None:
+    redactor = Redactor(RedactionPolicy(deny_keys=frozenset({"employee_id"}), entropy=False))
+    blob = base64.b64encode(b"employee_id=EMP-123456").decode()
+    assert blob.endswith("==")
+    body = redactor.redact({"body": f"payload {blob} end"})["body"]
     assert blob not in body

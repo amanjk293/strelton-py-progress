@@ -7,7 +7,7 @@ import ipaddress
 import math
 import re
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from typing import Any, Optional
@@ -189,7 +189,7 @@ _JSON_SECRET_VALUE = re.compile(
     re.I,
 )
 _BASE64_BLOB = re.compile(
-    r"(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{32,8192}={0,2}(?![A-Za-z0-9+/=_-])"
+    r"(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{30,8192}={0,2}(?![A-Za-z0-9+/=_-])"
 )
 _URLSAFE_TO_STD = str.maketrans("-_", "+/")
 _SECRET_PATTERNS = (
@@ -418,6 +418,14 @@ class Redactor:
             except re.error:
                 continue
         self._patterns = tuple(patterns)
+        decoded_patterns: list[re.Pattern[str]] = [*_SECRET_PATTERNS]
+        decoded_patterns.extend(pattern for pattern, _ in self._patterns)
+        alternation = _deny_key_alternation(self._policy.deny_keys)
+        if alternation:
+            decoded_patterns.append(
+                re.compile(rf"(?<![A-Za-z0-9])(?:{alternation})(?![A-Za-z0-9])\s*[:=]", re.I)
+            )
+        self._decoded_patterns = tuple(decoded_patterns)
 
     @classmethod
     def from_config(cls, config: Any) -> Redactor:
@@ -807,7 +815,7 @@ class Redactor:
         if "://" in scan and "@" in scan:
             scan = _redact_userinfo(scan, context)
         if len(scan) >= 32:
-            scan = _redact_base64_wrapped(scan, context)
+            scan = _redact_base64_wrapped(scan, context, self._decoded_patterns)
         if (
             digit_count >= 9
             and _NINE_DIGITS.search(scan.translate(_NON_DIGIT_SEPARATORS)) is not None
@@ -1007,7 +1015,17 @@ def _decode_blob(blob: str) -> str | None:
     return None
 
 
-def _redact_base64_wrapped(text: str, context: _Context) -> str:
+def _deny_key_alternation(keys: Iterable[str]) -> str:
+    parts: list[str] = []
+    for key in sorted({str(key).strip().lower() for key in keys if str(key).strip()}):
+        segments = [re.escape(segment) for segment in re.split(r"[-_\s]+", key)]
+        parts.append(r"[-_\s]?".join(segments))
+    return "|".join(parts)
+
+
+def _redact_base64_wrapped(
+    text: str, context: _Context, patterns: tuple[re.Pattern[str], ...]
+) -> str:
     attempts = 0
 
     def swap(match: re.Match[str]) -> str:
@@ -1019,7 +1037,7 @@ def _redact_base64_wrapped(text: str, context: _Context) -> str:
         decoded = _decode_blob(blob)
         if decoded is None or not decoded.isprintable():
             return blob
-        if any(pattern.search(decoded) for pattern in _SECRET_PATTERNS):
+        if any(pattern.search(decoded) for pattern in patterns):
             context.stats["patterns"] += 1
             return _MARKER
         return blob
