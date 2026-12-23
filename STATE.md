@@ -254,3 +254,8 @@ python scorecard/run_scorecard.py
   tuple-key/bytes-key/nested list). Tuple keys collapse to {'tuple': n}
   (content dropped, safe). Full gate: 672 passed / 75 skipped; drills
   123 PASS / 0 FAIL.
+- CONCURRENCY + BUDGET (b06c4915): 8 threads x 400 events sharing one Redactor
+  produced 0 leaks; budget_seconds 0 / 1e-6 / 1e-9 never leaked a raw secret
+  (expiry swaps the remaining subtree for the marker, so partial walks are
+  safe). Pinned 4-thread and expiring-budget regression tests. Full gate:
+  674 passed / 75 skipped; drills 123 PASS / 0 FAIL.

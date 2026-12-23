@@ -175,3 +175,7 @@ measurably improves and nothing gets worse.
 - TODO: next probe area — redaction under concurrency/thread reuse (same
   Redactor instance shared across threads) and behaviour when the budget
   deadline expires mid-event (partial masking correctness).
+- DONE: concurrency + budget expiry probes (b06c4915).
+- TODO: probe redaction of very long single-token strings (>max_scan) with the
+  token straddling the max_scan boundary, and serializer behaviour for
+  non-UTF-8 surrogate pairs.
