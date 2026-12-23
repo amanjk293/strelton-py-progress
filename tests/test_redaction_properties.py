@@ -193,3 +193,21 @@ def test_finalize_redacts_before_hooks_and_transport() -> None:
     assert token not in str(out)
     assert len(seen) == 1
     assert token not in str(seen)
+
+
+def test_transport_finalizes_events_before_persisting() -> None:
+    import threading
+
+    from strelton.observability import transport as transport_module
+
+    finalizer = transport_module.Transport.__new__(transport_module.Transport)
+    calls: list[dict[str, object]] = []
+    finalizer._finalize = lambda event: (calls.append(event), {**event, "redacted": True})[1]
+    finalizer._finalize_lock = threading.Lock()
+
+    first = finalizer._finalize_one({"token": "raw"})
+    assert first is not None and first["redacted"] is True
+    assert len(calls) == 1
+    second = finalizer._finalize_one(first)
+    assert second == first
+    assert len(calls) == 1
