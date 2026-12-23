@@ -35,3 +35,22 @@ the plain-text guard only exempted lowercase slashed strings. Decision: treat
 `sep`-joined segment sets as plain text when each segment is word-like
 (case-transition ratio <= 0.35), keeping alternating-case tokens masked.
 Coverage went 95/97 -> 97/97 in the arena; real secret patterns stay masked.
+
+## D26 — Keep GIL-hostile work off the capture thread
+The 17-20 ms p99 came from capture-thread work that released the GIL (zlib
+compaction, os.stat per frame): with four worker threads busy redacting, the
+capture thread waited a switch interval to get scheduled again. Fixes chosen
+were the ones that remove or bound that wait:
+- queue compaction in `auto` mode now emits marker+JSON instead of zlib; the
+  C encoder holds the GIL so we never wait for it
+- source lines are cached with a 1 s recheck instead of a stat per frame
+- workers release the interpreter between finalized events and between
+  dequeued events, so capture never inherits a 25-event redaction burst
+Evidence: capture p99 17.3 -> 2.10 ms (repeat) and 1.43 ms (unique) while
+mean fell to 0.43/0.29 ms; sentry is 2.16/0.80 ms.
+
+## D27 — Two perf scenarios, 1000 samples, medians of three runs
+A 300-sample p99 is three data points; the earlier "17 vs 2 ms" claim was
+mostly sampling noise. The arena now runs repeat and unique payloads at 1000
+iterations, three samples each, and reports both rows. Unique payloads exist
+because the redaction cache makes repeated identical events unrepresentative.

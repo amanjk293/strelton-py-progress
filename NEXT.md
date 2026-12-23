@@ -3,13 +3,9 @@
 Mission: `.agent/WORKER.md` (arena, Phase 2 loop). Scores: `/workspace/project/.agent/SCORES.md`.
 
 ## Gap queue (user harm order)
-1. E — p99 17.3 ms vs sentry 2.19 ms while mean is at parity. Transport-side (dry_run clean).
-   Next probe: instrument capture thread around finalize vs `queue.put`, then the worker loop
-   (`_worker`/`_deliver_batch`/`_post_envelope`) looking for long GIL-holding C calls.
-2. E — p99 tail is now the only measured loss; finish attribution work started in STATE.md.
-3. B — `request` field 0% for both; wire request context for the http category.
-4. A/E — perf scenario repeats one message, so the redaction cache flatters it. Add `perf_unique`
-   with unique payloads and report both rows.
+1. E — unique-scenario p99 1.39 vs sentry 0.87 ms (parity in repeat). Next probe: what
+   `set_tag` + tag copy costs per capture, then wire-prepare bursts on worker threads.
+2. B — `request` field 0% for both; wire request context for the http category.
 5. Arena Phase 1 breadth: wire rollbar, bugsnag, honeybadger, elastic-apm, ddtrace, newrelic, otel
    adapters+decoders; framework apps (Django/Flask/FastAPI/Celery/asyncio/Lambda); F reliability; G setup cost.
 

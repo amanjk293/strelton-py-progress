@@ -325,3 +325,23 @@ Commit `2329aea4` (partial PEM masking). Gate green, secret-scan 0 findings.
 Arena privacy: strelton leaks none of 12 planted secrets, masks 10 events, keeps safe text 6/6.
 Sentry leaks 12 and masks nothing. Standing: A tie (97/97, 6.9x smaller wire), B tie (100% each field),
 C win (0 vs 12 leaks), E mixed (p50 3.2x faster, mean parity, p99 17.3 vs 2.2 ms).
+
+## 2026-12-23 (4) — E gap closed to near-parity; latency work committed
+Commit `5181104d`. Gate green (conformance 0 problems, secret-scan 0, loop 3/3).
+
+Root cause of the capture tail: the capture thread was not doing the work, it was waiting to be
+scheduled after GIL-releasing calls (zlib compaction on the enqueue path, os.stat per stack frame)
+while four workers redacted 25-event batches. Fixes: marker+JSON compaction, 1 s source-line cache,
+and interpreter hand-back between finalized and dequeued events.
+
+Arena (1000 samples, median of 3, repeat/unique):
+- p50 0.354/0.242 vs sentry 1.168/0.541 (3.3x/2.2x faster)
+- p99 2.291/1.389 vs 2.260/0.874 (parity in repeat, 0.5 ms behind in unique)
+- mean 0.438/0.279 vs 1.247/0.565 (2.8x/2.0x lower)
+- throughput 2285/3582 vs 802/1769 events/s
+
+Arena itself changed: perf now runs repeat and unique payloads at 1000 iterations
+(300 samples gave a 3-point p99), and E has a scenario column.
+
+Standing vs sentry: A tie (97/97, 6.9x smaller wire), B tie (100%), C win (0 vs 12 leaks),
+E win on p50/mean/throughput, p99 parity-to-slight-loss.
