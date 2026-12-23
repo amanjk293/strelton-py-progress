@@ -229,3 +229,11 @@ python scorecard/run_scorecard.py
   micro-opt worth the risk. Conformance bans ALL docstrings — new tools must
   use an argparse description string instead. Full gate: 665 passed;
   drills 123 PASS / 0 FAIL.
+- POLICY-AWARE BASE64 DECODE (ba138653): decoded-content checks used only the
+  module-level _SECRET_PATTERNS, so secrets matching patterns_add or carrying a
+  custom deny key survived base64. Redactor now builds _decoded_patterns
+  (static + policy patterns + deny-key alternation with [-_\s]? separators) and
+  passes it to _redact_base64_wrapped. Also fixed _BASE64_BLOB lower bound:
+  32-char padded blobs were 30 data chars + '==' and never matched; bound is
+  now {30,8192}. Gotcha: [_-\s] is an invalid char range, use [-_\s].
+  Full gate: 667 passed / 75 skipped; drills 123 PASS / 0 FAIL.

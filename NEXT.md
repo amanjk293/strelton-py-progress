@@ -164,3 +164,6 @@ measurably improves and nothing gets worse.
 - TODO: next hardening probe — policy customization (deny_keys/allow_keys/
   patterns_add) interaction with the new base64 decode step, and confirm
   patterns_add is honoured on decoded content.
+- DONE: policy-aware base64 decode (ba138653).
+- TODO: probe allow_keys precedence inside decoded content (allow-listed keys
+  should suppress masking) and check redaction of nested base64-in-JSON values.
