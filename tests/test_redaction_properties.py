@@ -133,3 +133,18 @@ def test_expired_budget_never_emits_raw_secrets() -> None:
         text = str(out)
         assert "hunter2" not in text
         assert token not in text
+
+
+def test_scan_boundary_does_not_emit_token_prefix() -> None:
+    from strelton.core.redaction import RedactionPolicy, Redactor
+
+    token = "ghp_" + "a" * 36
+    policy = RedactionPolicy(max_scan=48, max_string=4096)
+    for offset in (30, 36, 40):
+        out = Redactor(policy).redact({"body": "x" * offset + token + "TAIL"})["body"]
+        assert token[:12] not in out
+
+
+def test_long_benign_string_is_not_over_masked() -> None:
+    out = redact({"body": "w" * 40000})["body"]
+    assert out.startswith("w" * 100)

@@ -323,6 +323,7 @@ _UUID_BUILD = re.compile(
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
     r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 )
+_TRAILING_RUN = re.compile(r"[A-Za-z0-9_+/=-]{8,}$")
 _VERSION_BUILD = re.compile(r"v?\d+(?:\.\d+){1,3}(?:[-+][A-Za-z0-9.-]+)?")
 _UNSAFE_PATTERN = re.compile(r"\([^)]*[+*][^)]*\)[+*{]|\\[1-9]|\([^)]*\|[^)]*\)[+*{]")
 
@@ -376,6 +377,18 @@ class RedactionPolicy:
     max_items: int = _MAX_ITEMS
     budget_seconds: float = _BUDGET_SECONDS
     enabled: bool = True
+
+
+def _mask_trailing_run(text: str) -> str:
+    match = _TRAILING_RUN.search(text)
+    if match is None:
+        return text
+    run = match.group(0)
+    token_shaped = any(character in "_+/=-" for character in run) or (
+        any(character.isdigit() for character in run)
+        and any(character.isalpha() for character in run)
+    )
+    return text[: match.start()] + _MARKER if token_shaped else text
 
 
 class _Context:
@@ -696,7 +709,7 @@ class Redactor:
                 return text
         scan = text
         if len(scan) > self._policy.max_scan:
-            scan = scan[: self._policy.max_scan]
+            scan = _mask_trailing_run(scan[: self._policy.max_scan])
             context.stats["truncated"] += 1
         if len(scan) < 7:
             return _truncate_string(scan, self._policy.max_string, context)
