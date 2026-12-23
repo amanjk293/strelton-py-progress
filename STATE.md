@@ -412,12 +412,16 @@ Harness work that had to land first (details in DECISIONS D31-D35):
 Standing vs the field (97 swept plants):
 - A capture: strelton 97/97 for 36 KB wire; sentry 97/97 for 172 KB; bugsnag 609 KB;
   honeybadger 300 KB; rollbar 206 KB; otel 110 KB; ddtrace 97 KB; elastic 19 KB.
-- A2 (new, coverage by category): every SDK captures unhandled/thread/async/job/grouped/
-  logging/database/http/privacy/thread/timeout fully. The split is `warning`: strelton and
-  sentry 6/6, all seven competitors 0/6 — they ship only the category name (`'UserWarning'`)
-  and drop the text. `chained`: 6/6 everywhere except rollbar and bugsnag at 1/6.
-  Coverage now refuses a message that is only the exception type, so that 1/6-style
-  false positive (previously the source of honeybadger/ddtrace/otel's 92/97) is gone.
+- A2 (new, coverage by category): every target captures unhandled/thread/async/job/
+  grouped/logging/database/http/privacy/timeout/chained fully. Exactly one category
+  separates the field: `warning` is 6/6 for strelton and sentry and 0/6 for all seven
+  competitors, which ship only the category name (`'UserWarning'`) and drop the text.
+  All seven competitors land on 91/97 for that reason alone.
+- Two decoder bugs were found and fixed while chasing a suspicious 1/6 `chained` score
+  for rollbar and bugsnag: rollbar needed `body.trace_chain` (it decoded as null before),
+  bugsnag needed `exceptions[0]` rather than the deepest cause. Both now decode
+  `RuntimeError / load_profile / depth 3`. Coverage also refuses a message that is only
+  the exception type, which had been gifting a false warning capture to competitors.
 - B debug value: strelton and sentry are the only two at 100% on type, stack, source
   lines, user, breadcrumbs, release and handled flag.
 - C privacy: strelton leaks 0 of 11 planted secrets and masks 10 events. All seven

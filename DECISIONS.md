@@ -166,3 +166,22 @@ What A2 adds, and how it was verified rather than assumed:
 - H is a wiring statement: only strelton and sentry run framework auto-instrumentation in
   this harness. `ddtrace.patch(flask=True)` was added and still produced no error payload
   for that scenario, and the report notes say so.
+
+## D37 — Two decoder bugs were silently under-crediting competitors
+Chained-plant coverage read 1/6 for rollbar and bugsnag while every other target scored
+6/6. That looked like a competitor weakness, so it was probed instead of published:
+- Rollbar sends `body.trace_chain` (a list of traces, oldest cause last) when the
+  exception has a cause. The decoder only read `body.trace`, so *every* chained rollbar
+  event decoded as `(None, None)` — 5 of 6 chained plants were discarded as unparseable.
+- Bugsnag sends `exceptions` ordered raised-first, cause-last. The decoder took
+  `exceptions[-1]` as the primary, so the event's message became the deepest cause
+  ("profile row missing") instead of the raised exception ("load_profile").
+
+Both are fixed: rollbar reads `trace_chain` (falling back to `trace`) and builds the chain
+from every entry; bugsnag uses `exceptions[0]` as primary. Re-probe: both SDKs now decode
+`RuntimeError / load_profile / chain_depth 3` for `chained/load_profile`.
+
+After the fix section A reads rollbar 91/97 and bugsnag 91/97, and every competitor lands
+on the same 91/97 — the missing six are exactly the warnings. The lesson recorded for this
+repo: a category where one competitor suddenly looks worse than its peers is more likely a
+decoder assumption than a product difference; probe the raw payload before writing it down.

@@ -13,10 +13,9 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
 4. **H breadth**: only strelton and sentry currently carry request context on the error
    event in the harness. Next question is whether strelton keeps that parity under
    FastAPI/Starlette and Django (the other two auto-instrumented frameworks it ships).
-5. **Rollbar/bugsnag cause chains**: `chained` is 1/6 for both — their event message is the
-   outer exception's text and the cause chain is not attributable per exception. Worth
-   confirming with a probe that they really drop the chain (and if so, that is a documented
-   differentiator for strelton rather than a harness artifact).
+5. ~~Rollbar/bugsnag cause chains~~ DONE: it was our decoder, not them. Rollbar needs
+   `body.trace_chain`, bugsnag needs `exceptions[0]`. Both now score 6/6 on `chained` and
+   91/97 overall (warnings are their only miss). DECISIONS D37.
 6. **F reliability / G setup cost**: no scored section yet for collector-down, rate limits,
    500s or time-to-first-event. The collector already supports those modes; only the
    scoring is missing.
