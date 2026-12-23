@@ -498,3 +498,17 @@ Gates: full suite 689 passed / 72 skipped / 2 known env failures. Arena rerun wr
 A-G; A unchanged (strelton 97/97, 35 KB), F unchanged from D39 (closed 0.99 s).
 Next candidates in NEXT.md: strelton's ~130 ms facade load inside init; whether to cap retries
 for a reachable collector that keeps returning 500/429.
+
+## Session update — D41 (framework parity, H2)
+- Arena: new `benchmarks/arena/apps/parity_app.py` + `run_http_frameworks()` + section H2
+  (flask, starlette, fastapi, django: events, types, request events, url/method/headers/query).
+- Fixed: ASGI capture now carries `url` + `query_string` (`_context_extra` builds
+  `scheme://host+path`; ASGIMiddleware passes `scope["scheme"]`, WSGI passes `wsgi.url_scheme`).
+- Fixed: django auto-install connects `got_request_exception` at install time, so capture works
+  without `get_wsgi_application()` (also fixed `test_django_orm_real`).
+- Fixed: django factory wrapper passes `auto=True`, killing the duplicate `type: request` event.
+- Tests: `tests/test_framework_request_context.py` (3 new). django ORM test now order-independent
+  (conformance settings gained a sqlite DATABASES); bottle verify test skips when bottle absent.
+- Full suite: 692 passed, 74 skipped, 0 failed. Arena H2: 4/4 frameworks green; section G
+  strelton import 12 ms, first event 171 ms, process 193 ms, 1.3 MB own / 2.1 MB deps / 7 dists.
+- Next: extend the parity probe to the frameworks the arena never exercises (NEXT item 10).

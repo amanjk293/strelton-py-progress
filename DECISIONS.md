@@ -293,3 +293,41 @@ Left alone deliberately: strelton's ~130 ms of module loading inside `init` (48 
 first capture, not remove it, and the patterns are the redaction quality that section A and the
 leak tests measure. Recorded in NEXT.md as a possible separate change.
 New regression test: `test_close_does_not_wait_out_the_worker_poll` (close under 150 ms).
+
+## D41 — Section H2 (framework parity) and three real gaps it found
+Section H only ever measured flask, because that was the one framework the harness served.
+The SDK ships auto-instrumentation for django, flask, fastapi and starlette, so "does it keep
+request context everywhere" was an open claim. Added `benchmarks/arena/apps/parity_app.py`, one
+process per framework (env `ARENA_FRAMEWORK`), each raising the same `ValueError` at
+`/orders/48213?expand=items&currency=EUR` with an `X-Request-Id`, and section H2 reports events,
+event types, request events, and whether url/method/headers/query survived, per framework.
+Starlette and FastAPI are driven by hand-written ASGI scopes; Django goes through
+`get_wsgi_application()` behind a hand-written WSGI call, which is the real deployment path.
+
+Three defects, all invisible from flask:
+
+1. ASGI capture lost the url and the query. `_context_extra()` (the contextvar path that ASGI
+   errors use) built method/path/route/headers/query but never `url` or `query_string`, while
+   `_request_fields()` (the real-request-object path flask uses) builds both. That is the same
+   class of bug D28 fixed on the WSGI side, left behind on the ASGI side. `_context_extra` now
+   builds `scheme://host+path` from the context, and `ASGIMiddleware` puts `scope["scheme"]`
+   into the request context so an https app reports https (WSGI passes `wsgi.url_scheme`).
+2. Django captured nothing unless the app was built through `get_wsgi_application()`. The
+   auto-installer only wrapped the two factory functions and called `install_django()` inside
+   that wrapper, so the `got_request_exception` receiver was never connected for management
+   commands, test clients, or any app the project had already constructed. `install_django()`
+   now runs at install time; dedupe (`__strelton_captured__`) already made the double wiring
+   safe. This also fixed the long-standing `test_django_orm_real` failure.
+3. Django emitted the duplicate `type: request` event per error again. D29's fix gates request
+   events on `auto=True`; flask, fastapi and starlette pass it, the django factory wrapper did
+   not, so its middleware fell back to "explicit handler ⇒ emit". One line, `auto=True`.
+
+Side effect worth recording: the query is scrubbed to `key=<redacted>` by design (D28), so H2
+proves the *keys* survive and the values never leave the process. That is deliberate, not a gap.
+
+H2 after the fixes: four frameworks, one event each, `ValueError`, url/method/headers/query all
+present, exit 0. Regression tests: `tests/test_framework_request_context.py` (ASGI context url
+and query, django signal connected without a wsgi application, django factory marked auto).
+Also made the django ORM test order-independent by giving the settings the conformance test
+configures a real sqlite database, and skipped the bottle verify stage when bottle is absent.
+Full suite: 692 passed, 74 skipped, 0 failed.

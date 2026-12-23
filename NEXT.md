@@ -10,9 +10,11 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
 3. ~~Warning capture visibility~~ DONE: section A2 (coverage by category) shows strelton
    and sentry 6/6 on `warning` and every competitor 0/6 — they ship only `'UserWarning'`.
    Coverage no longer counts a type-only message as a capture.
-4. **H breadth**: only strelton and sentry currently carry request context on the error
-   event in the harness. Next question is whether strelton keeps that parity under
-   FastAPI/Starlette and Django (the other two auto-instrumented frameworks it ships).
+4. ~~H breadth~~ DONE (D41): section H2 drives flask, starlette, fastapi and django.
+   It found three real defects — ASGI capture had no url/query_string, django only
+   captured when the app was built through `get_wsgi_application()`, and the django
+   factory emitted the duplicate request event (missing `auto=True`). All fixed; H2
+   now shows one `ValueError` per framework with url/method/headers/query, exit 0.
 5. ~~Rollbar/bugsnag cause chains~~ DONE: it was our decoder, not them. Rollbar needs
    `body.trace_chain`, bugsnag needs `exceptions[0]`. Both now score 6/6 on `chained` and
    91/97 overall (warnings are their only miss). DECISIONS D37.
@@ -24,10 +26,19 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
    returning 500/429 keeps strelton retrying for the caller's whole flush budget (10 s in
    the arena, 2.5 s at exit). Decide whether to cap it with a wall-clock retry window
    separate from the flush deadline.
-8. **G setup cost**: time-to-first-event and install size per target are still unscored.
+8. ~~G setup cost~~ DONE (D40): section G scores cold import, spawn→first event, spawn→exit,
+   own MB, deps MB and dist count. Strelton first on import and footprint, second on process.
 9. **Wire-size shape**: strelton's 36 KB vs elastic's 19 KB for the same 97 events. Check
    whether the extra 15 KB is source-line pre/post context that users actually want, and
    whether compression level is the better trade than dropping data.
+
+10. **NEW: audit the remaining integration modules for the same class of gap** H2 found the
+    django/ASGI capture gaps by *running* each framework end to end. No such probe exists for
+    bottle, falcon, quart, litestar, aiohttp, tornado, sanic, cherrypy, pyramid, hug, robyn,
+    blacksheep, reflex (registered installers in `integrations/frameworks_auto.py` that the
+    arena never exercises), nor for celery, sqlalchemy, mcp, data_apps, verify, otel_bridge.
+    Install the missing frameworks in the project venv, extend `PARITY_FRAMEWORKS`, and expect
+    more `_context_extra` vs `_request_fields` asymmetries.
 
 ## Parked / needs a decision
 - newrelic: to score it fairly someone must emulate the New Relic connect handshake
@@ -42,9 +53,9 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
   keep only if numbers improve and nothing else drops -> gate -> commit
   STATE.md/NEXT.md/DECISIONS.md.
 
-9. **Strelton init is ~130 ms of module loading** (48 dataclasses, 42 redaction regexes). Cold
+10. **Strelton init is ~130 ms of module loading** (48 dataclasses, 42 redaction regexes). Cold
    `import strelton` is 15 ms because the facade loads in `init()`. Lazy imports only move the
    cost to first capture, so the real option is cheaper compilation (fewer/simpler patterns,
    `__slots__` classes). Section G shows bugsnag at 87 ms first event vs strelton 169 ms.
-10. **deps footprint**: strelton 7 distributions / 2.1 MB against otel 29 / 9.4 MB and ddtrace
+11. **deps footprint**: strelton 7 distributions / 2.1 MB against otel 29 / 9.4 MB and ddtrace
     29.5 MB own. Worth re-checking after any dependency change so the lead stays real.
