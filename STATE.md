@@ -82,3 +82,8 @@ python scorecard/run_scorecard.py
 - Version audit: repo latest is 1.6.7 (package pyproject, __init__, drillkit
   agree). Workspace pyproject 1.5.8 is the separate strelton-workspace meta
   version. Corrected my benchmark doc 1.6.8 -> 1.6.7 (4d190686).
+- Gate sweep (test harder): bench_gate ok=true failures=[] (capture p50
+  0.105ms, 33.5k/s, rss growth 0.33MB); release_quality_gate PASS (zero-loss,
+  backpressure accounting, privacy leakage 17 passed, crash-restart 12 passed);
+  items_audit 173/173 done 0 problems; edge_catalog 54 rows/0 problems;
+  repo-wide ruff clean. ultimate_loop 3 cycles running (/tmp/ultimate3.log).

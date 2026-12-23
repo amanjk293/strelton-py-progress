@@ -48,3 +48,7 @@ measurably improves and nothing gets worse.
 - DONE: version metadata audit + doc correction (4d190686).
 - TODO: test harder — run tools/bench_gate.py and tools/release_quality_gate.py;
   investigate any failure they surface.
+- DONE: bench_gate + release_quality_gate + items_audit + edge_catalog all pass.
+- TODO: confirm ultimate_loop; then add distinctive prefixed families: Vault
+  (hvs./hvb.), Doppler (dp.pt.), Postman (PMAK-), PlanetScale (pscale_tkn_),
+  Supabase (sbp_).
