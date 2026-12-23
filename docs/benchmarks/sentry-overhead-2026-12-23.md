@@ -1,6 +1,6 @@
 # Capture-overhead comparison: Strelton vs Sentry Python SDK
 
-Date: 2026-12-23. Strelton 1.6.8 (development workspace). Sentry Python SDK
+Date: 2026-12-23. Strelton 1.6.7. Sentry Python SDK
 3.1.0. Measured on a single Linux container (Python 3.13), one machine, warm
 interpreter.
 
