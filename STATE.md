@@ -109,3 +109,6 @@ python scorecard/run_scorecard.py
   monkey-<32hex> (would leak without the Mailgun lookbehind). Pushed 1a5e09fd.
 - Added idempotency invariant test: redact(redact(x)) == redact(x) over all
   secret families and nested structures. Pushed 9f31f0e6 (51 redaction tests).
+- Added ReDoS guard: ~3.7KB adversarial prefix runs redact in ~10ms; a 200KB
+  string truncates via the 4096-char _MAX_STRING cap and still drops the
+  secret. No catastrophic backtracking. Pushed b5a6a985 (52 redaction tests).

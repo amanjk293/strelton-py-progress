@@ -77,3 +77,6 @@ measurably improves and nothing gets worse.
 - TODO: add a ReDoS/perf guard test: redact ~200KB adversarial prefix runs
   (key-/sk-/hvs./atlasv1. repeated) within a <2s budget, asserting no
   catastrophic backtracking and no leak.
+- DONE: ReDoS/perf guard (b5a6a985); also documented the 4096-char string cap.
+- TODO: full pytest round 4 (/tmp/full_pytest4.log) to confirm no regression
+  (~523 passed, only known sigint flake).
