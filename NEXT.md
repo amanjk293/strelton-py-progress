@@ -67,3 +67,6 @@ measurably improves and nothing gets worse.
 - DONE: DO/Terraform/Pulumi/Mailgun/Twilio families (d2725544).
 - TODO: re-run bench_gate to confirm the larger regex + 'SK' guard did not
   regress hot-path p50; extend lookalike test to the new families.
+- DONE: post-growth bench_gate confirms no regression.
+- TODO: extend lookalike/truncated test to DO/Terraform/Pulumi/Mailgun/Twilio
+  (monkey-, pul-, key- short, SK without 32 hex, dop_v1_ short, atlasv1. short).

@@ -102,3 +102,6 @@ python scorecard/run_scorecard.py
   (key-) and Twilio (SK+32hex) redaction, anchored/lookbehind so 'monkey-' and
   similar words are safe. Pushed d2725544. Gates: drill PASS, 50 tests, ruff,
   conformance, secret-scan, claims green.
+- Re-ran bench_gate after regex growth: ok=True, no failures, capture p50
+  0.109ms (vs 0.105 earlier; within noise), p99 0.192ms, rss growth 0.18MB.
+  Larger alternation + 'SK' guard did not regress the hot path.
