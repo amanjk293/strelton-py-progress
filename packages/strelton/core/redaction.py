@@ -619,6 +619,8 @@ class Redactor:
             return self._string(value, context)
         if isinstance(value, (bytes, bytearray)):
             return {"__type__": type(value).__name__, "length": len(value)}
+        if isinstance(value, memoryview):
+            return {"__type__": "memoryview", "length": value.nbytes}
         if depth > self._policy.max_depth:
             context.stats["truncated"] += 1
             return _MARKER

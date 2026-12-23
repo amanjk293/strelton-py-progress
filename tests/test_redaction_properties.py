@@ -148,3 +148,11 @@ def test_scan_boundary_does_not_emit_token_prefix() -> None:
 def test_long_benign_string_is_not_over_masked() -> None:
     out = redact({"body": "w" * 40000})["body"]
     assert out.startswith("w" * 100)
+
+
+def test_buffer_inputs_never_expose_secret_contents() -> None:
+    token = b"ghp_" + b"a" * 36
+    for value in (token, bytearray(token), memoryview(token)):
+        out = redact({"body": value})
+        assert "ghp_" not in str(out)
+        assert out["body"]["length"] == len(token)
