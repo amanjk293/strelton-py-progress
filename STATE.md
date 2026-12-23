@@ -220,3 +220,12 @@ python scorecard/run_scorecard.py
   crash-free and idempotent; worst double-pass 2 ms. Pinned a seeded 200-case
   version as test_hostile_text_does_not_crash_and_is_idempotent. Full gate:
   665 passed / 75 skipped; drills 123 PASS / 0 FAIL.
+- SENTRY-SDK COMPARISON (02940ff1): new tools/bench_vs_sentry.py runs the same
+  capture_exception workload against both SDKs (discarding transport) and
+  prints p50/p95/p99/mean + events/sec JSON; skips sentry half if absent.
+  Measured: strelton 0.125 ms mean / 7970 evt/s vs sentry-sdk 3.1.0 0.120 ms /
+  8298 evt/s (parity, and strelton also redacts every payload). Profiled
+  capture path: _walk/_collect_sensitive/_string_value dominate; no safe
+  micro-opt worth the risk. Conformance bans ALL docstrings — new tools must
+  use an argparse description string instead. Full gate: 665 passed;
+  drills 123 PASS / 0 FAIL.

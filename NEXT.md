@@ -160,3 +160,7 @@ measurably improves and nothing gets worse.
 - DONE: redaction hostile-input fuzz (e062d4be).
 - TODO: capture-overhead comparison against sentry-sdk (install into a scratch
   venv; compare capture latency/throughput with a discarding transport).
+- DONE: sentry-sdk capture-overhead comparison + committed tool (02940ff1).
+- TODO: next hardening probe — policy customization (deny_keys/allow_keys/
+  patterns_add) interaction with the new base64 decode step, and confirm
+  patterns_add is honoured on decoded content.
