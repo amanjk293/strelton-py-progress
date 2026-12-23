@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import base64
+
 import pytest
 from test_redaction_provider_tokens import (
     JSON_SECRET_PAYLOADS,
@@ -18,6 +20,7 @@ PLAIN_SAMPLES = [
     "Authorization: Bearer abcdef1234567890",
     "card 4111 1111 1111 1111",
     "ssh deploy@10.0.0.5 port 22",
+    "blob " + base64.b64encode(b"user:ghp_" + b"a" * 36).decode(),
 ]
 
 ALL_SAMPLES = [

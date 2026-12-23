@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import base64
+import binascii
 import hashlib
 import ipaddress
 import math
@@ -185,6 +187,22 @@ _JSON_SECRET_VALUE = re.compile(
     r"authorization|cookie|session)s?(?![A-Za-z])[^\"]*)\"\s*:\s*)"
     r"\"(?:[^\"\\]|\\.)*\"",
     re.I,
+)
+_BASE64_BLOB = re.compile(
+    r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{32,8192}={0,2}(?![A-Za-z0-9+/=])"
+)
+_SECRET_PATTERNS = (
+    _PRIVATE_KEY,
+    _JWT,
+    _GITHUB,
+    _AWS,
+    _SLACK,
+    _STRIPE,
+    _GOOGLE,
+    _PLATFORM_TOKENS,
+    _TELEGRAM,
+    _KEY_VALUE,
+    _JSON_SECRET_VALUE,
 )
 _SENSITIVE_SOURCES = (
     "frames",
@@ -787,6 +805,8 @@ class Redactor:
             scan = _replace(scan, pattern, replacement, context)
         if "://" in scan and "@" in scan:
             scan = _redact_userinfo(scan, context)
+        if len(scan) >= 32:
+            scan = _redact_base64_wrapped(scan, context)
         if (
             digit_count >= 9
             and _NINE_DIGITS.search(scan.translate(_NON_DIGIT_SEPARATORS)) is not None
@@ -974,6 +994,30 @@ def _redact_userinfo(text: str, context: _Context) -> str:
     pieces.append(text[last:])
     context.stats["patterns"] += changed
     return "".join(pieces)
+
+
+def _redact_base64_wrapped(text: str, context: _Context) -> str:
+    attempts = 0
+
+    def swap(match: re.Match[str]) -> str:
+        nonlocal attempts
+        if attempts >= 8:
+            return match.group(0)
+        attempts += 1
+        blob = match.group(0)
+        try:
+            raw = base64.b64decode(blob + "=" * (-len(blob) % 4), validate=True)
+            decoded = raw.decode("utf-8")
+        except (binascii.Error, ValueError):
+            return blob
+        if not decoded.isprintable():
+            return blob
+        if any(pattern.search(decoded) for pattern in _SECRET_PATTERNS):
+            context.stats["patterns"] += 1
+            return _MARKER
+        return blob
+
+    return _BASE64_BLOB.sub(swap, text)
 
 
 def _ip_replacement(mode: str) -> Callable[[str], str]:

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import base64
+
 import pytest
 
 from strelton.redaction import redact
@@ -127,3 +129,17 @@ def test_presigned_url_signatures_are_masked(name: str) -> None:
     assert "abc123def456" not in body
     assert "[Filtered]" in body
     assert body.startswith("https://")
+
+
+def test_base64_wrapped_secret_is_masked() -> None:
+    blob = base64.b64encode(("user:ghp_" + "a" * 36).encode()).decode()
+    body = redact({"body": f"payload {blob} end"})["body"]
+    assert blob not in body
+    assert "[Filtered]" in body
+
+
+def test_base64_url_credentials_are_masked() -> None:
+    inner = b"postgres://svc:hunter2@db:5432/app?sslmode=require"
+    blob = base64.b64encode(inner).decode()
+    body = redact({"body": f"dsn {blob} end"})["body"]
+    assert blob not in body
