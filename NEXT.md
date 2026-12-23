@@ -106,3 +106,6 @@ measurably improves and nothing gets worse.
 - TODO: add a "testing gotcha" note to AGENTS.md: background shell jobs ignore
   SIGINT (SIG_IGN survives exec); run full pytest in the foreground or reset
   SIGINT in child scripts.
+- DONE: AGENTS.md gotchas (75e57abd).
+- TODO: run the canonical gate `bash tools/verify.sh` in the foreground at the
+  tip (conformance, ruff, mypy, full pytest) and confirm PASS.

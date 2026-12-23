@@ -146,3 +146,6 @@ python scorecard/run_scorecard.py
   items_audit 173/173; edge_catalog 54 rows/0 problems; ultimate_loop passed
   3 cycles. Ad-hoc benchmark artifacts (docs/benchmarks.*) were reverted, not
   committed (machine-local history).
+- Added testing gotchas to AGENTS.md (75e57abd): background jobs inherit
+  SIG_IGN (affects signal-flush tests) and README must be byte-identical in
+  packages/strelton/. Conformance 429/0, claims ok, secret-scan 0.
