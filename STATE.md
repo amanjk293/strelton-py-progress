@@ -23,3 +23,10 @@ sentry-sdk on a measured scorecard.
 python3 -m venv .venv && . .venv/bin/activate && pip install -e '.[dev]'
 python -m pytest -q
 python scorecard/run_scorecard.py
+
+## Real repo work - strelton/py (branch redaction/platform-tokens, pushed)
+- Added platform-token redaction: glpat-, npm_, SG.*.*, sk-ant-, hf_ in
+  packages/strelton/core/redaction.py; wired into the structural fast path.
+- Extended tests/test_redaction_corpus.py; CHANGELOG entry.
+- Verified: redaction drill PASS; 52 regression tests pass; ruff, conformance and
+  secret-scan green. Pushed to amanjk293/strelton-py-progress @ aa4ffd5e.

@@ -10,3 +10,8 @@ measurably improves and nothing gets worse.
 3. Breadcrumbs/spans/logs/metrics: add span + structured log capture, compare parity.
 4. Web UI + local server: minimal event viewer over MemoryTransport/FileTransport.
 5. Docs: per-integration quickstarts; DSN-less local mode explained.
+
+## Real repo next
+- Run full `bash tools/verify.sh` (mypy gate) on redaction/platform-tokens.
+- Add the new token families to tools/drills/redaction_drill.py vectors.
+- Evaluate OpenAI/Telegram token families with a false-positive review first.
