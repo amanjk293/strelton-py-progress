@@ -118,3 +118,7 @@ python scorecard/run_scorecard.py
 - release_quality_gate re-run post-change: PASS (privacy_leakage 19 passed,
   zero-loss/backpressure/accounting balanced, soak/doctor pass).
 - fuzz_loop 10 iterations passed (seeds 20261213..20261222, 9 tests each).
+- Added README "Privacy and Redaction" section + TOC entry (fda8653d). The
+  packaged packages/strelton/README.md must stay byte-identical or tools/claims
+  fails ("must match README.md"); copied and re-checked: claims ok, secret-scan
+  0, conformance 429/0.

@@ -8,3 +8,5 @@
   families, webhooks, structural key/value, entropy and PII rules all have
   positive + false-positive tests. Freeze new families unless a distinct
   high-value one appears; shift to hardening invariants (idempotency, perf).
+- 2026-12-23: README edits must be mirrored to packages/strelton/README.md;
+  tools/claims.py enforces byte-equality between the two.

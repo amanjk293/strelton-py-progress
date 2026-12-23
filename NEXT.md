@@ -86,3 +86,6 @@ measurably improves and nothing gets worse.
 - DONE: release gate re-run + fuzz_loop 10 iters, all pass.
 - TODO: add a concise "Redaction coverage" summary to README listing the token
   families so users can see what is scrubbed (docs value; must pass secret-scan).
+- DONE: README Privacy section + packaged mirror (fda8653d).
+- TODO: add a threaded stress test (8 threads x ~200 captures of secret-bearing
+  events) asserting zero secret leaks, balanced accounting, no exceptions.
