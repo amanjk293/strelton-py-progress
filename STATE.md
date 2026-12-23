@@ -79,3 +79,6 @@ python scorecard/run_scorecard.py
 - Full pytest round 3 running (/tmp/full_pytest3.log).
 - Full pytest round 3: 522 passed, 75 skipped, 1 failed = only the known
   pre-existing test_sigint flake. No regression from redaction/docs work.
+- Version audit: repo latest is 1.6.7 (package pyproject, __init__, drillkit
+  agree). Workspace pyproject 1.5.8 is the separate strelton-workspace meta
+  version. Corrected my benchmark doc 1.6.8 -> 1.6.7 (4d190686).

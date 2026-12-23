@@ -45,3 +45,6 @@ measurably improves and nothing gets worse.
 - TODO: confirm round-3 full pytest; then investigate 10-worker message p99 tail.
 - TODO: investigate why strelton.__version__ reports 1.6.7 while repo is 1.6.8
   (possible stale fallback); fix if it is a metadata bug, with a guard test.
+- DONE: version metadata audit + doc correction (4d190686).
+- TODO: test harder — run tools/bench_gate.py and tools/release_quality_gate.py;
+  investigate any failure they surface.

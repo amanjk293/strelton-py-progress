@@ -1,0 +1,6 @@
+- 2026-12-23: 10-worker message p99 tail (11ms) is documented in the benchmark
+  doc but I am not deep-profiling it now: p50 is unaffected and it stays ~3x
+  below sentry's 31.8ms p99. Revisit only if it grows or approaches baseline.
+- 2026-12-23: Do not "fix" strelton-workspace pyproject 1.5.8 to 1.6.7; it is a
+  separate monorepo meta-version. The SDK version lives in the package
+  pyproject/__init__ (1.6.7). Changing it could break release tooling.
