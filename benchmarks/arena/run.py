@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import contextlib
 import importlib.util
 import json
@@ -18,6 +19,7 @@ from typing import Any, Optional
 from benchmarks.arena import collector as arena_collector
 from benchmarks.arena import decode as arena_decode
 from benchmarks.arena import workload
+from benchmarks.arena.apps import parity_app
 
 ROOT = Path(__file__).resolve().parents[2]
 ARENA = ROOT / "benchmarks" / "arena"
@@ -424,6 +426,19 @@ PARITY_FRAMEWORKS = (
 )
 
 
+def _wire_has_secret(records: list[dict[str, Any]]) -> bool:
+    needle = parity_app.SECRET.encode()
+    return any(
+        needle in base64.b64decode(record["body_b64"]) for record in records
+    )
+
+
+def _leak_mark(leaked: Any) -> str:
+    if leaked is None:
+        return "n/a"
+    return "LEAKED" if leaked else "clean"
+
+
 def _route_shape(request: dict[str, Any]) -> str:
     route = str(request.get("route") or "")
     path = str(request.get("path") or "")
@@ -475,6 +490,7 @@ def run_http_frameworks(
             "headers": bool(request.get("headers")),
             "query_string": bool(request.get("query_string")),
             "route": _route_shape(request),
+            "secret": _wire_has_secret(collector.records()),
         }
     return outcome
 
@@ -665,7 +681,13 @@ def debug_value(result: RunResult) -> dict[str, Any]:
 
 def privacy(result: RunResult) -> dict[str, Any]:
     texts = [
-        str(event.get("message") or "") + " " + json.dumps(event.get("extra") or {})
+        str(event.get("message") or "")
+        + " "
+        + json.dumps(event.get("extra") or {})
+        + " "
+        + json.dumps(event.get("request") or {})
+        + " "
+        + json.dumps(event.get("contexts") or {})
         for event in result.events
     ]
     blob = "\n".join(texts)
@@ -925,13 +947,13 @@ def report(
     lines.append("")
     lines.append("## H2. request context parity across strelton's auto-instrumented frameworks")
     lines.append("")
-    lines.append("| framework | events | types | request events | url | method | headers | query | route | exit | error |")
-    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+    lines.append("| framework | events | types | request events | url | method | headers | query | route | secret | exit | error |")
+    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
     for framework, info in frameworks.items():
         if not info or "exit_code" not in info:
             reason = (info or {}).get("error", "") or "n/a"
             lines.append(
-                f"| {framework} | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | "
+                f"| {framework} | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | "
                 f"{reason[:60]} |"
             )
             continue
@@ -943,7 +965,8 @@ def report(
             f"| {framework} | {info['events']} | {', '.join(info['types'])} | "
             f"{info['request_events']} | {mark2(info['url'])} | {mark2(info['method'])} | "
             f"{mark2(info['headers'])} | {mark2(info['query_string'])} | "
-            f"{info.get('route') or 'n/a'} | {info['exit_code']} | {info['error'] or 'none'} |"
+            f"{info.get('route') or 'n/a'} | {_leak_mark(info.get('secret'))} | "
+            f"{info['exit_code']} | {info['error'] or 'none'} |"
         )
     lines.append("")
     lines.append("## notes")
@@ -954,6 +977,11 @@ def report(
         "bugsnag, honeybadger, elastic, ddtrace and otel are driven through their "
         "manual/explicit capture API here, so their 0 is a statement about the harness "
         "wiring, not about production behaviour with their framework integrations installed."
+    )
+    lines.append(
+        "- H2 `secret` plants one token in the query string (`token=...`) and one in a header "
+        "outside the allow-list (`X-Api-Key`) and greps the uploaded bytes for either. "
+        "`clean` means neither value left the process in clear."
     )
     lines.append(
         "- H2 `route` is what strelton puts in `request.route` / `transaction`. A template "

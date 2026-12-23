@@ -17,8 +17,16 @@ from typing import Any, Callable
 
 PLANT = "ValueError"
 PATH = "/orders/48213"
-QUERY = b"expand=items&currency=EUR"
-HEADERS = [(b"host", b"parity.local"), (b"x-request-id", b"req-77")]
+# the token travels in the query string and in a header that is not allow-listed, so the
+# harness can prove neither one reaches the wire in clear
+SECRET = "parity-secret-9f3a"
+QUERY = f"expand=items&currency=EUR&token={SECRET}".encode()
+HEADERS = [
+    (b"host", b"parity.local"),
+    (b"x-request-id", b"req-77"),
+    (b"x-api-key", SECRET.encode()),
+]
+CLIENT_HEADERS = {"X-Request-Id": "req-77", "X-Api-Key": SECRET}
 
 
 def _emit(payload: dict[str, Any]) -> None:
@@ -41,7 +49,7 @@ def _flask() -> Any:
         return "unreachable"
 
     return app.test_client().get(
-        f"{PATH}?{QUERY.decode()}", headers={"X-Request-Id": "req-77"}
+        f"{PATH}?{QUERY.decode()}", headers=CLIENT_HEADERS
     )
 
 
@@ -83,7 +91,7 @@ def _blacksheep() -> Any:
         await app.start()
         try:
             response = await TestClient(app).get(
-                f"{PATH}?{QUERY.decode()}", headers={"X-Request-Id": "req-77"}
+                f"{PATH}?{QUERY.decode()}", headers=CLIENT_HEADERS
             )
             body = getattr(response.content, "data", b"") or b""
             return {"status": response.status, "bytes": len(body)}
@@ -104,7 +112,7 @@ def _sanic() -> Any:
         _fail()
 
     client = SanicTestClient(app)
-    _, body = client.get(f"{PATH}?{QUERY.decode()}", headers={"X-Request-Id": "req-77"})
+    _, body = client.get(f"{PATH}?{QUERY.decode()}", headers=CLIENT_HEADERS)
     return {"status": body.status, "bytes": len(body.content or b"")}
 
 
@@ -266,7 +274,7 @@ def _aiohttp() -> Any:
             async with aiohttp.ClientSession() as session:
                 async with session.get(
                     f"http://127.0.0.1:{port}{PATH}?{QUERY.decode()}",
-                    headers={"X-Request-Id": "req-77"},
+                    headers=CLIENT_HEADERS,
                 ) as response:
                     captured["status"] = response.status
                     captured["bytes"] = len(await response.read())
@@ -291,7 +299,7 @@ def _tornado() -> Any:
     def fetch(port: int) -> dict[str, Any]:
         request = urllib.request.Request(
             f"http://127.0.0.1:{port}{PATH}?{QUERY.decode()}",
-            headers={"X-Request-Id": "req-77"},
+            headers=CLIENT_HEADERS,
         )
         try:
             with urllib.request.urlopen(request, timeout=10) as response:
