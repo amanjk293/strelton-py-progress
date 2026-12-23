@@ -85,3 +85,16 @@ def test_hostile_text_does_not_crash_and_is_idempotent() -> None:
         once = redact({"body": text})["body"]
         assert isinstance(once, str)
         assert redact({"body": once})["body"] == once
+
+
+def test_exotic_containers_are_masked() -> None:
+    token = "ghp_" + "a" * 36
+    for value in (
+        {token},
+        frozenset({token}),
+        (token, "plain"),
+        [{"nested": token}],
+        {(token,): 1},
+        {b"k": token},
+    ):
+        assert token not in str(redact({"body": value}))

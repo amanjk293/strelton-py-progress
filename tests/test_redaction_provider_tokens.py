@@ -193,3 +193,11 @@ def test_colliding_masked_keys_are_both_kept() -> None:
 def test_ordinary_mapping_keys_survive() -> None:
     payload = {"request_id": "abc123", "level": "error", "frames": [{"method": "GET"}]}
     assert redact(payload) == payload
+
+
+def test_value_safe_keys_do_not_bypass_secret_scanning() -> None:
+    from strelton.core.redaction import _VALUE_SAFE_KEYS
+
+    token = "ghp_" + "a" * 36
+    for key in sorted(_VALUE_SAFE_KEYS):
+        assert token not in str(redact({key: token})), key
