@@ -129,3 +129,56 @@ def test_request_fields_rebuild_path_and_url_for_mount_relative_requests():
     assert request["query_string"] == "expand=<redacted>&currency=<redacted>"
     assert request["headers"]["host"] == "parity.local"
     assert fields["transaction"] == "GET /orders/<order_id>"
+
+
+class _AbsoluteUrl:
+    def __init__(self, value: str) -> None:
+        self._value = value
+
+    def __str__(self) -> str:
+        return self._value
+
+
+class _UrlObjectRequest:
+    """aiohttp hands the SDK a yarl.URL rather than a str."""
+
+    method = "GET"
+    path = "/orders/48213"
+    query_string = "expand=items"
+    url = _AbsoluteUrl("http://127.0.0.1:8080/orders/48213?expand=items")
+    scheme = "http"
+    content_length = 0
+    content_type = ""
+    headers = {"Host": "127.0.0.1:8080"}
+
+
+class _HostOnlyRequest:
+    """tornado exposes host/path/query but no absolute url."""
+
+    method = "GET"
+    path = "/orders/48213"
+    query = "expand=items"
+    host = "parity.local"
+    content_length = 0
+    content_type = ""
+    headers = {"Host": "parity.local", "X-Forwarded-Proto": "https"}
+
+    def __iter__(self) -> Any:
+        return iter(self.headers.items())
+
+
+def test_request_fields_accept_url_objects():
+    from strelton.integrations.frameworks import _request_fields
+
+    fields = _request_fields(_UrlObjectRequest())
+    assert fields["request"]["url"] == "http://127.0.0.1:8080/orders/48213?expand=<redacted>"
+
+
+def test_request_fields_compose_url_from_host_and_forwarded_proto():
+    from strelton.integrations.frameworks import _request_fields
+
+    fields = _request_fields(_HostOnlyRequest())
+    request = fields["request"]
+    assert request["url"] == "https://parity.local/orders/48213?expand=<redacted>"
+    assert request["query_string"] == "expand=<redacted>"
+    assert request["path"] == "/orders/48213"

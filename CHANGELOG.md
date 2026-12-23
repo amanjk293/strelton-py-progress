@@ -10,6 +10,12 @@ Entries are newest first and describe work landed in this repository.
 
 ### Fixed
 
+- auto-installed native and ASGI middleware (aiohttp, sanic, blacksheep, robyn,
+  reflex) no longer emits a `type: request` event per request unless request
+  events are enabled, matching the WSGI/ASGI middleware behaviour.
+- request context accepts url objects (aiohttp's `yarl.URL`) and composes the
+  url from `host` + `x-forwarded-proto` when a framework exposes no absolute
+  url (tornado), so those frameworks report the same request shape as the rest.
 - exception events list chained exceptions in Sentry's order: the raised
   exception is last in `exception.values` and `root_cause` points at the
   first cause, so Sentry-compatible backends show the error the app raised.

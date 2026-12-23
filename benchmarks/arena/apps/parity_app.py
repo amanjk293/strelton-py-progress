@@ -1,8 +1,9 @@
 """Request-context parity probe for strelton across the frameworks it auto-instruments.
 
-Needs flask, starlette, fastapi and django in the running interpreter; bottle,
-cherrypy, falcon and pyramid are covered when installed (the runner reports the
-rest as "not installed").
+Needs flask, starlette, fastapi and django in the running interpreter. bottle,
+cherrypy, falcon, pyramid, aiohttp and tornado are covered when installed (the
+runner reports anything missing as "not installed"). The native-server probes
+drive a real socket on 127.0.0.1.
 """
 
 from __future__ import annotations
@@ -182,6 +183,72 @@ def _pyramid() -> Any:
         return _wsgi_call(config.make_wsgi_app())
 
 
+def _aiohttp() -> Any:
+    import aiohttp
+    from aiohttp import web
+
+    async def handler(request: Any) -> Any:
+        _fail()
+
+    async def drive() -> dict[str, Any]:
+        app = web.Application()
+        app.router.add_get("/orders/{order_id}", handler)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+        captured: dict[str, Any] = {}
+        try:
+            async with aiohttp.ClientSession() as session:
+                async with session.get(
+                    f"http://127.0.0.1:{port}{PATH}?{QUERY.decode()}",
+                    headers={"X-Request-Id": "req-77"},
+                ) as response:
+                    captured["status"] = response.status
+                    captured["bytes"] = len(await response.read())
+        finally:
+            await runner.cleanup()
+        return captured
+
+    return asyncio.run(drive())
+
+
+def _tornado() -> Any:
+    import asyncio
+    import urllib.error
+    import urllib.request
+
+    import tornado.web
+
+    class Orders(tornado.web.RequestHandler):
+        def get(self, order_id: str) -> None:
+            _fail()
+
+    def fetch(port: int) -> dict[str, Any]:
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{port}{PATH}?{QUERY.decode()}",
+            headers={"X-Request-Id": "req-77"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=10) as response:
+                return {"status": response.status, "bytes": len(response.read())}
+        except urllib.error.HTTPError as exc:
+            return {"status": exc.code, "bytes": len(exc.read())}
+
+    async def drive() -> dict[str, Any]:
+        app = tornado.web.Application([(r"/orders/([^/]+)", Orders)])
+        server = app.listen(0, address="127.0.0.1")
+        sockets = getattr(server, "_sockets", {}) or {}
+        port = next(iter(sockets.values())).getsockname()[1]
+        try:
+            return await asyncio.to_thread(fetch, port)
+        finally:
+            server.stop()
+
+    return asyncio.run(drive())
+
+
 def _django() -> Any:
     """Drive the real deployment path: get_wsgi_application() behind a WSGI call."""
     from django.conf import settings
@@ -223,6 +290,8 @@ RUNNERS: dict[str, Callable[[], Any]] = {
     "cherrypy": _cherrypy,
     "falcon": _falcon,
     "pyramid": _pyramid,
+    "aiohttp": _aiohttp,
+    "tornado": _tornado,
 }
 
 

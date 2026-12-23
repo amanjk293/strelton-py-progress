@@ -17,7 +17,9 @@ from strelton.observability.tracing import continue_trace, start_transaction, tr
 from .web import (
     ASGIMiddleware,
     WSGIMiddleware,
+    _emit_event,
     _request_details,
+    _should_emit,
     report_exception,
     request_context,
 )
@@ -91,6 +93,10 @@ def _request_url(request: Any, path: str, query: Any) -> str:
     if request is None:
         return ""
     url = getattr(request, "url", None)
+    if not isinstance(url, str) and url is not None:
+        url = str(url)
+        if not url.startswith(("http://", "https://")):
+            url = None
     if isinstance(url, str) and url:
         return url
     build = getattr(request, "build_absolute_uri", None)
@@ -115,6 +121,11 @@ def _request_url(request: Any, path: str, query: Any) -> str:
         scheme = str(environ.get("wsgi.url_scheme") or "http")
     if host and path:
         return f"{scheme}://{host}{path}"
+    host = str(getattr(request, "host", "") or "")
+    if host and path:
+        forwarded = _headers(request).get("x-forwarded-proto", "")
+        scheme = str(getattr(request, "scheme", "") or "") or forwarded.split(",")[0].strip()
+        return f"{scheme or 'http'}://{host}{path}"
     return ""
 
 
@@ -846,6 +857,7 @@ def aiohttp_middleware(
     *,
     handler: Optional[Callable[[dict[str, Any]], None]] = None,
     tracing: Optional[bool] = None,
+    auto: bool = False,
 ) -> Callable[..., Awaitable[Any]]:
     on_event = handler
     _mark_instrumented("aiohttp")
@@ -870,6 +882,9 @@ def aiohttp_middleware(
                 method=method,
                 path=path,
                 route=route,
+                scheme=str(getattr(request, "scheme", "") or ""),
+                query=str(getattr(request, "query_string", "") or ""),
+                headers=_headers(request),
             ), isolation(request_id=request_id, http_method=method, http_path=path):
                 try:
                     response = await handler(request)
@@ -887,7 +902,7 @@ def aiohttp_middleware(
             event["status"] = int(getattr(response, "status", 0) or 0)
             return response
         finally:
-            _finish(event, span, started, on_event)
+            _finish(event, span, started, on_event, auto)
 
     middleware._strelton_auto = True
     return middleware
@@ -897,6 +912,7 @@ def sanic_middleware(
     *,
     handler: Optional[Callable[[dict[str, Any]], None]] = None,
     tracing: Optional[bool] = None,
+    auto: bool = False,
 ) -> tuple[Callable[..., Awaitable[Any]], Callable[..., Awaitable[Any]]]:
     async def request_middleware(request: Any) -> None:
         started = time.perf_counter()
@@ -914,7 +930,7 @@ def sanic_middleware(
             return response
         event, span, started = data
         event["status"] = int(getattr(response, "status", 0) or 0)
-        _finish(event, span, started, handler)
+        _finish(event, span, started, handler, auto)
         return response
 
     return request_middleware, response_middleware
@@ -925,6 +941,7 @@ def sanic_instrument(
     *,
     handler: Optional[Callable[[dict[str, Any]], None]] = None,
     tracing: Optional[bool] = None,
+    auto: bool = False,
 ) -> Any:
     install_sanic(app)
     if getattr(getattr(app, "ctx", None), "_strelton_middleware", False):
@@ -932,6 +949,7 @@ def sanic_instrument(
     request_middleware, response_middleware = sanic_middleware(
         handler=handler,
         tracing=tracing,
+        auto=auto,
     )
     app.register_middleware(request_middleware, "request")
     app.register_middleware(response_middleware, "response")
@@ -944,6 +962,7 @@ def tornado_middleware(
     *,
     handler: Optional[Callable[[dict[str, Any]], None]] = None,
     tracing: Optional[bool] = None,
+    auto: bool = False,
 ) -> Callable[..., Awaitable[Any]]:
     _mark_instrumented("tornado")
 
@@ -985,7 +1004,7 @@ def tornado_middleware(
                 span.set_status("error", type(exc).__name__)
             raise
         finally:
-            _finish(event, span, started, handler)
+            _finish(event, span, started, handler, auto)
 
     return wrapper
 
@@ -1028,6 +1047,7 @@ def _finish(
     span: Any,
     started: float,
     handler: Optional[Callable[[dict[str, Any]], None]],
+    auto: bool = False,
 ) -> None:
     event["duration_ms"] = round((time.perf_counter() - started) * 1000.0, 3)
     if span is not None:
@@ -1037,11 +1057,8 @@ def _finish(
         elif event["status"]:
             span.set_status("ok")
         span.finish()
-    if handler is not None:
-        try:
-            handler(event)
-        except Exception:
-            return
+    if _should_emit(event, handler, auto):
+        _emit_event(handler, event)
 
 
 def _headers(request: Any) -> dict[str, str]:
@@ -1060,6 +1077,7 @@ def litestar_instrument(
     handler: Optional[Callable[[dict[str, Any]], None]] = None,
     tracing: Optional[bool] = None,
     slow_ms: float = 500.0,
+    auto: bool = False,
 ) -> Any:
     install_litestar(app)
     return ASGIMiddleware(
@@ -1068,6 +1086,7 @@ def litestar_instrument(
         framework="litestar",
         tracing=tracing,
         slow_ms=slow_ms,
+        auto=auto,
     )
 
 
@@ -1077,6 +1096,7 @@ def quart_instrument(
     handler: Optional[Callable[[dict[str, Any]], None]] = None,
     tracing: Optional[bool] = None,
     slow_ms: float = 500.0,
+    auto: bool = False,
 ) -> Any:
     install_quart(app)
     return ASGIMiddleware(
@@ -1085,6 +1105,7 @@ def quart_instrument(
         framework="quart",
         tracing=tracing,
         slow_ms=slow_ms,
+        auto=auto,
     )
 
 
@@ -1094,6 +1115,7 @@ def blacksheep_instrument(
     handler: Optional[Callable[[dict[str, Any]], None]] = None,
     tracing: Optional[bool] = None,
     slow_ms: float = 500.0,
+    auto: bool = False,
 ) -> Any:
     install_blacksheep(app)
     return ASGIMiddleware(
@@ -1102,6 +1124,7 @@ def blacksheep_instrument(
         framework="blacksheep",
         tracing=tracing,
         slow_ms=slow_ms,
+        auto=auto,
     )
 
 
@@ -1111,6 +1134,7 @@ def robyn_instrument(
     handler: Optional[Callable[[dict[str, Any]], None]] = None,
     tracing: Optional[bool] = None,
     slow_ms: float = 500.0,
+    auto: bool = False,
 ) -> Any:
     install_robyn(app)
     return app
@@ -1122,6 +1146,7 @@ def reflex_instrument(
     handler: Optional[Callable[[dict[str, Any]], None]] = None,
     tracing: Optional[bool] = None,
     slow_ms: float = 500.0,
+    auto: bool = False,
 ) -> Any:
     _mark_instrumented("reflex")
     previous = getattr(app, "api_transformer", None)
@@ -1135,6 +1160,7 @@ def reflex_instrument(
             framework="reflex",
             tracing=tracing,
             slow_ms=slow_ms,
+            auto=auto,
         )
 
     app.api_transformer = _transformer

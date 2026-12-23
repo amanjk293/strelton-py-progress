@@ -94,7 +94,8 @@ def normalize_sentry(event: dict[str, Any]) -> dict[str, Any]:
     trace = contexts.get("trace") if isinstance(contexts, dict) else None
     return {
         "event_id": event.get("event_id"),
-        "type": primary.get("type"),
+        "event_type": event.get("event_type") or ("exception" if chain else event.get("type")),
+        "type": primary.get("type") or event.get("type"),
         "message": (
             primary.get("value")
             or event.get("message")

@@ -415,8 +415,9 @@ PARITY_FRAMEWORKS = (
     "cherrypy",
     "falcon",
     "pyramid",
+    "aiohttp",
+    "tornado",
 )
-PARITY_MODULES = {"bottle": "bottle", "cherrypy": "cherrypy", "falcon": "falcon", "pyramid": "pyramid"}
 
 
 def run_http_frameworks(
@@ -426,9 +427,8 @@ def run_http_frameworks(
     python = Path(sys.executable)
     outcome: dict[str, dict[str, Any]] = {}
     for framework in PARITY_FRAMEWORKS:
-        module_name = PARITY_MODULES.get(framework, framework)
-        if importlib.util.find_spec(module_name) is None:
-            outcome[framework] = {"error": f"{module_name} not installed", "skipped": True}
+        if importlib.util.find_spec(framework) is None:
+            outcome[framework] = {"error": f"{framework} not installed", "skipped": True}
             continue
         with arena_collector.collect() as collector:
             try:

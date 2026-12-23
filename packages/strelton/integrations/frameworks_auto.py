@@ -245,7 +245,9 @@ def _install_aiohttp() -> None:
             return
         if any(getattr(item, "_strelton_auto", False) for item in self.middlewares):
             return
-        self.middlewares.append(aiohttp_middleware(handler=_HANDLER, tracing=_TRACING))
+        self.middlewares.append(
+            aiohttp_middleware(handler=_HANDLER, tracing=_TRACING, auto=True)
+        )
         self._strelton_auto = True
 
     _init._strelton_auto = True
@@ -255,9 +257,17 @@ def _install_aiohttp() -> None:
 def _install_blacksheep() -> None:
     from blacksheep.server.application import Application
 
-    from .frameworks import install_blacksheep
+    from .frameworks import blacksheep_instrument
 
-    _patch_init(Application, install_blacksheep)
+    _patch_init(
+        Application,
+        lambda app: blacksheep_instrument(
+            app,
+            handler=_HANDLER,
+            tracing=_TRACING,
+            auto=True,
+        ),
+    )
 
 
 def _install_pyramid() -> None:
@@ -285,9 +295,12 @@ def _install_hug() -> None:
 def _install_robyn() -> None:
     from robyn.app import App
 
-    from .frameworks import install_robyn
+    from .frameworks import robyn_instrument
 
-    _patch_init(App, install_robyn)
+    _patch_init(
+        App,
+        lambda app: robyn_instrument(app, handler=_HANDLER, tracing=_TRACING, auto=True),
+    )
 
 
 def _install_reflex() -> None:
@@ -301,6 +314,7 @@ def _install_reflex() -> None:
             app,
             handler=_HANDLER,
             tracing=_TRACING,
+            auto=True,
         ),
     )
 
@@ -322,6 +336,7 @@ def _install_sanic() -> None:
             app,
             handler=_HANDLER,
             tracing=_TRACING,
+            auto=True,
         ),
     )
 
