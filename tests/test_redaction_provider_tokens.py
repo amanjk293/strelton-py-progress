@@ -104,3 +104,26 @@ def test_json_benign_keys_survive() -> None:
     body = redact({"body": payload})["body"]
     assert "bert-base" in body
     assert "gpt-4o" in body
+
+
+PRESIGNED_URLS = {
+    "azure_sas": "https://acct.blob.core.windows.net/c/b?sv=2021-06-08&sig=abcdef123456",
+    "cdn": "https://cdn.example.com/f.zip?sig=abcdef123456&expires=1700000000",
+    "gcs": "https://storage.googleapis.com/b/o?X-Goog-Signature=abcdef123456",
+    "s3": (
+        "https://b.s3.amazonaws.com/k.txt?X-Amz-Algorithm=AWS4-HMAC-SHA256"
+        "&X-Amz-Credential=" + "AKIA" + "IOSFODNN7EXAMPLE%2F20240101%2Fus-east-1"
+        "&X-Amz-Signature=abc123def456"
+    ),
+    "signed_url": "https://x.example.com/p?signature=abcdef123456",
+}
+
+
+@pytest.mark.parametrize("name", sorted(PRESIGNED_URLS))
+def test_presigned_url_signatures_are_masked(name: str) -> None:
+    url = PRESIGNED_URLS[name]
+    body = redact({"body": url})["body"]
+    assert "abcdef123456" not in body
+    assert "abc123def456" not in body
+    assert "[Filtered]" in body
+    assert body.startswith("https://")

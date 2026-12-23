@@ -174,7 +174,7 @@ _WEBHOOKS = re.compile(
 _KEY_VALUE = re.compile(
     r"\b(password|passwd|pwd|secret|token|api[_-]?key|apikey|"
     r"access[_-]?token|refresh[_-]?token|client[_-]?secret|"
-    r"private[_-]?key|authorization|cookie|set-cookie)\b"
+    r"private[_-]?key|authorization|cookie|set-cookie|signature|sig)\b"
     r"\s*[:=]\s*[\"']?([^\s,;&\"']+)",
     re.I,
 )
@@ -775,6 +775,8 @@ class Redactor:
                     "client",
                     "session",
                     "credential",
+                    "sig=",
+                    "signature",
                 )
             ):
                 scan = _replace(scan, _KEY_VALUE, r"\1=[Filtered]", context)
