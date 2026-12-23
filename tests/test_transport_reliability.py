@@ -1294,6 +1294,29 @@ def test_unreachable_sink_does_not_burn_the_flush_deadline(tmp_path: Path) -> No
     assert report["spool_events"] >= 1
 
 
+def test_close_does_not_wait_out_the_worker_poll() -> None:
+    """Stop has to wake workers parked in queue.get, not let their poll interval expire."""
+    with _SequenceServer([200]) as server:
+        transport = Transport(
+            TransportConfig(
+                endpoint=server.endpoint,
+                mode="thread",
+                workers=4,
+                batch_size=10,
+                wire_format="event",
+            )
+        )
+        try:
+            assert transport.send({"event_id": "evt-close"})
+            assert transport.flush(5.0) is True
+            started = time.monotonic()
+            transport.close()
+            elapsed = time.monotonic() - started
+        finally:
+            transport.close()
+    assert elapsed < 0.15, elapsed
+
+
 def test_dead_sink_preserves_events_until_destination_returns(tmp_path: Path) -> None:
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))

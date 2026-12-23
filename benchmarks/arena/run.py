@@ -12,7 +12,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 from benchmarks.arena import collector as arena_collector
 from benchmarks.arena import decode as arena_decode
@@ -26,17 +26,61 @@ PINS = ARENA / "pins.txt"
 SCORES = Path("/workspace/project/.agent/SCORES.md")
 
 SDK_SPECS: dict[str, dict[str, Any]] = {
-    "strelton": {"pip": ["flask"], "local": True, "decoder": "strelton"},
-    "sentry": {"pip": ["sentry-sdk", "flask"], "local": False, "decoder": "sentry"},
-    "rollbar": {"pip": ["rollbar", "flask"], "local": False, "decoder": "rollbar"},
-    "bugsnag": {"pip": ["bugsnag", "flask"], "local": False, "decoder": "bugsnag"},
-    "honeybadger": {"pip": ["honeybadger", "flask"], "local": False, "decoder": "honeybadger"},
-    "elastic": {"pip": ["elastic-apm", "flask"], "local": False, "decoder": "elastic"},
-    "ddtrace": {"pip": ["ddtrace", "flask"], "local": False, "decoder": "ddtrace"},
+    "strelton": {
+        "pip": ["flask"],
+        "local": True,
+        "decoder": "strelton",
+        "module": "strelton",
+        "dist": "strelton",
+    },
+    "sentry": {
+        "pip": ["sentry-sdk", "flask"],
+        "local": False,
+        "decoder": "sentry",
+        "module": "sentry_sdk",
+        "dist": "sentry-sdk",
+    },
+    "rollbar": {
+        "pip": ["rollbar", "flask"],
+        "local": False,
+        "decoder": "rollbar",
+        "module": "rollbar",
+        "dist": "rollbar",
+    },
+    "bugsnag": {
+        "pip": ["bugsnag", "flask"],
+        "local": False,
+        "decoder": "bugsnag",
+        "module": "bugsnag",
+        "dist": "bugsnag",
+    },
+    "honeybadger": {
+        "pip": ["honeybadger", "flask"],
+        "local": False,
+        "decoder": "honeybadger",
+        "module": "honeybadger",
+        "dist": "honeybadger",
+    },
+    "elastic": {
+        "pip": ["elastic-apm", "flask"],
+        "local": False,
+        "decoder": "elastic",
+        "module": "elasticapm",
+        "dist": "elastic-apm",
+    },
+    "ddtrace": {
+        "pip": ["ddtrace", "flask"],
+        "local": False,
+        "decoder": "ddtrace",
+        "module": "ddtrace",
+        "dist": "ddtrace",
+    },
     "newrelic": {
         "pip": ["newrelic", "flask"],
         "local": False,
         "decoder": "newrelic",
+        "module": "newrelic",
+        "dist": "newrelic",
         "skip": "agent resolves its collector through New Relic's API redirect; local handshake not emulated",
     },
     "otel": {
@@ -48,6 +92,8 @@ SDK_SPECS: dict[str, dict[str, Any]] = {
         ],
         "local": False,
         "decoder": "otel",
+        "module": "opentelemetry.exporter.otlp.proto.http.trace_exporter",
+        "dist": "opentelemetry-sdk",
     },
 }
 
@@ -293,6 +339,119 @@ def run_http(
 RELIABILITY_MODES = ("recover", "server_error", "rate_limit", "garbage", "closed")
 
 
+FOOTPRINT_CODE = """
+import importlib.metadata as m
+import json
+import os
+
+sizes: dict[str, int] = {}
+for dist in m.distributions():
+    name = (dist.metadata["Name"] or "?").lower()
+    total = 0
+    for path in dist.files or []:
+        try:
+            total += os.path.getsize(dist.locate_file(path))
+        except OSError:
+            pass
+    sizes[name] = sizes.get(name, 0) + total
+print(json.dumps(sizes))
+"""
+
+
+def measure_import_ms(python: Path, module: str, samples: int = 3) -> Optional[float]:
+    code = (
+        "import time;t=time.perf_counter();import {module};"
+        "print((time.perf_counter()-t)*1000.0)"
+    ).format(module=module)
+    values: list[float] = []
+    for _ in range(samples):
+        out = _run_command_capture([str(python), "-c", code])
+        tail = out.strip().splitlines()[-1] if out.strip() else ""
+        with contextlib.suppress(ValueError):
+            values.append(float(tail))
+    if not values:
+        return None
+    values.sort()
+    return values[len(values) // 2]
+
+
+def measure_footprint(python: Path) -> dict[str, Any]:
+    out = _run_command_capture([str(python), "-c", FOOTPRINT_CODE])
+    try:
+        raw = json.loads(out)
+    except json.JSONDecodeError:
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    return {str(k): int(v) for k, v in raw.items()}
+
+
+def _tree_bytes(path: Path) -> int:
+    total = 0
+    for entry in path.rglob("*"):
+        if "__pycache__" in entry.parts:
+            continue
+        with contextlib.suppress(OSError):
+            if entry.is_file():
+                total += entry.stat().st_size
+    return total
+
+
+def _median(values: list[float]) -> Optional[float]:
+    if not values:
+        return None
+    ordered = sorted(values)
+    return ordered[len(ordered) // 2]
+
+
+def run_setup(
+    sdk: str,
+    pins: dict[str, str],
+    plant_id: str = "unhandled/ValueError",
+    samples: int = 3,
+) -> dict[str, Any]:
+    spec = SDK_SPECS[sdk]
+    python = ensure_env(sdk, pins)
+    import_ms = measure_import_ms(python, str(spec["module"]))
+    sizes = measure_footprint(python)
+    if spec.get("local"):
+        own = _tree_bytes(ROOT / "packages" / str(spec["module"]).split(".")[0])
+    else:
+        own = sizes.get(str(spec["dist"]), 0)
+    total = sum(sizes.values())
+    first_samples: list[float] = []
+    wall_samples: list[float] = []
+    code = 0
+    stderr = ""
+    for _ in range(samples):
+        with arena_collector.collect() as collector:
+            started = time.time()
+            spawned = time.perf_counter()
+            code, _stdout, stderr = spawn_app(
+                sdk, python, "single", collector, {"ARENA_PLANT": plant_id}
+            )
+            wall_samples.append((time.perf_counter() - spawned) * 1000.0)
+            accepted = [
+                record for record in collector.records() if 200 <= record["status"] < 300
+            ]
+        if accepted:
+            first_samples.append((min(record["at"] for record in accepted) - started) * 1000.0)
+    first_ms = _median(first_samples)
+    wall_ms = _median(wall_samples) or 0.0
+    tail = stderr.strip().splitlines()[-1][:200] if stderr.strip() else ""
+    return {
+        "import_ms": import_ms,
+        "first_event_ms": first_ms,
+        "wall_ms": wall_ms,
+        "sdk_mb": own / 2**20,
+        "deps_mb": (total if spec.get("local") else max(0, total - own)) / 2**20,
+        "dists": len(sizes),
+        "samples": len(first_samples),
+        "exit_code": code,
+        "error": "" if code == 0 else tail,
+    }
+
+
 def run_reliability(
     sdk: str,
     pins: dict[str, str],
@@ -536,8 +695,10 @@ def report(
     pins: dict[str, str],
     http: dict[str, dict[str, Any]],
     reliability: dict[str, dict[str, Any]] | None = None,
+    setup: dict[str, dict[str, Any]] | None = None,
 ) -> str:
     reliability = reliability or {}
+    setup = setup or {}
     lines: list[str] = []
     lines.append("# Arena scores")
     lines.append("")
@@ -649,6 +810,25 @@ def report(
                 f"{info['delivered']} | {info['seconds']} | {info['error'] or 'none'} |"
             )
     lines.append("")
+    lines.append("## G. setup cost (cold install footprint, time to first event)")
+    lines.append("")
+    lines.append(
+        "| sdk | import ms | first event ms | process ms | sdk MB | deps MB | dists | exit | error |"
+    )
+    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+    for sdk, info in setup.items():
+        if not info or "exit_code" not in info:
+            reason = (info or {}).get("error", "") or "n/a"
+            lines.append(f"| {sdk} | n/a | n/a | n/a | n/a | n/a | n/a | n/a | {reason[:60]} |")
+            continue
+        import_ms = "n/a" if info["import_ms"] is None else f"{info['import_ms']:.0f}"
+        first_ms = "none" if info["first_event_ms"] is None else f"{info['first_event_ms']:.0f}"
+        lines.append(
+            f"| {sdk} | {import_ms} | {first_ms} | {info['wall_ms']:.0f} | "
+            f"{info['sdk_mb']:.1f} | {info['deps_mb']:.1f} | {info['dists']} | "
+            f"{info['exit_code']} | {info['error'] or 'none'} |"
+        )
+    lines.append("")
     lines.append("## H. http request context (flask view raising)")
     lines.append("")
     lines.append("| sdk | events | status | url | method | headers | query | error |")
@@ -679,6 +859,16 @@ def report(
         "- E rollbar ~50 ms per capture is rollbar's own request pacing "
         "(api.request_timeout/50 ms interval), not capture CPU cost."
     )
+    lines.append(
+        "- G `import ms` is a cold `import` of the SDK entry module and `first event ms` is "
+        "process spawn → collector accepting the first POST for one planted ValueError. "
+        "strelton loads its facade at init (15 ms import, ~130 ms init), so the two columns "
+        "have to be read together; `process ms` is spawn → exit."
+    )
+    lines.append(
+        "- G elastic's ~1.5 s process is its own API_REQUEST_TIME flush at exit, the same "
+        "cost visible in section A."
+    )
     for sdk, spec in SDK_SPECS.items():
         if spec.get("skip"):
             lines.append(f"- {sdk}: skipped — {spec['skip']}")
@@ -700,12 +890,14 @@ def main(argv: list[str]) -> int:
     perf: dict[str, dict[str, Any]] = {}
     http: dict[str, dict[str, Any]] = {}
     reliability: dict[str, dict[str, Any]] = {}
+    setup: dict[str, dict[str, Any]] = {}
     for sdk in requested:
         result = run_sdk(sdk, pins)
         results.append(result)
         save_pins(pins)
         if SDK_SPECS[sdk].get("skip"):
             http[sdk] = {"error": "skipped"}
+            setup[sdk] = {"error": "skipped"}
             print(f"{sdk}: skipped", flush=True)
             continue
         try:
@@ -721,18 +913,23 @@ def main(argv: list[str]) -> int:
                 reliability[sdk] = run_reliability(sdk, pins)
             except Exception as exc:
                 reliability[sdk] = {"recover": {"error": f"{type(exc).__name__}: {exc}"}}
+            try:
+                setup[sdk] = run_setup(sdk, pins)
+            except Exception as exc:
+                setup[sdk] = {"error": f"{type(exc).__name__}: {exc}"}
         except Exception as exc:
             error = f"{type(exc).__name__}: {exc}"
             perf[sdk] = {"repeat": {"error": error}, "unique": {"error": error}}
             http[sdk] = {"error": error}
             reliability[sdk] = {"recover": {"error": error}}
+            setup[sdk] = {"error": error}
         print(
             f"{sdk}: events={len(result.events)} records={result.records} exit={result.exit_code} "
             f"error={result.error[:120]}",
             flush=True,
         )
     SCORES.parent.mkdir(parents=True, exist_ok=True)
-    SCORES.write_text(report(results, perf, pins, http, reliability))
+    SCORES.write_text(report(results, perf, pins, http, reliability, setup))
     print(f"wrote {SCORES}", flush=True)
     return 0
 

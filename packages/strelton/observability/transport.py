@@ -293,6 +293,9 @@ class Transport:
                 if self._spool_stop.is_set():
                     return
                 continue
+            if event is None:
+                handoff.task_done()
+                return
             try:
                 if self._spool is None:
                     raise RuntimeError("spool unavailable")
@@ -334,6 +337,10 @@ class Transport:
         if thread is None:
             return True
         self._spool_stop.set()
+        handoff = self._spool_handoff
+        if handoff is not None:
+            with contextlib.suppress(queue.Full):
+                handoff.put_nowait(None)
         timeout = None if deadline is None else max(0.0, deadline - time.monotonic())
         thread.join(timeout)
         if thread.is_alive():
@@ -767,9 +774,14 @@ class Transport:
         unsaved = 0
         while True:
             try:
-                event = self._decode_queue_payload(handoff.get_nowait())
+                payload = handoff.get_nowait()
             except queue.Empty:
                 break
+            if payload is None:
+                handoff.task_done()
+                continue
+            try:
+                event = self._decode_queue_payload(payload)
             except Exception:
                 handoff.task_done()
                 unsaved += 1
@@ -858,9 +870,11 @@ class Transport:
             result["flush_skipped"] = "stalled" 
         if self._config.mode == "thread":
             self._stop.set()
+            self._wake_workers()
             for thread in self._threads:
                 join_timeout = None if deadline is None else max(0.0, deadline - time.monotonic())
                 thread.join(join_timeout)
+            self._drop_stop_sentinels()
             alive = [thread for thread in self._threads if thread.is_alive()]
             if alive:
                 stats = self.stats()
@@ -1241,6 +1255,34 @@ class Transport:
         if self._adaptive_mode == "immediate":
             return 1, 0.0
         return self._config.batch_size, self._config.batch_window
+
+    def _drop_stop_sentinels(self) -> None:
+        """Remove sentinels a worker never consumed, so they do not look like pending work."""
+        leftovers: list[tuple[int, int, Any]] = []
+        while True:
+            try:
+                item = self._queue.get_nowait()
+            except queue.Empty:
+                break
+            payload = item[2]
+            if isinstance(payload, dict) and payload.get("__stop__"):
+                self._queue.task_done()
+            else:
+                leftovers.append(item)
+        for item in leftovers:
+            try:
+                self._queue.put_nowait(item)
+            except queue.Full:
+                break
+
+    def _wake_workers(self) -> None:
+        """Unblock workers parked in queue.get so shutdown does not wait out their poll."""
+        sentinel: tuple[int, int, dict[str, Any]] = (0, 0, {"__stop__": True})
+        for _ in self._threads:
+            try:
+                self._queue.put_nowait(sentinel)
+            except queue.Full:
+                return
 
     def _collect_batch(self) -> Optional[tuple[list[dict[str, Any]], bool]]:
         limit, window = self._adaptive_batch_parameters()
