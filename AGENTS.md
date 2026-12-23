@@ -16,6 +16,8 @@ Run full pytest in the foreground, or make child scripts reset SIGINT: POSIX she
 
 Drill: `PYTHONPATH=packages:tools python3 -m drillkit <name>`.
 
+Full drill sweep: `drillkit all` needs optional framework extras that the base interpreter may not have. Create a dedicated venv (`uv venv /tmp/drillvenv` and `uv pip install --python /tmp/drillvenv/bin/python aiohttp tornado flask django fastapi starlette httpx requests celery`) and run `PYTHONPATH=packages:tools /tmp/drillvenv/bin/python -m drillkit all`. `gpu-soft` skips itself when torch is absent.
+
 Benchmarks: `PYTHONPATH=packages:tools python3 tools/benchmark.py --sdk strelton --workers 100 --events 10000 --kind message --payload 0 --repeat 10 --json-out /tmp/bench.json`. Each repeat runs in a fresh process by default; use `--no-isolate` only for debugging. `--network` also reports transport queue wait separately from capture latency.
 
 Redaction is always-on in `_facade._deliver`; configure it with `STRELTON_REDACTION_*` and verify it with the `redaction` drill.
