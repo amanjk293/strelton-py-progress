@@ -434,3 +434,25 @@ Standing vs the field (97 swept plants):
 
 Gates: full pytest 687 passed / 72 skipped / 2 failed (the two known env failures,
 identical on HEAD); arena writes only numbers it reproduced in a fresh run.
+
+## 2026-12-23 (8) — Section F: reliability under a misbehaving collector
+Commit in strelton-py: arena `collector.py` gained a `recover` mode (500 twice, then 200)
+and a thread-safe attempt counter; `spawn_app` gained a SIGKILL timeout. `run.py` gained
+`run_reliability()` and report section F (exit code, attempts, accepted events, seconds).
+One planted failure per mode, five modes, every target.
+
+Results (`.agent/SCORES.md` section F):
+- `recover`: strelton 3 attempts / delivered 1; ddtrace 3/1. sentry, rollbar, bugsnag,
+  elastic and otel all 0 delivered — they drop the error on a two-POST blip.
+- Exit codes: strelton 0 in every mode. honeybadger exits 1 on 500, 429 and dropped
+  connections (the HTTP error escapes its capture call).
+- Strelton cost: against a persistently failing collector it spends 12.7 s closed (34
+  attempts), 12.8 s 500 (17), 13.6 s 429 (15). Competitors drop in ~0.3 s. Lossless, but
+  slow to shut down — logged as a retry-budget item in NEXT.md.
+- `garbage` (200 + non-JSON): everyone accepts except rollbar, which raises
+  `ApiException('invalid JSON response')`.
+- Spool probe (not a scored row): with `STRELTON_QUEUE_DIR` set, a `closed` run leaves an
+  `.item` on disk and the next process delivers it against a healthy collector (2 accepted
+  events, spool drained). Zero-loss across restarts, verified.
+
+Decisions D31-D38 now cover the whole harness contract.

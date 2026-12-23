@@ -185,3 +185,38 @@ After the fix section A reads rollbar 91/97 and bugsnag 91/97, and every competi
 on the same 91/97 — the missing six are exactly the warnings. The lesson recorded for this
 repo: a category where one competitor suddenly looks worse than its peers is more likely a
 decoder assumption than a product difference; probe the raw payload before writing it down.
+
+## D38 — Section F measures what happens when the collector misbehaves
+Section F runs one planted failure against a collector in five modes: `recover` (500 for
+the first two POSTs, then 200), `server_error` (500 always), `rate_limit` (429 with
+`Retry-After: 1`), `garbage` (200 with a non-JSON body), and `closed` (connection dropped
+without a response). It reports exit code, POST attempts, and events the collector actually
+*accepted*, so `recover` is the only mode where "delivered" means "the SDK retried until
+the collector took it". The collector gained an attempt counter and the `recover` mode;
+`spawn_app` gained a hard timeout (SIGKILL after N seconds) because a retrying client can
+otherwise hang the harness.
+
+What it shows:
+- strelton retries and delivers: `recover` → 3 attempts, delivered 1. So does ddtrace
+  (3 attempts, delivered 1). sentry, rollbar, bugsnag, elastic and otel all give up and
+  lose the event (`recover` delivered 0). This is the one dimension where the field is
+  clearly not at parity, and it is a user-visible one: a two-second intake blip costs the
+  other SDKs the error entirely.
+- honeybadger is the only target with a non-zero exit code: on 500, 429 and dropped
+  connections the exception escapes the capture call and the app exits 1. An error
+  reporter that can take down the process it reports on is a hazard, not a feature.
+- Strelton's weakness, recorded rather than hidden: against a *persistently* failing
+  collector it spends 12.7 s (closed: 34 attempts), 12.8 s (500: 17) and 13.6 s
+  (429: 15) before the process exits, versus ~0.3 s for the SDKs that drop immediately.
+  Nothing is lost, but a long collector outage turns into a long shutdown for the host
+  process. NEXT.md carries this as a retry-budget item rather than being quietly ignored.
+- `garbage` is a wash: everyone but rollbar accepts a 200 with a non-JSON body. Rollbar
+  raises `ApiException('invalid JSON response')` from the capture call, which is at least
+  loud rather than silent.
+
+Spool verification (probe, not a scored row because no competitor has an equivalent knob):
+with `STRELTON_QUEUE_DIR=/tmp/arena-spool-test` and a `closed` collector, strelton exits 0
+after 32 attempts and leaves `01798034974891022383-cf02a1f06186.item` on disk. Starting a
+second process against a healthy collector drains it: the second run's collector received
+2 accepted events with the same message and the spool was empty afterwards. So a killed or
+restarted process does not lose already-captured errors.

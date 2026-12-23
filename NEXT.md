@@ -16,10 +16,15 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
 5. ~~Rollbar/bugsnag cause chains~~ DONE: it was our decoder, not them. Rollbar needs
    `body.trace_chain`, bugsnag needs `exceptions[0]`. Both now score 6/6 on `chained` and
    91/97 overall (warnings are their only miss). DECISIONS D37.
-6. **F reliability / G setup cost**: no scored section yet for collector-down, rate limits,
-   500s or time-to-first-event. The collector already supports those modes; only the
-   scoring is missing.
-7. **Wire-size shape**: strelton's 36 KB vs elastic's 19 KB for the same 97 events. Check
+6. ~~F reliability~~ DONE: section F scores recover/500/429/garbage/closed. Strelton is
+   the only target that both delivers after a transient failure and never exits non-zero
+   (ddtrace also recovers; honeybadger exits 1).
+7. **Strelton retry budget**: on a persistently failing collector strelton burns 12.7-13.6 s
+   and 15-34 POST attempts before exiting. Lossless but a long outage becomes a long
+   shutdown. Decide the budget: fewer attempts with jittered backoff, a max wall-clock
+   retry window, or defer to the spool earlier (the spool already survives restart).
+8. **G setup cost**: time-to-first-event and install size per target are still unscored.
+9. **Wire-size shape**: strelton's 36 KB vs elastic's 19 KB for the same 97 events. Check
    whether the extra 15 KB is source-line pre/post context that users actually want, and
    whether compression level is the better trade than dropping data.
 
