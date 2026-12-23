@@ -1,3 +1,5 @@
+import time
+
 from strelton.core.redaction import RedactionPolicy, Redactor
 
 
@@ -76,6 +78,31 @@ def test_zero_budget_fails_closed():
     redactor = Redactor(RedactionPolicy(budget_seconds=0.0))
     assert redactor.redact({"message": "hello"}) == "[Filtered]"
     assert redactor.redact(7) == 7
+
+
+def test_adversarial_prefix_runs_stay_fast_and_do_not_leak():
+    redactor = Redactor(RedactionPolicy(budget_seconds=30.0))
+    prefix_runs = "hvs atlasv1. key- sk- dop_v1_ pul- pscale_tkn_ dp.st. "
+    secret = "key-" + "3" * 32
+
+    # Under the 4096-char string cap, so the regexes really scan adversarial runs.
+    scanned = secret + " " + prefix_runs * 60
+    assert len(scanned) < 4096
+    start = time.perf_counter()
+    result = redactor.redact({"message": scanned})
+    elapsed = time.perf_counter() - start
+    assert secret not in result["message"]
+    assert "[truncated]" not in result["message"]
+    assert elapsed < 2.0
+
+    # Over the cap, the huge string must truncate fast and still drop the secret.
+    huge = secret + " " + "x" * 200_000
+    start = time.perf_counter()
+    result = redactor.redact({"message": huge})
+    elapsed = time.perf_counter() - start
+    assert secret not in result["message"]
+    assert "[truncated]" in result["message"]
+    assert elapsed < 2.0
 
 
 def test_repeated_long_string_uses_same_redacted_value():
