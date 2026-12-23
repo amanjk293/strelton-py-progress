@@ -204,9 +204,12 @@ def test_webhook_rule_spares_lookalike_urls() -> None:
 
 
 def test_prefixed_families_spare_truncated_lookalikes() -> None:
+    monkey = "monkey-" + "3" * 32
     text = (
         "keep hvs alone, PMAK alone, pscale_ alone, sbp_short, dp.st. short, "
-        "shpat_ short, glptt- short, lin_api_ short, hvb. short, hvr. short"
+        "shpat_ short, glptt- short, lin_api_ short, hvb. short, hvr. short, "
+        "pul- short, key- short, SK alone, dop_v1_ short, atlasv1. short, "
+        + monkey
     )
     cleaned = json.dumps(redact({"message": text}), default=str)
     for fragment in (
@@ -220,5 +223,11 @@ def test_prefixed_families_spare_truncated_lookalikes() -> None:
         "lin_api_ short",
         "hvb. short",
         "hvr. short",
+        "pul- short",
+        "key- short",
+        "SK alone",
+        "dop_v1_ short",
+        "atlasv1. short",
+        monkey,
     ):
         assert fragment in cleaned
