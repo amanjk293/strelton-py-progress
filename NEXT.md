@@ -146,3 +146,7 @@ measurably improves and nothing gets worse.
 - TODO: redaction idempotence property (redact(redact(x)) == redact(x)) over
   the whole corpus, plus a max_scan truncation-boundary leak check (secret
   straddling the scan cut).
+- DONE: redaction idempotence + truncation properties (b368f3d6).
+- TODO: probe base64-wrapped secrets ("token=<base64>", base64 of URL creds)
+  and multibyte UTF-8 token boundaries; then a capture-overhead comparison
+  against sentry-sdk if installable offline.

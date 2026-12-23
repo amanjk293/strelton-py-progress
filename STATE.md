@@ -196,3 +196,10 @@ python scorecard/run_scorecard.py
   added signature|sig to _KEY_VALUE plus sig=/signature gate markers. Corpus
   now 77 cases with an S3/GCS/Azure/CDN presigned suite. Full gate: 605
   passed / 75 skipped, ultimate loop 3 cycles; drills 123 PASS / 0 FAIL.
+- REDACTION PROPERTIES (b368f3d6): new tests/test_redaction_properties.py —
+  idempotence over the full corpus (text + nested structures), max_string
+  truncation never leaves a complete secret, repeated-token bomb masks every
+  occurrence. Full gate: 659 passed / 75 skipped, ultimate loop 3 cycles;
+  drills 123 PASS / 0 FAIL. Note: tests import across modules
+  (test_redaction_properties -> test_redaction_provider_tokens) works because
+  pytest inserts tests/ on sys.path.
