@@ -175,3 +175,21 @@ def test_custom_deny_key_applies_to_base64_decoded_content() -> None:
     assert blob.endswith("==")
     body = redactor.redact({"body": f"payload {blob} end"})["body"]
     assert blob not in body
+
+
+def test_secret_in_mapping_key_is_masked() -> None:
+    token = "ghp_" + "a" * 36
+    out = redact({token: "value"})
+    assert token not in str(out)
+    assert "[Filtered]" in out
+
+
+def test_colliding_masked_keys_are_both_kept() -> None:
+    out = redact({"ghp_" + "a" * 36: 1, "ghp_" + "b" * 36: 2})
+    assert len(out) == 2
+    assert all("ghp_" not in key for key in out)
+
+
+def test_ordinary_mapping_keys_survive() -> None:
+    payload = {"request_id": "abc123", "level": "error", "frames": [{"method": "GET"}]}
+    assert redact(payload) == payload

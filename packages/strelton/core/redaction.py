@@ -624,11 +624,20 @@ class Redactor:
                         break
                     text_key = key if type(key) is str else _key_text(key)
                     normalized = _normalize_key(text_key)
+                    if len(text_key) <= 15 and text_key.replace(".", "_").isidentifier():
+                        output_key = text_key
+                    else:
+                        output_key = self._string(text_key, context)
+                    if output_key in result:
+                        suffix = 2
+                        while f"{output_key}#{suffix}" in result:
+                            suffix += 1
+                        output_key = f"{output_key}#{suffix}"
                     if self._key_is_sensitive(text_key, normalized):
-                        result[text_key] = self._redact_sensitive(item, context, depth + 1)
+                        result[output_key] = self._redact_sensitive(item, context, depth + 1)
                         context.stats["keys"] += 1
                     else:
-                        result[text_key] = self._walk(
+                        result[output_key] = self._walk(
                             item,
                             context,
                             depth + 1,
