@@ -178,3 +178,11 @@ python scorecard/run_scorecard.py
 - Widened hardening at 1e62d2b1: fuzz_loop 25/25 iterations passed (seeds to
   20261237); bench_gate --events 3000 ok=true failures=[] (capture p50 0.1109ms,
   p99 0.1756ms, throughput 34k/s, rss growth 0.52MB). Bench artifacts reverted.
+- REDACTION PROVIDER CORPUS (ba98261e): added whsec_, pypi-, dckr_pat_,
+  glsa_, HRKU-, ATBB, sq0atp-, nfp_, ntn_, secret_, xapp- and Azure
+  AccountKey= patterns to _PLATFORM_TOKENS, _STRUCTURAL_SECRET and the scan
+  gate; new tests/test_redaction_provider_tokens.py (65 low-entropy cases).
+  Twilio AC SIDs intentionally not masked (identifiers, not secrets).
+  Canonical gate: 593 passed / 75 skipped, ultimate loop 3 cycles. Full drill
+  sweep 123 PASS / 0 FAIL. Note: PEM fixtures must be built from fragments or
+  secret_scan flags the test file.

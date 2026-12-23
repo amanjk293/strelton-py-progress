@@ -135,3 +135,6 @@ measurably improves and nothing gets worse.
   AWS/GCP/Azure/Twilio/SendGrid/Datadog/OpenAI/Anthropic/HF/Supabase/DO/
   Heroku/Postmark/Shopify/Linear/Grafana/Sentry DSN) asserting no raw secret
   substring survives; fix redaction gaps found.
+- DONE: provider token redaction corpus + patterns (ba98261e).
+- TODO: probe URL-embedded credentials (postgres://user:pass@host, redis://,
+  amqp://, mongodb+srv://) for redaction gaps; add patterns + corpus cases.
