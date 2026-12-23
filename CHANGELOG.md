@@ -10,6 +10,11 @@ Entries are newest first and describe work landed in this repository.
 
 ### Fixed
 
+- query values are redacted when a framework hands over a parsed mapping (blacksheep),
+  which previously shipped the raw values inside the request url.
+- request headers are decoded from byte pairs, so blacksheep requests keep the
+  allow-listed headers instead of dropping every one of them.
+- blacksheep transactions use the matched route template (`GET /orders/{order_id}`).
 - transaction names use the matched route template instead of the concrete path for
   starlette/fastapi (resolved after dispatch), litestar (`path_template`) and tornado
   (matched rule), so a path parameter no longer splits grouping one id at a time.

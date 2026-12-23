@@ -539,6 +539,22 @@ def install_sanic(app: Any) -> None:
     _mark_instrumented("sanic")
 
 
+def _blacksheep_route(application: Any, path: Any) -> str:
+    target = _header_text(path)
+    router = getattr(application, "router", None)
+    for route in getattr(router, "iter_all", lambda: ())() or ():
+        try:
+            if not route.match_by_path(target.encode("latin-1", "replace")):
+                continue
+        except Exception:
+            continue
+        pattern = getattr(route, "mustache_pattern", None) or getattr(route, "pattern", "")
+        text = _header_text(pattern)
+        if text:
+            return text
+    return target
+
+
 def install_blacksheep(app: Any) -> None:
     if _app_instrumented(app):
         return
@@ -551,7 +567,7 @@ def install_blacksheep(app: Any) -> None:
         status = _status_code(exc)
         if status < 500:
             return text("", status=status)
-        route = getattr(request, "path", "")
+        route = _blacksheep_route(application, getattr(request, "path", ""))
         report_exception(
             exc,
             framework="blacksheep",
@@ -1116,12 +1132,19 @@ def _finish(
         _emit_event(handler, event)
 
 
+def _header_text(value: Any) -> str:
+    return value.decode("latin-1", "replace") if isinstance(value, bytes) else str(value)
+
+
 def _headers(request: Any) -> dict[str, str]:
     headers = getattr(request, "headers", None)
     if not headers:
         return {}
     try:
-        return {str(key).lower(): str(value) for key, value in headers.items()}
+        return {
+            _header_text(key).lower(): _header_text(value)
+            for key, value in headers.items()
+        }
     except Exception:
         return {}
 

@@ -293,3 +293,42 @@ def test_route_from_scope_prefers_path_template():
         "/orders/{order_id:str}"
     )
     assert _route_from_scope({}, "/orders/1") == "/orders/1"
+
+
+def test_scrub_query_redacts_mapping_values():
+    from strelton.integrations.web import _scrub_query
+
+    assert _scrub_query({"expand": ["items"], "currency": ["EUR"]}) == (
+        "expand=<redacted>&currency=<redacted>"
+    )
+
+
+def test_headers_decodes_byte_pairs():
+    from strelton.integrations.frameworks import _headers
+
+    class Request:
+        headers = {"items": None}
+
+        def __init__(self) -> None:
+            self.headers = self
+
+        def items(self):
+            return [(b"Host", b"parity.local"), (b"X-Request-Id", b"req-77")]
+
+    assert _headers(Request()) == {"host": "parity.local", "x-request-id": "req-77"}
+
+
+def test_blacksheep_route_uses_matched_template():
+    pytest.importorskip("blacksheep")
+    from blacksheep import Application
+
+    from strelton.integrations.frameworks import _blacksheep_route
+
+    app = Application()
+
+    @app.router.get("/orders/{order_id}")
+    async def order(order_id: str) -> None:
+        return None
+
+    assert _blacksheep_route(app, "/orders/48213") == "/orders/{order_id}"
+    assert _blacksheep_route(app, "/missing") == "/missing"

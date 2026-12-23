@@ -420,6 +420,7 @@ PARITY_FRAMEWORKS = (
     "quart",
     "litestar",
     "sanic",
+    "blacksheep",
 )
 
 

@@ -67,6 +67,32 @@ def _fastapi() -> Any:
     return app
 
 
+def _blacksheep() -> Any:
+    import asyncio
+
+    from blacksheep import Application
+    from blacksheep.testing import TestClient
+
+    async def drive() -> dict[str, Any]:
+        app = Application()
+
+        @app.router.get("/orders/{order_id}")
+        async def order(order_id: str) -> None:
+            _fail()
+
+        await app.start()
+        try:
+            response = await TestClient(app).get(
+                f"{PATH}?{QUERY.decode()}", headers={"X-Request-Id": "req-77"}
+            )
+            body = getattr(response.content, "data", b"") or b""
+            return {"status": response.status, "bytes": len(body)}
+        finally:
+            await app.stop()
+
+    return asyncio.run(drive())
+
+
 def _sanic() -> Any:
     from sanic import Sanic
     from sanic_testing.testing import SanicTestClient
@@ -329,6 +355,7 @@ RUNNERS: dict[str, Callable[[], Any]] = {
     "pyramid": _pyramid,
     "aiohttp": _aiohttp,
     "tornado": _tornado,
+    "blacksheep": _blacksheep,
     "sanic": _sanic,
     "quart": lambda: _drive(_quart()),
     "litestar": lambda: _drive(_litestar()),

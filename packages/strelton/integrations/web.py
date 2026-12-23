@@ -7,7 +7,7 @@ import functools
 import inspect
 import time
 import uuid
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Mapping, Iterator
 from typing import Any, Optional
 
 from strelton.core.scopes import isolation
@@ -72,6 +72,9 @@ def _safe_request_headers(headers: Any) -> dict[str, str]:
 
 
 def _scrub_query(value: Any) -> str:
+    if isinstance(value, Mapping):
+        # frameworks that hand over a parsed mapping (blacksheep) must not leak values
+        return "&".join(f"{key}=<redacted>" for key in value)
     text = (
         value.decode("latin-1", "replace")
         if isinstance(value, bytes)
