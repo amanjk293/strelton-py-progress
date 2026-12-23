@@ -51,6 +51,7 @@ strelton.capture_message("hello")
 - [Installation](#installation)
 - [Quick Start](#quick-start)
 - [Signals](#signals)
+- [Privacy and Redaction](#privacy-and-redaction)
 - [Delivery Guarantees](#delivery-guarantees)
 - [Integrations](#integrations)
 - [Contributing](#contributing)
@@ -131,6 +132,33 @@ One API covers all of it:
 | 👤 **Sessions**    | Who did what, and when                   |
 | 🎞️ **Replays**     | Seeing what happened                     |
 | 🧠 **AI / ML**     | Telemetry for model and ML workloads     |
+
+## Privacy and Redaction
+
+Strelton redacts secrets before an event leaves the process. Redaction is on by
+default and applies to messages, exception values, tags, headers, breadcrumbs
+and nested payloads, plus the `key=value` / `key: value` forms common in log
+lines.
+
+Covered by default, including:
+
+- **Provider tokens**, matched by prefix: GitHub (`ghp_`, `github_pat_`), GitLab
+  (`glpat-`, `glptt-`), Slack (`xox?-`), Stripe (`sk_`/`rk_`/`pk_`), Google
+  (`AIza`), Anthropic (`sk-ant-`), OpenAI, npm (`npm_`), SendGrid (`SG.`),
+  Hugging Face (`hf_`), Shopify (`shpat_` and peers), Linear (`lin_api_`),
+  Vault (`hvs.`), Doppler (`dp.st.`), Postman (`PMAK-`), PlanetScale
+  (`pscale_tkn_`), Supabase (`sbp_`), DigitalOcean (`dop_v1_`), Terraform
+  (`atlasv1.`), Pulumi (`pul-`), Mailgun (`key-`), Twilio (`SK…`), AWS (`AKIA…`),
+  Telegram bot tokens and JWTs.
+- **Webhook URLs** for Discord and Slack, whose path tokens act as credentials.
+- **Credentials and PII**: passwords, API keys, bearer/basic tokens, private
+  keys, credit cards, SSNs, Aadhaar, PAN, emails, phone numbers, IBAN and UPI.
+- **IP addresses** truncated to their network, and long strings capped at 4096
+  characters.
+
+Sensitive keys are matched by name, secret-looking values are caught by entropy,
+and truncated prefixes such as `monkey-` or `sbp_short` are left alone so
+ordinary words are not mangled. Tune behaviour with `RedactionPolicy`.
 
 ## Delivery Guarantees
 
