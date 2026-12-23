@@ -30,3 +30,5 @@ python scorecard/run_scorecard.py
 - Extended tests/test_redaction_corpus.py; CHANGELOG entry.
 - Verified: redaction drill PASS; 52 regression tests pass; ruff, conformance and
   secret-scan green. Pushed to amanjk293/strelton-py-progress @ aa4ffd5e.
+- Extended tools/drills/redaction_drill.py with the new families; drillkit redaction PASS.
+- Branch redaction/platform-tokens now at 3882f0cb on amanjk293/strelton-py-progress.
