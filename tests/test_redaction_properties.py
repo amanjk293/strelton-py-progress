@@ -156,3 +156,40 @@ def test_buffer_inputs_never_expose_secret_contents() -> None:
         out = redact({"body": value})
         assert "ghp_" not in str(out)
         assert out["body"]["length"] == len(token)
+
+
+def test_finalize_redacts_before_hooks_and_transport() -> None:
+    from types import SimpleNamespace
+
+    import strelton._facade as facade
+    from strelton.core.redaction import Redactor
+
+    seen: list[dict[str, object]] = []
+
+    def hook(event, hint=None):
+        seen.append(event)
+        return None
+
+    state = SimpleNamespace(
+        redactor=Redactor(),
+        event_scrubber=None,
+        event_processors=(),
+        hook_timeout=1.0,
+        before_send=hook,
+        before_send_transaction=None,
+        transport=SimpleNamespace(send=lambda event, priority=None: True),
+        options=SimpleNamespace(attach_stacktrace=False),
+        config=SimpleNamespace(dist=None, environment=None, release=None, server_name=None),
+        dist=None,
+    )
+    token = "ghp_" + "a" * 36
+    event = {
+        "event_id": "abc",
+        "tags": {token: "v", "env": f"token={token}"},
+        "contexts": {"chain": {"cause": token}},
+        "exception": {"values": [{"type": "RuntimeError", "value": f"inner {token}"}]},
+    }
+    out = facade._finalize_event(state, event)
+    assert token not in str(out)
+    assert len(seen) == 1
+    assert token not in str(seen)
