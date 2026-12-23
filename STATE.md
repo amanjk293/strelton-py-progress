@@ -159,3 +159,5 @@ python scorecard/run_scorecard.py
   DiskQueue.stats() now also returns a "corrupt" count and diskqueue_drill
   asserted exact dict equality. Fixed the drill to check events/bytes (fc2948d8).
   diskqueue, contract, redaction drills now PASS; conformance 429/0; ruff clean.
+- Wider drill sweep at fc2948d8: 8/8 PASS (facade, accounting, contract,
+  breadcrumbs, logs, metrics, attachments, exception-groups); worktree clean.

@@ -118,3 +118,6 @@ measurably improves and nothing gets worse.
 - DONE: fixed stale diskqueue purge assertion (fc2948d8).
 - TODO: re-run the wider drill sweep (facade accounting contract breadcrumbs
   logs metrics attachments exception-groups) and confirm all PASS.
+- DONE: wider drill sweep 8/8 PASS.
+- TODO: run ALL drills (count via tools/drills/*_drill.py), triage failures into
+  environment preconditions vs stale assertions, fix stale ones.
