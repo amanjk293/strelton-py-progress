@@ -80,6 +80,52 @@ class Recorder:
         return len(items)
 
 
+NR_CONNECT = json.dumps(
+    {
+        "return_value": {
+            "agent_run_id": 1,
+            "data_report_period": 5,
+            "transaction_name_filters": [],
+            "url_rules": [],
+            "metric_name_rules": [],
+            "error_collector": {
+                "enabled": True,
+                "capture_attributes": [],
+                "ignore_classes": [],
+                "ignore_messages": {},
+                "expected_classes": [],
+                "expected_messages": {},
+                "expected_status_codes": [],
+            },
+            "transaction_tracer": {
+                "enabled": True,
+                "transaction_threshold": "apdex_f",
+                "record_sql": "obfuscated",
+                "stack_trace_threshold": 0.5,
+                "explain_enabled": True,
+                "explain_threshold": 0.5,
+            },
+            "cross_process_id": "1#2",
+            "encoding_key": "arenakey",
+            "trusted_account_ids": [1],
+            "trusted_account_key": "1",
+            "sampling_target": 10,
+            "sampling_target_period_in_seconds": 60,
+            "event_harvest_config": {
+                "report_period_ms": 5000,
+                "harvest_limits": {
+                    "analytic_event_data": 1,
+                    "custom_event_data": 1,
+                    "error_event_data": 1,
+                    "log_event_data": 1,
+                    "span_event_data": 1,
+                },
+            },
+        }
+    }
+).encode("utf-8")
+
+
 def _status_for(mode: str) -> tuple[int, bytes, dict[str, str]]:
     headers = {"Content-Type": "application/json"}
     if mode == "rate_limit":
@@ -98,13 +144,34 @@ class _Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt: str, *args: Any) -> None:
         return
 
-    def _record(self) -> tuple[int, bytes, dict[str, str]]:
+    def _read_body(self) -> bytes:
+        if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
+            parts: list[bytes] = []
+            while True:
+                size_line = self.rfile.readline(65536)
+                if not size_line:
+                    break
+                size = int(size_line.split(b";")[0].strip() or b"0", 16)
+                if size == 0:
+                    while True:
+                        trailer = self.rfile.readline(65536)
+                        if trailer in (b"\r\n", b"\n", b""):
+                            break
+                    break
+                parts.append(self.rfile.read(size))
+                self.rfile.read(2)
+            return b"".join(parts)
         length = int(self.headers.get("Content-Length") or 0)
-        body = self.rfile.read(length) if length else b""
+        return self.rfile.read(length) if length else b""
+
+    def _record(self) -> tuple[int, bytes, dict[str, str]]:
+        body = self._read_body()
         recorder: Recorder = self.server.recorder
         mode = recorder.mode
         if recorder.delay_ms:
             time.sleep(recorder.delay_ms / 1000.0)
+        if "method=connect" in self.path and mode == "ok":
+            return 200, NR_CONNECT, {"Content-Type": "application/json"}
         if mode == "closed":
             self.close_connection = True
             self.connection.close()

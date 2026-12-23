@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 from typing import Any
 
 MAX_FRAMES = 200
@@ -344,6 +345,311 @@ def _elastic_chain_depth(exception: dict[str, Any]) -> int:
     return 1
 
 
+def msgpack_loads(data: bytes) -> Any:
+    value, _ = _unpack(data, 0)
+    return value
+
+
+def _unpack(buf: bytes, pos: int) -> tuple[Any, int]:
+    code = buf[pos]
+    pos += 1
+    if code <= 0x7F:
+        return code, pos
+    if code >= 0xE0:
+        return code - 0x100, pos
+    if 0x80 <= code <= 0x8F:
+        return _unpack_map(buf, pos, code & 0x0F)
+    if 0x90 <= code <= 0x9F:
+        return _unpack_array(buf, pos, code & 0x0F)
+    if 0xA0 <= code <= 0xBF:
+        length = code & 0x1F
+        return _unpack_str(buf, pos, length)
+    if code == 0xC0:
+        return None, pos
+    if code == 0xC2:
+        return False, pos
+    if code == 0xC3:
+        return True, pos
+    if code in (0xC4, 0xC5, 0xC6):
+        width = {0xC4: 1, 0xC5: 2, 0xC6: 4}[code]
+        length, pos = _unpack_int(buf, pos, width)
+        return buf[pos : pos + length], pos + length
+    if code in (0xCA, 0xCB):
+        import struct
+
+        if code == 0xCA:
+            return struct.unpack(">f", buf[pos : pos + 4])[0], pos + 4
+        return struct.unpack(">d", buf[pos : pos + 8])[0], pos + 8
+    if 0xCC <= code <= 0xCF:
+        width = 1 << (code - 0xCC)
+        return _unpack_int(buf, pos, width)
+    if 0xD0 <= code <= 0xD3:
+        width = 1 << (code - 0xD0)
+        value, pos = _unpack_int(buf, pos, width)
+        if value >= 1 << (width * 8 - 1):
+            value -= 1 << (width * 8)
+        return value, pos
+    if 0xD9 <= code <= 0xDB:
+        width = 1 << (code - 0xD9)
+        length, pos = _unpack_int(buf, pos, width)
+        return _unpack_str(buf, pos, length)
+    if code in (0xDC, 0xDD):
+        width = 2 if code == 0xDC else 4
+        length, pos = _unpack_int(buf, pos, width)
+        return _unpack_array(buf, pos, length)
+    if code in (0xDE, 0xDF):
+        width = 2 if code == 0xDE else 4
+        length, pos = _unpack_int(buf, pos, width)
+        return _unpack_map(buf, pos, length)
+    raise ValueError(f"unsupported msgpack code 0x{code:02x}")
+
+
+def _unpack_int(buf: bytes, pos: int, width: int) -> tuple[int, int]:
+    return int.from_bytes(buf[pos : pos + width], "big"), pos + width
+
+
+def _unpack_str(buf: bytes, pos: int, length: int) -> tuple[str, int]:
+    return buf[pos : pos + length].decode("utf-8", "replace"), pos + length
+
+
+def _unpack_array(buf: bytes, pos: int, length: int) -> tuple[list[Any], int]:
+    items: list[Any] = []
+    for _ in range(length):
+        value, pos = _unpack(buf, pos)
+        items.append(value)
+    return items, pos
+
+
+def _unpack_map(buf: bytes, pos: int, length: int) -> tuple[dict[str, Any], int]:
+    mapping: dict[str, Any] = {}
+    for _ in range(length):
+        key, pos = _unpack(buf, pos)
+        value, pos = _unpack(buf, pos)
+        if isinstance(key, bytes):
+            key = key.decode("utf-8", "replace")
+        mapping[str(key)] = value
+    return mapping, pos
+
+
+_TRACEBACK_FRAME = re.compile(r'^  File "(?P<file>[^"]+)", line (?P<line>\d+), in (?P<func>.+)$')
+
+
+def _ddtrace_frames(stack: str) -> list[dict[str, Any]]:
+    frames: list[dict[str, Any]] = []
+    lines = str(stack or "").splitlines()
+    for index, line in enumerate(lines):
+        match = _TRACEBACK_FRAME.match(line)
+        if not match:
+            continue
+        context = lines[index + 1].strip() if index + 1 < len(lines) else ""
+        if context.startswith("~") or context.startswith("^"):
+            context = ""
+        frames.append(
+            {
+                "filename": match.group("file"),
+                "lineno": int(match.group("line")),
+                "function": match.group("func"),
+                "context_line": context,
+            }
+        )
+    return frames
+
+
+def decode_ddtrace(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    events: list[dict[str, Any]] = []
+    for record in records:
+        raw = base64.b64decode(record["body_b64"])
+        if not raw:
+            continue
+        payload = msgpack_loads(raw)
+        tokens: list[str] = []
+        traces: Any = payload
+        if (
+            isinstance(payload, list)
+            and len(payload) == 2
+            and isinstance(payload[0], list)
+            and payload[0]
+            and isinstance(payload[0][0], str)
+        ):
+            tokens = payload[0]
+            traces = payload[1]
+        for trace in traces or []:
+            for span in trace or []:
+                fields = _ddtrace_span(span, tokens)
+                if not fields or not fields.get("error"):
+                    continue
+                meta = fields["meta"]
+                error_type = str(meta.get("error.type") or "").rpartition(".")[2]
+                message = meta.get("error.message") or meta.get("error.msg")
+                frames = _ddtrace_frames(meta.get("error.stack") or "")[:MAX_FRAMES]
+                events.append(
+                    {
+                        "event_id": fields.get("span_id"),
+                        "type": error_type or None,
+                        "message": message,
+                        "chain": [
+                            {"type": error_type or None, "value": message, "frames": frames}
+                        ],
+                        "chain_depth": 1,
+                        "frames": frames,
+                        "platform": fields.get("type"),
+                        "level": "error",
+                        "handled": None,
+                        "user": None,
+                        "request": None,
+                        "breadcrumbs": [],
+                        "breadcrumb_count": 0,
+                        "release": meta.get("version") or meta.get("service.version"),
+                        "environment": meta.get("env"),
+                        "fingerprint": None,
+                        "trace_id": fields.get("trace_id"),
+                        "wire_bytes": record["wire_bytes"],
+                        "path": record["path"],
+                        "sdk": {"name": "ddtrace", "version": None},
+                        "tags": meta,
+                    }
+                )
+    return events
+
+
+def _ddtrace_span(span: Any, tokens: list[str]) -> dict[str, Any] | None:
+    if isinstance(span, dict):
+        return {
+            "error": span.get("error"),
+            "meta": span.get("meta") or {},
+            "type": span.get("type"),
+            "trace_id": span.get("trace_id"),
+            "span_id": span.get("span_id"),
+        }
+    if not isinstance(span, list) or len(span) < 12:
+        return None
+
+    def token(index: Any) -> Any:
+        if isinstance(index, int) and 0 <= index < len(tokens):
+            return tokens[index]
+        return index
+
+    meta = span[9] if isinstance(span[9], dict) else {}
+    return {
+        "error": span[8],
+        "meta": {str(token(int(key))): token(value) for key, value in meta.items()},
+        "type": token(span[11]),
+        "trace_id": span[3],
+        "span_id": span[4],
+    }
+
+
+_OTEL_SCRIPT = r"""
+import base64, json, sys
+from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
+
+def attrs(items):
+    out = {}
+    for item in items:
+        value = item.value
+        key = item.key
+        if value.HasField("string_value"):
+            out[key] = value.string_value
+        elif value.HasField("bool_value"):
+            out[key] = value.bool_value
+        elif value.HasField("int_value"):
+            out[key] = value.int_value
+        elif value.HasField("double_value"):
+            out[key] = value.double_value
+    return out
+
+spans = []
+for body in json.load(sys.stdin):
+    request = ExportTraceServiceRequest()
+    request.ParseFromString(base64.b64decode(body))
+    for resource_spans in request.resource_spans:
+        resource = attrs(resource_spans.resource.attributes)
+        for scope_spans in resource_spans.scope_spans:
+            for span in scope_spans.spans:
+                exceptions = []
+                for event in span.events:
+                    if event.name != "exception":
+                        continue
+                    payload = attrs(event.attributes)
+                    exceptions.append(
+                        {
+                            "type": payload.get("exception.type"),
+                            "message": payload.get("exception.message"),
+                            "stacktrace": payload.get("exception.stacktrace"),
+                        }
+                    )
+                if not exceptions and span.status.code != 2:
+                    continue
+                spans.append(
+                    {
+                        "name": span.name,
+                        "status": span.status.message,
+                        "trace_id": span.trace_id.hex(),
+                        "span_id": span.span_id.hex(),
+                        "resource": resource,
+                        "span_attributes": attrs(span.attributes),
+                        "exceptions": exceptions,
+                    }
+                )
+json.dump(spans, sys.stdout)
+"""
+
+
+def decode_otel(records: list[dict[str, Any]], python: Any = None) -> list[dict[str, Any]]:
+    if python is None:
+        return []
+    bodies = [record["body_b64"] for record in records if record["body_b64"]]
+    if not bodies:
+        return []
+    import subprocess
+
+    proc = subprocess.run(
+        [str(python), "-c", _OTEL_SCRIPT],
+        input=json.dumps(bodies),
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"otel decode failed: {proc.stderr.strip()[-400:]}")
+    spans = json.loads(proc.stdout or "[]")
+    wire_bytes = sum(record["wire_bytes"] for record in records)
+    events: list[dict[str, Any]] = []
+    for span in spans:
+        exceptions = span.get("exceptions") or [{"type": None, "message": span.get("status"), "stacktrace": ""}]
+        resource = span.get("resource") or {}
+        frames = _ddtrace_frames(exceptions[0].get("stacktrace") or "")[:MAX_FRAMES]
+        events.append(
+            {
+                "event_id": span.get("span_id"),
+                "type": exceptions[0].get("type"),
+                "message": exceptions[0].get("message") or span.get("status"),
+                "chain": [
+                    {"type": item.get("type"), "value": item.get("message"), "frames": frames}
+                    for item in exceptions
+                ],
+                "chain_depth": len(exceptions),
+                "frames": frames,
+                "platform": "python",
+                "level": "error",
+                "handled": None,
+                "user": None,
+                "request": None,
+                "breadcrumbs": [],
+                "breadcrumb_count": 0,
+                "release": resource.get("service.version"),
+                "environment": resource.get("deployment.environment"),
+                "fingerprint": None,
+                "trace_id": span.get("trace_id"),
+                "wire_bytes": wire_bytes,
+                "path": "/v1/traces",
+                "sdk": {"name": "otel", "version": None},
+                "tags": span.get("span_attributes") or {},
+            }
+        )
+    return events
+
+
 DECODERS = {
     "strelton": decode_sentry_like,
     "sentry": decode_sentry_like,
@@ -351,11 +657,17 @@ DECODERS = {
     "bugsnag": decode_bugsnag,
     "honeybadger": decode_honeybadger,
     "elastic": decode_elastic,
+    "ddtrace": decode_ddtrace,
+    "otel": decode_otel,
 }
 
 
-def decode(records: list[dict[str, Any]], sdk: str) -> list[dict[str, Any]]:
+def decode(
+    records: list[dict[str, Any]], sdk: str, python: Any = None
+) -> list[dict[str, Any]]:
     decoder = DECODERS.get(sdk)
     if decoder is None:
         return []
+    if sdk == "otel":
+        return decoder(records, python)
     return decoder(records)

@@ -152,14 +152,12 @@ class _RollbarAdapter(Adapter):
         import rollbar
 
         self._rollbar = rollbar
-        host, port, path = _split_endpoint(endpoint)
+        host, port, _ = _split_endpoint(endpoint)
         rollbar.init(
             "arena_rollbar_token",
             options.get("environment", "arena"),
             handler="blocking",
-            host=host,
-            port=port,
-            endpoint=path,
+            endpoint=f"http://{host}:{port}/api/1/",
             capture_ip=False,
             allow_logging_basic_config=False,
         )
@@ -185,7 +183,7 @@ class _BugsnagAdapter(Adapter):
         bugsnag.configure(
             api_key="0123456789abcdef0123456789abcdef",
             release_stage=options.get("environment", "arena"),
-            notify_endpoint=endpoint,
+            endpoint=endpoint + "/notify",
             session_endpoint=endpoint + "/sessions",
             auto_notify=False,
             send_code=False,
@@ -209,16 +207,16 @@ class _HoneybadgerAdapter(Adapter):
     def init(self, dsn: str, endpoint: str, options: dict[str, Any]) -> None:
         import honeybadger
 
-        self._honeybadger = honeybadger
+        self._honeybadger = honeybadger.Honeybadger()
         kwargs: dict[str, Any] = {
             "api_key": "hbp_arenaapikey1234567890",
             "environment": options.get("environment", "arena"),
-            "report_data": True,
+            "force_sync": True,
             "params_filters": ["password", "token"],
         }
         if endpoint:
             kwargs["endpoint"] = endpoint + "/v1/notices"
-        honeybadger.configure(**kwargs)
+        self._honeybadger.configure(**kwargs)
 
     def capture(self, exc: BaseException, plant: dict[str, Any]) -> Any:
         return self._honeybadger.notify(exc)
@@ -238,6 +236,7 @@ class _ElasticAdapter(Adapter):
         import elasticapm
 
         self._elasticapm = elasticapm
+        elasticapm.instrument()
         self._client = elasticapm.Client(
             {
                 "SERVICE_NAME": "arena",
@@ -248,7 +247,7 @@ class _ElasticAdapter(Adapter):
                 "BREAKDOWN_METRICS": "false",
                 "CAPTURE_BODY": "all",
                 "TRANSACTION_SAMPLE_RATE": "1.0",
-                "API_REQUEST_TIME": "1s",
+                "API_REQUEST_TIME": "5s",
                 "API_REQUEST_SIZE": "100kb",
                 "VERIFY_SERVER_CERT": "false",
             }
@@ -273,8 +272,10 @@ class _DdtraceAdapter(Adapter):
         os.environ.setdefault("DD_REMOTE_CONFIGURATION_ENABLED", "false")
         os.environ.setdefault("DD_INSTRUMENTATION_TELEMETRY_ENABLED", "false")
         os.environ.setdefault("DD_TRACE_WRITER_INTERVAL_SECONDS", "0.1")
+        import ddtrace
         from ddtrace import tracer
 
+        ddtrace.patch(flask=True)
         self._tracer = tracer
 
     def capture(self, exc: BaseException, plant: dict[str, Any]) -> Any:
@@ -300,7 +301,7 @@ class _NewRelicAdapter(Adapter):
         os.environ["NEW_RELIC_HOST"] = host
         os.environ["NEW_RELIC_PORT"] = str(port)
         os.environ["NEW_RELIC_APP_NAME"] = "arena"
-        os.environ["NEW_RELIC_DEVELOPER_MODE"] = "true"
+        os.environ["NEW_RELIC_DEVELOPER_MODE"] = "false"
         os.environ["NEW_RELIC_SSL"] = "false"
         os.environ["NEW_RELIC_MONITOR_MODE"] = "false"
         os.environ["NEW_RELIC_LOG"] = "stdout"
@@ -310,10 +311,12 @@ class _NewRelicAdapter(Adapter):
 
         newrelic.agent.initialize()
         self._agent = newrelic.agent
+        self._app = newrelic.agent.register_application(timeout=5.0)
 
     def capture(self, exc: BaseException, plant: dict[str, Any]) -> Any:
         try:
-            self._agent.record_exception()
+            with self._agent.BackgroundTask(self._app, name="arena.capture", group="Arena"):
+                self._agent.notice_error()
         except Exception:
             return None
         return None

@@ -25,16 +25,23 @@ SCORES = Path("/workspace/project/.agent/SCORES.md")
 SDK_SPECS: dict[str, dict[str, Any]] = {
     "strelton": {"pip": ["flask"], "local": True, "decoder": "strelton"},
     "sentry": {"pip": ["sentry-sdk", "flask"], "local": False, "decoder": "sentry"},
-    "rollbar": {"pip": ["rollbar"], "local": False, "decoder": "rollbar"},
-    "bugsnag": {"pip": ["bugsnag"], "local": False, "decoder": "bugsnag"},
-    "honeybadger": {"pip": ["honeybadger"], "local": False, "decoder": "honeybadger"},
-    "elastic": {"pip": ["elastic-apm"], "local": False, "decoder": "elastic"},
-    "ddtrace": {"pip": ["ddtrace"], "local": False, "decoder": "ddtrace"},
-    "newrelic": {"pip": ["newrelic"], "local": False, "decoder": "newrelic"},
+    "rollbar": {"pip": ["rollbar", "flask"], "local": False, "decoder": "rollbar"},
+    "bugsnag": {"pip": ["bugsnag", "flask"], "local": False, "decoder": "bugsnag"},
+    "honeybadger": {"pip": ["honeybadger", "flask"], "local": False, "decoder": "honeybadger"},
+    "elastic": {"pip": ["elastic-apm", "flask"], "local": False, "decoder": "elastic"},
+    "ddtrace": {"pip": ["ddtrace", "flask"], "local": False, "decoder": "ddtrace"},
+    "newrelic": {
+        "pip": ["newrelic", "flask"],
+        "local": False,
+        "decoder": "newrelic",
+        "skip": "agent resolves its collector through New Relic's API redirect; local handshake not emulated",
+    },
     "otel": {
         "pip": [
             "opentelemetry-sdk",
             "opentelemetry-exporter-otlp-proto-http",
+            "opentelemetry-instrumentation-flask",
+            "flask",
         ],
         "local": False,
         "decoder": "otel",
@@ -223,7 +230,9 @@ def run_sweep(sdk: str, pins: dict[str, str]) -> RunResult:
         records = collector.records()
         result.records = len(records)
         result.wire_bytes = sum(record["wire_bytes"] for record in records)
-        result.events = arena_decode.decode(records, SDK_SPECS[sdk]["decoder"])
+        result.events = arena_decode.decode(
+            records, SDK_SPECS[sdk]["decoder"], python
+        )
         emits = parse_emits(stdout)
         result.capture_ms = [item["capture_ms"] for item in emits if "capture_ms" in item]
         result.completed = sum(item.get("completed", 0) for item in emits)
@@ -242,7 +251,9 @@ def run_http(
         code, stdout, stderr = spawn_app(
             sdk, python, "http", collector, {"ARENA_PLANT": plant_id}
         )
-        events = arena_decode.decode(collector.records(), SDK_SPECS[sdk]["decoder"])
+        events = arena_decode.decode(
+            collector.records(), SDK_SPECS[sdk]["decoder"], python
+        )
         emits = parse_emits(stdout)
     status = next((item.get("http_status") for item in emits if "http_status" in item), None)
     carried = [event for event in events if isinstance(event.get("request"), dict)]
@@ -265,6 +276,8 @@ def _message_key(text: Any) -> str:
     raw = str(text or "")
     for strip in ("'", '"', "\n"):
         raw = raw.strip(strip)
+    for separator in ("_", "/"):
+        raw = raw.replace(separator, " ")
     return " ".join(raw.split()).lower()
 
 
@@ -438,6 +451,9 @@ def run_perf(
 def run_sdk(sdk: str, pins: dict[str, str]) -> RunResult:
     if sdk not in SDK_SPECS:
         raise KeyError(sdk)
+    skip = SDK_SPECS[sdk].get("skip")
+    if skip:
+        return RunResult(sdk=sdk, error=f"skipped: {skip}")
     try:
         result = run_sweep(sdk, pins)
     except Exception as exc:
@@ -531,8 +547,9 @@ def report(
     lines.append("| sdk | events | status | url | method | headers | query | error |")
     lines.append("| --- | --- | --- | --- | --- | --- | --- | --- |")
     for sdk, info in http.items():
-        if not info:
-            lines.append(f"| {sdk} | 0 | n/a | n/a | n/a | n/a | n/a | n/a |")
+        if not info or "events" not in info:
+            reason = (info or {}).get("error", "") or "n/a"
+            lines.append(f"| {sdk} | 0 | n/a | n/a | n/a | n/a | n/a | {reason} |")
             continue
         def mark(flag: Any) -> str:
             return "yes" if flag else "no"
@@ -544,6 +561,20 @@ def report(
     lines.append("")
     lines.append("## notes")
     lines.append("")
+    lines.append(
+        "- H measures framework auto-instrumentation as this harness wires it: strelton "
+        "(own WSGI/ASGI middleware) and sentry (flask integration auto-enabled). rollbar, "
+        "bugsnag, honeybadger, elastic, ddtrace and otel are driven through their "
+        "manual/explicit capture API here, so their 0 is a statement about the harness "
+        "wiring, not about production behaviour with their framework integrations installed."
+    )
+    lines.append(
+        "- E rollbar ~50 ms per capture is rollbar's own request pacing "
+        "(api.request_timeout/50 ms interval), not capture CPU cost."
+    )
+    for sdk, spec in SDK_SPECS.items():
+        if spec.get("skip"):
+            lines.append(f"- {sdk}: skipped — {spec['skip']}")
     for result in results:
         if result.stub.strip():
             tail = result.stub.strip().splitlines()[-1][:200]
@@ -565,6 +596,10 @@ def main(argv: list[str]) -> int:
         result = run_sdk(sdk, pins)
         results.append(result)
         save_pins(pins)
+        if SDK_SPECS[sdk].get("skip"):
+            http[sdk] = {"error": "skipped"}
+            print(f"{sdk}: skipped", flush=True)
+            continue
         try:
             perf[sdk] = {
                 "repeat": run_perf(sdk, pins),
