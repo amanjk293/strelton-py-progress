@@ -210,3 +210,8 @@ python scorecard/run_scorecard.py
   unchanged (p50 0.118 ms). Full gate: 662 passed / 75 skipped; drills
   123 PASS / 0 FAIL. Learned: every 32+ char opaque blob is already masked
   by the entropy path, so "benign base64 survives" is not a valid invariant.
+- BASE64URL BLOBS (5b15de60): url-safe encoded secrets (- and _, unpadded)
+  escaped detection. Widened _BASE64_BLOB alphabet and added a translate(-_ ->
+  +/) retry in _decode_blob. Double-encoded blobs already fall to the entropy
+  path (verified, no extra depth needed). Full gate: 664 passed / 75 skipped;
+  drills 123 PASS / 0 FAIL; bench p50 0.118 ms, p99 0.20 ms.

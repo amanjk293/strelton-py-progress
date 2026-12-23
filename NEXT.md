@@ -153,3 +153,7 @@ measurably improves and nothing gets worse.
 - DONE: base64-wrapped secret detection (8842c123).
 - TODO: base64url blobs ('-'/'_', no padding) and double-encoded base64;
   then capture-overhead comparison against sentry-sdk if installable offline.
+- DONE: base64url blob decoding (5b15de60).
+- TODO: fuzz redaction with random binary-ish blobs (crash/budget safety of
+  _decode_blob), then measure capture overhead against sentry-sdk if it can be
+  installed offline.
