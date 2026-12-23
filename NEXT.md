@@ -28,3 +28,5 @@ measurably improves and nothing gets worse.
   token family. If base passes, dig into the ordering interaction.
 - DONE: Telegram bot-token family (4966c604).
 - TODO: confirm /tmp/mypy2.log clean and /tmp/base_full.log sigint outcome.
+- TODO next increment: redact Discord and Slack incoming-webhook URLs (path
+  tokens are secrets not caught by userinfo/entropy rules), with tests + drill.

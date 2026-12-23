@@ -55,3 +55,7 @@ python scorecard/run_scorecard.py
   anchored), with low-entropy corpus token and timestamp false-positive test;
   drill updated. Pushed 4966c604. Gates: drill PASS, 48 tests, ruff,
   conformance, secret-scan, claims all green.
+- RESOLVED sigint question: pristine origin/master full suite ALSO fails
+  test_sigint_flushes_queued_event under full load (518 passed/75 skipped/1
+  failed). It is pre-existing/environmental, independent of this branch.
+  Branch equivalents: 520 passed (2 extra new tests) with the same lone flake.
