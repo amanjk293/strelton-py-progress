@@ -102,3 +102,7 @@ measurably improves and nothing gets worse.
 - DONE: sigint root cause + fix (a364d460); full suite 528 passed / 0 failed.
 - TODO: consolidated gate sweep at a364d460 (bench_gate, items_audit,
   edge_catalog, ultimate_loop) to confirm all green with the test changes.
+- DONE: consolidated gate sweep at a364d460 (all green).
+- TODO: add a "testing gotcha" note to AGENTS.md: background shell jobs ignore
+  SIGINT (SIG_IGN survives exec); run full pytest in the foreground or reset
+  SIGINT in child scripts.

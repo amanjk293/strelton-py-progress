@@ -141,3 +141,8 @@ python scorecard/run_scorecard.py
   faulthandler stacks and stderr capture on hang.
 - Full pytest round 8: 528 passed / 75 skipped / 0 failed in 256.34s. First
   fully green full run; verified foreground and background.
+- Consolidated gate sweep at a364d460: bench_gate ok=true failures=[] (capture
+  p50 0.1116ms, p99 0.1935ms, throughput ~28k/s, rss growth 0.19MB);
+  items_audit 173/173; edge_catalog 54 rows/0 problems; ultimate_loop passed
+  3 cycles. Ad-hoc benchmark artifacts (docs/benchmarks.*) were reverted, not
+  committed (machine-local history).

@@ -14,3 +14,6 @@
   running pytest as a background shell job (SIGINT=SIG_IGN inherited across
   exec; product honours ignored SIGINT by design). Fixed in the test by
   resetting SIGINT in the child; do not treat as product flake.
+- 2026-12-23: generated benchmark artifacts from ad-hoc bench_gate runs
+  (docs/benchmarks.md, history.jsonl, latest.json) are reverted, not committed,
+  to avoid polluting release history with container-local numbers.
