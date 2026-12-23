@@ -553,3 +553,10 @@ for a reachable collector that keeps returning 500/429.
   `GET /orders/{order_id}` instead of `GET /orders/48213`.
 - H2 grew a `route` column (decoder keeps `transaction`, `route`, `path`, `status`).
 - Full suite: 716 passed, 59 skipped, 0 failed. Arena rerun, SCORES.md refreshed.
+
+## Session update — D45 (sanic, thirteen frameworks)
+- sanic probe via `sanic_testing.SanicTestClient` on a loopback port; first framework to pass
+  on the first attempt (url, method, headers, redacted query, `<order_id:str>` template, 500).
+- aiohttp and sanic both report a second event (`http_client`) because the probe's own client
+  call is instrumented; the WSGI rows stay at 1. That is outbound telemetry, not a duplicate.
+- H2 is thirteen frameworks wide. Full suite: 718 passed, 57 skipped, 0 failed.

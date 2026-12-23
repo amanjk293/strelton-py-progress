@@ -453,3 +453,22 @@ suite 716 passed / 59 skipped / 0 failed.
 
 Litestar, quart and aiohttp/tornado are now installed in the project venv, which is why the
 skip count keeps falling: those integration tests were previously skipped, now they run.
+
+## D45 — Sanic joins H2 at thirteen frameworks
+Sanic is the one async framework in the auto-install list whose capture path is a pair of
+native middleware (request + response) rather than an ASGI wrapper or a hook. The probe uses
+`sanic_testing.SanicTestClient` (a real server on a loopback port), plants the same
+`ValueError` on `/orders/<order_id:str>`, and sends the same query/headers.
+
+No SDK change was needed: sanic already reported url, method, headers, redacted query, a
+`<order_id:str>` route template and status 500. That is the first framework in this exercise
+that passed on the first probe, which is worth recording: the D43 gate fix had already
+removed the extra request event sanic used to ship (it was affected by the same ungated
+`frameworks._finish`), so the only thing left was the wiring.
+
+Two events show up for both sanic and aiohttp: the exception plus `http_client` for the
+probe's own outbound call to the server it just started. That is strelton's outbound
+instrumentation doing its job, and it is why those two rows read 2 where the WSGI rows read 1.
+
+H2 is thirteen frameworks now. Full suite 718 passed / 57 skipped / 0 failed; installing
+sanic and sanic-testing turned two previously-skipped conformance tests on, and they pass.

@@ -1,6 +1,6 @@
 # Arena scores
 
-generated 2026-12-23 16:30:17 by `python -m benchmarks.arena.run`
+generated 2026-12-23 16:39:48 by `python -m benchmarks.arena.run`
 
 pins: blinker 1.9.0, bugsnag 4.9.2, bytecode 0.19.3, certifi 2026.11.20, charset-normalizer 3.5.3, click 8.5.1, ddtrace 4.18.0, ddtrace-internal 0.3.0, ecs-logging 2.3.0, elastic-apm 6.26.3, envier 0.6.1, flask 3.1.0, googleapis-common-protos 1.76.0, honeybadger 1.3.0, idna 3.22, itsdangerous 2.2.0, jinja2 3.1.6, legacy-cgi 2.6.4, markupsafe 3.0.4, newrelic 14.5.0, opentelemetry-api 1.46.2, opentelemetry-exporter-http-transport 0.67b2, opentelemetry-exporter-otlp-common 0.67b2, opentelemetry-exporter-otlp-proto-common 1.46.2, opentelemetry-exporter-otlp-proto-http 1.46.2, opentelemetry-instrumentation 0.67b2, opentelemetry-instrumentation-flask 0.67b2, opentelemetry-instrumentation-wsgi 0.67b2, opentelemetry-proto 1.46.2, opentelemetry-sdk 1.46.2, opentelemetry-semantic-conventions 0.67b2, opentelemetry-util-http 0.67b2, packaging 26.4, protobuf 7.37.1, psutil 7.2.2, requests 2.34.2, rollbar 1.5.0, sentry-sdk 3.1.0, six 1.17.0, typing_extensions 4.16.0, urllib3 2.8.1, webob 1.8.11, werkzeug 3.1.9, wrapt 2.5.2
 
@@ -8,7 +8,7 @@ pins: blinker 1.9.0, bugsnag 4.9.2, bytecode 0.19.3, certifi 2026.11.20, charset
 
 | sdk | captured | unique events | wire bytes | exit | error |
 | --- | --- | --- | --- | --- | --- |
-| strelton | 97/97 | 97 | 36251 | 0 |  |
+| strelton | 97/97 | 97 | 35177 | 0 |  |
 
 ## A2. coverage by category (captured/planted)
 
@@ -32,24 +32,24 @@ pins: blinker 1.9.0, bugsnag 4.9.2, bytecode 0.19.3, certifi 2026.11.20, charset
 
 | sdk | scenario | p50 ms | p99 ms | mean ms | events/s | samples | p50 spread |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| strelton | repeat | 0.344 | 0.654 | 0.369 | 2707 | 3 | 0.344-0.348 |
-| strelton | unique | 0.231 | 0.439 | 0.242 | 4138 | 3 | 0.231-0.245 |
+| strelton | repeat | 0.352 | 0.721 | 0.376 | 2660 | 3 | 0.347-0.354 |
+| strelton | unique | 0.235 | 0.451 | 0.247 | 4047 | 3 | 0.235-0.247 |
 
 ## F. reliability (collector misbehaving, one planted failure)
 
 | sdk | mode | exit | attempts | delivered | seconds | error |
 | --- | --- | --- | --- | --- | --- | --- |
 | strelton | recover | 0 | 3 | 1 | 0.38 | none |
-| strelton | server_error | 0 | 17 | 0 | 10.19 | none |
+| strelton | server_error | 0 | 17 | 0 | 10.18 | none |
 | strelton | rate_limit | 0 | 13 | 0 | 11.49 | none |
 | strelton | garbage | 0 | 1 | 1 | 0.2 | none |
-| strelton | closed | 0 | 10 | 0 | 0.6 | none |
+| strelton | closed | 0 | 10 | 0 | 0.59 | none |
 
 ## G. setup cost (cold install footprint, time to first event)
 
 | sdk | import ms | first event ms | process ms | sdk MB | deps MB | dists | exit | error |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| strelton | 14 | 165 | 186 | 1.3 | 2.1 | 7 | 0 | none |
+| strelton | 13 | 164 | 187 | 1.3 | 2.1 | 7 | 0 | none |
 
 ## H. http request context (flask view raising)
 
@@ -73,10 +73,12 @@ pins: blinker 1.9.0, bugsnag 4.9.2, bytecode 0.19.3, certifi 2026.11.20, charset
 | tornado | 1 | ValueError | 1 | yes | yes | yes | yes | `/orders/([^/]+)` | 0 | none |
 | quart | 1 | ValueError | 1 | yes | yes | yes | yes | `/orders/<order_id>` | 0 | none |
 | litestar | 1 | ValueError | 1 | yes | yes | yes | yes | `/orders/{order_id}` | 0 | none |
+| sanic | 2 | ValueError, http_client | 1 | yes | yes | yes | yes | `/orders/<order_id:str>` | 0 | none |
 
 ## notes
 
 - H measures framework auto-instrumentation as this harness wires it: strelton (own WSGI/ASGI middleware) and sentry (flask integration auto-enabled). rollbar, bugsnag, honeybadger, elastic, ddtrace and otel are driven through their manual/explicit capture API here, so their 0 is a statement about the harness wiring, not about production behaviour with their framework integrations installed.
+- H2 `route` is what strelton puts in `request.route` / `transaction`. A template (`/orders/{order_id}`) means a parameter cannot explode grouping; `path` means the framework gave the SDK no matched rule (cherrypy dispatches to `default(*args)`). tornado reports the matched rule as regex text, which is the closest it gets.
 - E rollbar ~50 ms per capture is rollbar's own request pacing (api.request_timeout/50 ms interval), not capture CPU cost.
 - G `import ms` is a cold `import` of the SDK entry module and `first event ms` is process spawn → collector accepting the first POST for one planted ValueError. strelton loads its facade at init (15 ms import, ~130 ms init), so the two columns have to be read together; `process ms` is spawn → exit.
 - G elastic's ~1.5 s process is its own API_REQUEST_TIME flush at exit, the same cost visible in section A.
