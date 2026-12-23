@@ -40,7 +40,8 @@ def main() -> int:
             )
         )
         queue.purge()
-        checks["purge"] = queue.stats() == {"events": 0, "bytes": 0}
+        stats = queue.stats()
+        checks["purge"] = stats["events"] == 0 and stats["bytes"] == 0
         queue.close()
 
     with tempfile.TemporaryDirectory() as directory:
