@@ -67,6 +67,21 @@ def _fastapi() -> Any:
     return app
 
 
+def _sanic() -> Any:
+    from sanic import Sanic
+    from sanic_testing.testing import SanicTestClient
+
+    app = Sanic("parity_probe")
+
+    @app.get("/orders/<order_id:str>")
+    async def order(request: Any, order_id: str) -> Any:
+        _fail()
+
+    client = SanicTestClient(app)
+    _, body = client.get(f"{PATH}?{QUERY.decode()}", headers={"X-Request-Id": "req-77"})
+    return {"status": body.status, "bytes": len(body.content or b"")}
+
+
 def _quart() -> Any:
     from quart import Quart
 
@@ -314,6 +329,7 @@ RUNNERS: dict[str, Callable[[], Any]] = {
     "pyramid": _pyramid,
     "aiohttp": _aiohttp,
     "tornado": _tornado,
+    "sanic": _sanic,
     "quart": lambda: _drive(_quart()),
     "litestar": lambda: _drive(_litestar()),
 }

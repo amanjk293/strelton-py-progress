@@ -419,6 +419,7 @@ PARITY_FRAMEWORKS = (
     "tornado",
     "quart",
     "litestar",
+    "sanic",
 )
 
 
