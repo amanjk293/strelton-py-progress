@@ -167,3 +167,7 @@ measurably improves and nothing gets worse.
 - DONE: policy-aware base64 decode (ba138653).
 - TODO: probe allow_keys precedence inside decoded content (allow-listed keys
   should suppress masking) and check redaction of nested base64-in-JSON values.
+- DONE: mapping-key redaction + allow_keys/base64 probes (a7d262c4).
+- TODO: probe secret material in exception frame filenames/function names and
+  in breadcrumb "data" structures; then look at redaction of keys with unicode
+  identifiers.

@@ -237,3 +237,12 @@ python scorecard/run_scorecard.py
   32-char padded blobs were 30 data chars + '==' and never matched; bound is
   now {30,8192}. Gotcha: [_-\s] is an invalid char range, use [-_\s].
   Full gate: 667 passed / 75 skipped; drills 123 PASS / 0 FAIL.
+- MAPPING-KEY REDACTION (a7d262c4): only values were scanned, so
+  {ghp_...: value} and {password=hunter2: 1} leaked the key verbatim. Keys now
+  pass through the same _string scan; sanitized collisions get #2/#3 suffixes
+  instead of being dropped. Naive version cost +31% capture (p50 0.155 ms), so
+  short identifier-shaped keys (<=15 chars after mapping '.'->'_') take a fast
+  path: back to p50 0.119 ms. Accepted tradeoff: secrets hiding in <=15-char
+  identifier-shaped keys are not scanned (real tokens are 20+). allow_keys is
+  honoured for dict keys only; free-text "token=..." stays masked (privacy
+  first). Full gate: 670 passed / 75 skipped; drills 123 PASS / 0 FAIL.
