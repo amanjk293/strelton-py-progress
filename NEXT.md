@@ -80,3 +80,6 @@ measurably improves and nothing gets worse.
 - DONE: ReDoS/perf guard (b5a6a985); also documented the 4096-char string cap.
 - TODO: full pytest round 4 (/tmp/full_pytest4.log) to confirm no regression
   (~523 passed, only known sigint flake).
+- DONE: full pytest round 4 (525 passed, only sigint flake).
+- TODO: re-run release_quality_gate after the final redaction changes to confirm
+  zero-loss/backpressure/accounting still pass with the larger regex.

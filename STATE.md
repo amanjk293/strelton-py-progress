@@ -112,3 +112,6 @@ python scorecard/run_scorecard.py
 - Added ReDoS guard: ~3.7KB adversarial prefix runs redact in ~10ms; a 200KB
   string truncates via the 4096-char _MAX_STRING cap and still drops the
   secret. No catastrophic backtracking. Pushed b5a6a985 (52 redaction tests).
+- Full pytest round 4: 525 passed / 75 skipped / 1 failed in 265.64s. The only
+  failure is the known pre-existing sigint flake; no regression (+2 new tests
+  vs the prior 523).
