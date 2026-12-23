@@ -134,6 +134,13 @@ _AWS = re.compile(r"(?:AKIA|ASIA)[A-Z0-9]{16}")
 _SLACK = re.compile(r"xox[baprs]-[A-Za-z0-9-]{10,}")
 _STRIPE = re.compile(r"(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}")
 _GOOGLE = re.compile(r"AIza[0-9A-Za-z_-]{35}")
+_PLATFORM_TOKENS = re.compile(
+    r"glpat-[A-Za-z0-9_-]{20,}"
+    r"|npm_[A-Za-z0-9]{30,}"
+    r"|SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}"
+    r"|sk-ant-[A-Za-z0-9_-]{20,}"
+    r"|hf_[A-Za-z0-9]{30,}"
+)
 _KEY_VALUE = re.compile(
     r"\b(password|passwd|pwd|secret|token|api[_-]?key|apikey|"
     r"access[_-]?token|refresh[_-]?token|client[_-]?secret|"
@@ -191,6 +198,11 @@ _STRUCTURAL_SECRET = re.compile(
     r"|xox[baprs]-[A-Za-z0-9-]{10,}"
     r"|(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}"
     r"|AIza[0-9A-Za-z_-]{35}"
+    r"|glpat-[A-Za-z0-9_-]{20,}"
+    r"|npm_[A-Za-z0-9]{30,}"
+    r"|SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}"
+    r"|sk-ant-[A-Za-z0-9_-]{20,}"
+    r"|hf_[A-Za-z0-9]{30,}"
     r"|(?:bearer|basic)[:=][A-Za-z0-9._~+/=-]{8,}",
     re.I,
 )
@@ -628,6 +640,14 @@ class Redactor:
             scan = _replace(scan, _STRIPE, _MARKER, context)
         if "AIza" in scan:
             scan = _replace(scan, _GOOGLE, _MARKER, context)
+        if (
+            "glpat-" in scan
+            or "npm_" in scan
+            or "SG." in scan
+            or "sk-ant-" in scan
+            or "hf_" in scan
+        ):
+            scan = _replace(scan, _PLATFORM_TOKENS, _MARKER, context)
         if "=" in scan or ":" in scan:
             if lower is None:
                 lower = scan.lower()

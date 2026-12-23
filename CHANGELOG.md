@@ -25,6 +25,8 @@ Entries are newest first and describe work landed in this repository.
 
 ### Added
 
+- Redaction now recognizes GitLab (`glpat-`), npm, SendGrid, Anthropic and
+  HuggingFace access tokens by pattern, in addition to entropy detection.
 - Repeatable hostile-input loop in `tools/fuzz_loop.py`, plus a randomized
   public-boundary matrix test.
 - Real-library conformance tests for APScheduler, RQ, Dramatiq, Huey, ARQ,

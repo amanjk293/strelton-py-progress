@@ -9,6 +9,11 @@ GITHUB_TOKEN = "ghp_" + "abcdefghijklmnopqrstuvwxyz0123456789"
 SLACK_TOKEN = "xoxb-" + "123456789012-abcdefghijklmnop"
 STRIPE_KEY = "sk_" + "live_" + "abcdefghijklmnopqrstuvwx"
 GOOGLE_KEY = "AIza" + "SyA1234567890abcdefghijklmnopqrstuv"
+GITLAB_TOKEN = "glpat-" + "a" * 20
+NPM_TOKEN = "npm_" + "b" * 36
+SENDGRID_KEY = "SG." + "c" * 16 + "." + "d" * 16
+ANTHROPIC_KEY = "sk-ant-" + "e" * 24
+HF_TOKEN = "hf_" + "f" * 34
 PRIVATE_KEY = (
     "-----BEGIN " + "RSA PRIVATE KEY-----\n"
     "MIIEowIBAAKCAQEA\n"
@@ -25,6 +30,11 @@ SECRETS = [
     SLACK_TOKEN,
     STRIPE_KEY,
     GOOGLE_KEY,
+    GITLAB_TOKEN,
+    NPM_TOKEN,
+    SENDGRID_KEY,
+    ANTHROPIC_KEY,
+    HF_TOKEN,
     "Bearer abcdefghijklmnopqrstuvwxyz123456",
     PRIVATE_KEY,
     "postgres://user:hunter2@db.internal:5432/app",
@@ -97,3 +107,16 @@ def test_source_context_lines_are_redacted(tmp_path) -> None:
     for secret in (aws, jwt, database, client_secret, password):
         assert secret not in cleaned, f"leaked {secret!r}"
     assert "[Filtered]" in cleaned
+
+
+def test_platform_tokens_redacted_in_text_and_nested() -> None:
+    tokens = [GITLAB_TOKEN, NPM_TOKEN, SENDGRID_KEY, ANTHROPIC_KEY, HF_TOKEN]
+    event = {
+        "message": "keys " + " ".join(tokens),
+        "exception": {"values": [{"value": " ".join(tokens)}]},
+        "extra": {"leaks": list(tokens)},
+        "tags": {"note": tokens[0]},
+    }
+    cleaned = json.dumps(redact(event), default=str)
+    for token in tokens:
+        assert token not in cleaned, "leaked platform token"
