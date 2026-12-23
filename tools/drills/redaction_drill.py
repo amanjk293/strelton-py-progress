@@ -30,6 +30,11 @@ def main() -> int:
     url = "postgres://user:secret@db.example/app"
     build = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
     password = "hunter2"
+    gitlab = "glpat-" + "a" * 20
+    npm = "npm_" + "b" * 36
+    sendgrid = "SG." + "c" * 16 + "." + "d" * 16
+    anthropic = "sk-ant-" + "e" * 24
+    huggingface = "hf_" + "f" * 34
     payload = {
         "github": github,
         "aws": aws,
@@ -48,6 +53,11 @@ def main() -> int:
         "url": url,
         "build": build,
         "password": password,
+        "gitlab": gitlab,
+        "npm": npm,
+        "sendgrid": sendgrid,
+        "anthropic": anthropic,
+        "huggingface": huggingface,
         "safe": "hello",
         "nested": {"token": github, "items": [github, "hello"]},
     }
@@ -71,6 +81,11 @@ def main() -> int:
         "entropy": entropy not in encoded,
         "url": url not in encoded,
         "password": password not in encoded,
+        "gitlab": gitlab not in encoded,
+        "npm": npm not in encoded,
+        "sendgrid": sendgrid not in encoded,
+        "anthropic": anthropic not in encoded,
+        "huggingface": huggingface not in encoded,
         "marker": "[Filtered]" in encoded,
         "build": output["build"] == build,
         "safe": output["safe"] == "hello",
