@@ -61,3 +61,6 @@ measurably improves and nothing gets worse.
   mypy4.
 - DONE: lookalike guard (8976b05a).
 - TODO: run tools/fuzz_loop.py and tools/privacy_audit.py; investigate failures.
+- DONE: fuzz_loop (5 iters) + privacy_audit pass.
+- TODO: add distinctive families DigitalOcean (dop_v1_), Terraform (atlasv1.),
+  Pulumi (pul-), Mailgun (key-, lookbehind), Twilio (SK+32hex, anchored).

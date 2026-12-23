@@ -95,3 +95,6 @@ python scorecard/run_scorecard.py
   PASS, 49 tests, ruff, conformance, secret-scan, claims green.
 - Added truncated-prefix lookalike test for all new families (50 redaction tests
   now). Pushed 8976b05a.
+- fuzz_loop passed 5 iterations (9 tests each, seeds 20261213..17).
+- privacy_audit clean: errors 0; counts keys 9, patterns 8, values 14,
+  entropy 2, truncated 0.
