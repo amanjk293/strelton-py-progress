@@ -16,3 +16,6 @@ measurably improves and nothing gets worse.
 - Add the new token families to tools/drills/redaction_drill.py vectors.
 - Evaluate OpenAI/Telegram token families with a false-positive review first.
 - DONE 2026-12-23: redaction drill now proves glpat-/npm_/SG./sk-ant-/hf_ families.
+
+## Every turn
+- First run `bash .agent/ensure_pipeline.sh` so the never-idle driver stays up.

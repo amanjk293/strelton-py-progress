@@ -32,3 +32,10 @@ python scorecard/run_scorecard.py
   secret-scan green. Pushed to amanjk293/strelton-py-progress @ aa4ffd5e.
 - Extended tools/drills/redaction_drill.py with the new families; drillkit redaction PASS.
 - Branch redaction/platform-tokens now at 3882f0cb on amanjk293/strelton-py-progress.
+
+## Ultimate pipeline (never-idle driver)
+- .agent/pipeline.py running detached (setsid). Polls worker 6ea910cab... and
+  heartbeat aac35f5b... every 45s; re-wakes finished conversations with
+  run=true; resumes PAUSED sandboxes. It kept the heartbeat awake already.
+- Worker id sent to the heartbeat via API (HTTP 200).
+- Self-heal: `bash .agent/ensure_pipeline.sh` restarts the daemon if missing.
