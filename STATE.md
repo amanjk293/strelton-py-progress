@@ -155,3 +155,7 @@ python scorecard/run_scorecard.py
   public callables). Worktree clean afterwards.
 - Privacy drills at 75e57abd: `drillkit redaction consent filters` all PASS
   (709/693/622 ms); worktree clean afterwards (no evidence drift).
+- Wider drill sweep at 75e57abd found ONE failure: contract (D-PRM-018) because
+  DiskQueue.stats() now also returns a "corrupt" count and diskqueue_drill
+  asserted exact dict equality. Fixed the drill to check events/bytes (fc2948d8).
+  diskqueue, contract, redaction drills now PASS; conformance 429/0; ruff clean.

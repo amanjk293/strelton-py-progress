@@ -115,3 +115,6 @@ measurably improves and nothing gets worse.
 - DONE: redaction/consent/filters drills PASS.
 - TODO: widen the drill sweep: facade, accounting, contract, breadcrumbs, logs,
   metrics, exceptions, attachments; fix any gaps.
+- DONE: fixed stale diskqueue purge assertion (fc2948d8).
+- TODO: re-run the wider drill sweep (facade accounting contract breadcrumbs
+  logs metrics attachments exception-groups) and confirm all PASS.
