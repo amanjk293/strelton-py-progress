@@ -472,3 +472,33 @@ instrumentation doing its job, and it is why those two rows read 2 where the WSG
 
 H2 is thirteen frameworks now. Full suite 718 passed / 57 skipped / 0 failed; installing
 sanic and sanic-testing turned two previously-skipped conformance tests on, and they pass.
+
+## D46 — Blacksheep leaked parsed query values in clear
+The blacksheep probe (14th framework) came back with three defects at once, one of them
+serious:
+
+    transaction: GET /orders/48213
+    url: http://127.0.0.0:8000/orders/48213?{'expand': ['items'], 'currency': ['EUR']}
+    headers: (empty)
+
+The url is the leak. `_scrub_query` only understood `k=v&k=v` text: it split on `&`, looked
+for `=`, and redacted what it found. Blacksheep hands over `request.query` as a parsed
+mapping (`{'expand': ['items']}`), which has no `&` and no `=`, so the function stringified
+it and passed every value straight through — while also producing a url that is not a url.
+A query string is exactly where tokens show up (`?access_token=…`, `?signature=…`), so this
+is a client-secret leak, not a formatting bug. `_scrub_query` now recognises a `Mapping` and
+emits `key=<redacted>` per key, never touching the value.
+
+The empty headers were `_headers` doing `str(key)` on blacksheep's `Headers.items()`, which
+returns byte pairs, so every key became `b'host'` and the allow-list dropped all of them. Keys
+and values are now decoded through one `_header_text` helper (latin-1, same as ASGI).
+
+The raw transaction was the D44 pattern again: blacksheep's `Request` exposes `path` but no
+route, while the router holds the rule. `_blacksheep_route` walks `application.router.iter_all()`
+and takes `mustache_pattern` from the route that matches the request path, giving
+`GET /orders/{order_id}`.
+
+Three defects in one framework is the strongest argument yet for this campaign: blacksheep
+is in the auto-install list, is advertised in `SUPPORTED_FRAMEWORKS`, and nothing had ever
+run it. H2 is fourteen frameworks; thirteen report a route template. Full suite 722 passed /
+56 skipped / 0 failed.

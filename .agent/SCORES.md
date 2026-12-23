@@ -1,6 +1,6 @@
 # Arena scores
 
-generated 2026-12-23 16:39:48 by `python -m benchmarks.arena.run`
+generated 2026-12-23 16:50:29 by `python -m benchmarks.arena.run`
 
 pins: blinker 1.9.0, bugsnag 4.9.2, bytecode 0.19.3, certifi 2026.11.20, charset-normalizer 3.5.3, click 8.5.1, ddtrace 4.18.0, ddtrace-internal 0.3.0, ecs-logging 2.3.0, elastic-apm 6.26.3, envier 0.6.1, flask 3.1.0, googleapis-common-protos 1.76.0, honeybadger 1.3.0, idna 3.22, itsdangerous 2.2.0, jinja2 3.1.6, legacy-cgi 2.6.4, markupsafe 3.0.4, newrelic 14.5.0, opentelemetry-api 1.46.2, opentelemetry-exporter-http-transport 0.67b2, opentelemetry-exporter-otlp-common 0.67b2, opentelemetry-exporter-otlp-proto-common 1.46.2, opentelemetry-exporter-otlp-proto-http 1.46.2, opentelemetry-instrumentation 0.67b2, opentelemetry-instrumentation-flask 0.67b2, opentelemetry-instrumentation-wsgi 0.67b2, opentelemetry-proto 1.46.2, opentelemetry-sdk 1.46.2, opentelemetry-semantic-conventions 0.67b2, opentelemetry-util-http 0.67b2, packaging 26.4, protobuf 7.37.1, psutil 7.2.2, requests 2.34.2, rollbar 1.5.0, sentry-sdk 3.1.0, six 1.17.0, typing_extensions 4.16.0, urllib3 2.8.1, webob 1.8.11, werkzeug 3.1.9, wrapt 2.5.2
 
@@ -8,7 +8,7 @@ pins: blinker 1.9.0, bugsnag 4.9.2, bytecode 0.19.3, certifi 2026.11.20, charset
 
 | sdk | captured | unique events | wire bytes | exit | error |
 | --- | --- | --- | --- | --- | --- |
-| strelton | 97/97 | 97 | 35177 | 0 |  |
+| strelton | 97/97 | 97 | 34243 | 0 |  |
 
 ## A2. coverage by category (captured/planted)
 
@@ -32,24 +32,24 @@ pins: blinker 1.9.0, bugsnag 4.9.2, bytecode 0.19.3, certifi 2026.11.20, charset
 
 | sdk | scenario | p50 ms | p99 ms | mean ms | events/s | samples | p50 spread |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| strelton | repeat | 0.352 | 0.721 | 0.376 | 2660 | 3 | 0.347-0.354 |
-| strelton | unique | 0.235 | 0.451 | 0.247 | 4047 | 3 | 0.235-0.247 |
+| strelton | repeat | 0.347 | 0.769 | 0.369 | 2707 | 3 | 0.343-0.348 |
+| strelton | unique | 0.241 | 0.441 | 0.254 | 3939 | 3 | 0.234-0.252 |
 
 ## F. reliability (collector misbehaving, one planted failure)
 
 | sdk | mode | exit | attempts | delivered | seconds | error |
 | --- | --- | --- | --- | --- | --- | --- |
-| strelton | recover | 0 | 3 | 1 | 0.38 | none |
-| strelton | server_error | 0 | 17 | 0 | 10.18 | none |
+| strelton | recover | 0 | 3 | 1 | 0.4 | none |
+| strelton | server_error | 0 | 17 | 0 | 10.19 | none |
 | strelton | rate_limit | 0 | 13 | 0 | 11.49 | none |
-| strelton | garbage | 0 | 1 | 1 | 0.2 | none |
-| strelton | closed | 0 | 10 | 0 | 0.59 | none |
+| strelton | garbage | 0 | 1 | 1 | 0.19 | none |
+| strelton | closed | 0 | 10 | 0 | 0.5 | none |
 
 ## G. setup cost (cold install footprint, time to first event)
 
 | sdk | import ms | first event ms | process ms | sdk MB | deps MB | dists | exit | error |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| strelton | 13 | 164 | 187 | 1.3 | 2.1 | 7 | 0 | none |
+| strelton | 13 | 169 | 192 | 1.3 | 2.1 | 7 | 0 | none |
 
 ## H. http request context (flask view raising)
 
@@ -74,6 +74,7 @@ pins: blinker 1.9.0, bugsnag 4.9.2, bytecode 0.19.3, certifi 2026.11.20, charset
 | quart | 1 | ValueError | 1 | yes | yes | yes | yes | `/orders/<order_id>` | 0 | none |
 | litestar | 1 | ValueError | 1 | yes | yes | yes | yes | `/orders/{order_id}` | 0 | none |
 | sanic | 2 | ValueError, http_client | 1 | yes | yes | yes | yes | `/orders/<order_id:str>` | 0 | none |
+| blacksheep | 1 | ValueError | 1 | yes | yes | yes | yes | `/orders/{order_id}` | 0 | none |
 
 ## notes
 

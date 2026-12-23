@@ -560,3 +560,13 @@ for a reachable collector that keeps returning 500/429.
 - aiohttp and sanic both report a second event (`http_client`) because the probe's own client
   call is instrumented; the WSGI rows stay at 1. That is outbound telemetry, not a duplicate.
 - H2 is thirteen frameworks wide. Full suite: 718 passed, 57 skipped, 0 failed.
+
+## Session update — D46 (blacksheep, fourteen frameworks)
+- blacksheep probe via `blacksheep.testing.TestClient` (app.start/stop in one loop).
+- Leak fixed: `_scrub_query` stringified parsed query mappings, so `?expand=items&currency=EUR`
+  shipped in clear. Mappings now emit `key=<redacted>` per key.
+- `_headers` decoded byte-pair headers (blacksheep returns bytes), so host/x-request-id and
+  the rest of the allow-list survive.
+- `_blacksheep_route` takes the matched rule's `mustache_pattern`, so the transaction is
+  `GET /orders/{order_id}`.
+- H2 fourteen frameworks, thirteen with route templates. Full suite: 722 passed, 56 skipped.
