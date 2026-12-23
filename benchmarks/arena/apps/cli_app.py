@@ -1,0 +1,127 @@
+from __future__ import annotations
+
+import json
+import os
+import sys
+import time
+import warnings
+from typing import Any
+
+from benchmarks.arena import adapters, workload
+
+USER = {"id": "9912", "email": "alice.chen@example.com", "username": "alice"}
+TAGS = {"app": "checkout", "region": "eu-west-1", "version": "4.2.1"}
+CONTEXT = {"order": {"id": "48213", "total": 149.99, "currency": "EUR"}}
+
+
+def _prepare(adapter: Any) -> None:
+    adapter.set_user(USER)
+    for key, value in TAGS.items():
+        adapter.set_tag(key, value)
+    adapter.set_context("order", {"id": "48213", "total": 149.99})
+    for step in ("cart.loaded", "coupon.applied", "payment.attempted"):
+        adapter.breadcrumb(step, "checkout", {"step": step})
+
+
+def _emit(payload: dict[str, Any]) -> None:
+    sys.stdout.write("ARENA " + json.dumps(payload) + "\n")
+    sys.stdout.flush()
+
+
+def sweep(adapter: Any, limit: str | None) -> None:
+    _prepare(adapter)
+    completed = 0
+    for plant in workload.PLANTS:
+        if plant.category in {"crash_at_exit", "fork"}:
+            continue
+        if limit and plant.id != limit:
+            continue
+        started = time.perf_counter()
+        adapter.set_tag("plant", plant.id)
+        try:
+            workload.raise_plant(plant)
+        except BaseException as exc:
+            adapter.capture(exc, plant.payload())
+        finally:
+            elapsed = time.perf_counter() - started
+            completed += 1
+            _emit({"plant": plant.id, "capture_ms": elapsed * 1000.0})
+    adapter.flush()
+    _emit({"completed": completed})
+
+
+def single(adapter: Any, plant_id: str) -> None:
+    _prepare(adapter)
+    plant = workload.PLANT_BY_ID[plant_id]
+    adapter.set_tag("plant", plant.id)
+    try:
+        workload.raise_plant(plant)
+    except BaseException as exc:
+        adapter.capture(exc, plant.payload())
+    adapter.flush()
+    _emit({"completed": 1})
+
+
+def unhandled(adapter: Any, plant_id: str) -> None:
+    _prepare(adapter)
+    plant = workload.PLANT_BY_ID[plant_id]
+    workload.raise_plant(plant)
+
+
+def perf(adapter: Any, iterations: int) -> None:
+    _prepare(adapter)
+    plant = workload.PLANT_BY_ID["unhandled/ValueError"]
+    for _ in range(max(10, iterations // 10)):
+        try:
+            workload.raise_plant(plant)
+        except ValueError as exc:
+            adapter.capture(exc, plant.payload())
+    adapter.flush()
+    latencies: list[float] = []
+    for _ in range(iterations):
+        started = time.perf_counter()
+        adapter.set_tag("plant", plant.id)
+        try:
+            workload.raise_plant(plant)
+        except ValueError as exc:
+            adapter.capture(exc, plant.payload())
+        latencies.append((time.perf_counter() - started) * 1000.0)
+    adapter.flush()
+    latencies.sort()
+    _emit(
+        {
+            "iterations": len(latencies),
+            "p50_ms": latencies[len(latencies) // 2],
+            "p99_ms": latencies[min(len(latencies) - 1, int(len(latencies) * 0.99))],
+            "mean_ms": sum(latencies) / len(latencies),
+        }
+    )
+
+
+def main(argv: list[str]) -> int:
+    sdk = os.environ["ARENA_SDK"]
+    dsn = os.environ["ARENA_DSN"]
+    endpoint = os.environ.get("ARENA_ENDPOINT", "")
+    mode = os.environ.get("ARENA_MODE", "sweep")
+    options = {
+        "release": os.environ.get("ARENA_RELEASE", "arena@1.0.0"),
+        "environment": os.environ.get("ARENA_ENVIRONMENT", "arena"),
+    }
+    warnings.simplefilter("always")
+    adapter = adapters.build(sdk)
+    adapter.init(dsn, endpoint, options)
+    if mode == "sweep":
+        sweep(adapter, os.environ.get("ARENA_PLANT"))
+    elif mode == "single":
+        single(adapter, os.environ["ARENA_PLANT"])
+    elif mode == "unhandled":
+        unhandled(adapter, os.environ["ARENA_PLANT"])
+    elif mode == "perf":
+        perf(adapter, int(os.environ.get("ARENA_ITERATIONS", "200")))
+    else:
+        raise SystemExit(f"unknown ARENA_MODE {mode!r}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

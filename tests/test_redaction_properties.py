@@ -211,3 +211,44 @@ def test_transport_finalizes_events_before_persisting() -> None:
     second = finalizer._finalize_one(first)
     assert second == first
     assert len(calls) == 1
+
+
+def test_breadcrumb_hook_sees_redacted_records() -> None:
+    from strelton.core import breadcrumbs
+
+    token = "ghp_" + "a" * 36
+    seen: list[dict[str, object]] = []
+
+    def hook(record, hint):
+        seen.append(record)
+        return record
+
+    breadcrumbs.set_before_breadcrumb(hook)
+    try:
+        assert breadcrumbs.add_breadcrumb("nav", f"open {token}", data={"url": token})
+        assert len(seen) == 1
+        assert token not in str(seen)
+        assert token not in str(breadcrumbs.get_breadcrumbs())
+    finally:
+        breadcrumbs.clear_breadcrumbs()
+        breadcrumbs.set_before_breadcrumb(None)
+
+
+def test_hook_injected_breadcrumb_secret_is_masked_at_event_finalize() -> None:
+    from strelton.core import breadcrumbs
+
+    token = "ghp_" + "a" * 36
+
+    def hook(record, hint):
+        return {**record, "message": f"injected {token}"}
+
+    breadcrumbs.set_before_breadcrumb(hook)
+    try:
+        assert breadcrumbs.add_breadcrumb("nav", "harmless")
+        crumbs = breadcrumbs.get_breadcrumbs()
+        assert token in str(crumbs)
+        event = redact({"event_id": "abc", "breadcrumbs": {"values": list(crumbs)}})
+        assert token not in str(event)
+    finally:
+        breadcrumbs.clear_breadcrumbs()
+        breadcrumbs.set_before_breadcrumb(None)

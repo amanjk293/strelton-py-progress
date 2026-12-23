@@ -1,0 +1,523 @@
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import statistics
+import sys
+import tempfile
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from benchmarks.arena import collector as arena_collector
+from benchmarks.arena import decode as arena_decode
+from benchmarks.arena import workload
+
+ROOT = Path(__file__).resolve().parents[2]
+ARENA = ROOT / "benchmarks" / "arena"
+ENVS = Path(tempfile.gettempdir()) / "strelton-arena-envs"
+RUNS = ARENA / ".runs"
+PINS = ARENA / "pins.txt"
+SCORES = Path("/workspace/project/.agent/SCORES.md")
+
+SDK_SPECS: dict[str, dict[str, Any]] = {
+    "strelton": {"pip": [], "local": True, "decoder": "strelton"},
+    "sentry": {"pip": ["sentry-sdk"], "local": False, "decoder": "sentry"},
+    "rollbar": {"pip": ["rollbar"], "local": False, "decoder": "rollbar"},
+    "bugsnag": {"pip": ["bugsnag"], "local": False, "decoder": "bugsnag"},
+    "honeybadger": {"pip": ["honeybadger"], "local": False, "decoder": "honeybadger"},
+    "elastic": {"pip": ["elastic-apm"], "local": False, "decoder": "elastic"},
+    "ddtrace": {"pip": ["ddtrace"], "local": False, "decoder": "ddtrace"},
+    "newrelic": {"pip": ["newrelic"], "local": False, "decoder": "newrelic"},
+    "otel": {
+        "pip": [
+            "opentelemetry-sdk",
+            "opentelemetry-exporter-otlp-proto-http",
+        ],
+        "local": False,
+        "decoder": "otel",
+    },
+}
+
+
+def load_pins() -> dict[str, str]:
+    pins: dict[str, str] = {}
+    if not PINS.exists():
+        return pins
+    for line in PINS.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        name, _, version = line.partition("=")
+        pins[name.strip()] = version.strip()
+    return pins
+
+
+def save_pins(pins: dict[str, str]) -> None:
+    lines = [f"{name}={version}" for name, version in sorted(pins.items())]
+    PINS.write_text("\n".join(lines) + "\n")
+
+
+def _uv() -> str:
+    found = shutil.which("uv")
+    if not found:
+        raise RuntimeError("uv is required to build arena environments")
+    return found
+
+
+def _run_command(argv: list[str], env: dict[str, str] | None = None) -> int:
+    pid = os.posix_spawn(argv[0], argv, env or os.environ.copy())
+    _, status = os.waitpid(pid, 0)
+    return os.waitstatus_to_exitcode(status)
+
+
+def ensure_env(sdk: str, pins: dict[str, str]) -> Path:
+    spec = SDK_SPECS[sdk]
+    target = ENVS / sdk
+    python = target / "bin" / "python"
+    marker = target / ".arena-pin"
+    wanted = ",".join(f"{name}=={pins[name]}" if name in pins else name for name in spec["pip"])
+    if python.exists() and marker.exists() and marker.read_text().strip() == wanted:
+        return python
+    if target.exists():
+        shutil.rmtree(target)
+    ENVS.mkdir(parents=True, exist_ok=True)
+    uv = _uv()
+    code = _run_command([uv, "venv", "--python", "3.13", str(target)])
+    if code != 0:
+        raise RuntimeError(f"uv venv failed for {sdk} with {code}")
+    if spec["pip"]:
+        argv = [uv, "pip", "install", "--python", str(python)]
+        argv.extend(f"{name}=={pins[name]}" if name in pins else name for name in spec["pip"])
+        code = _run_command(argv)
+        if code != 0:
+            raise RuntimeError(f"uv pip install failed for {sdk} with {code}")
+    installed = installed_versions(python)
+    for package, version in installed.items():
+        pins.setdefault(package, version)
+    marker.write_text(wanted)
+    return python
+
+
+def installed_versions(python: Path) -> dict[str, str]:
+    code = _run_command_capture(
+        [
+            str(python),
+            "-c",
+            (
+                "import json,importlib.metadata as m;"
+                "print(json.dumps({d.metadata['Name']: d.version for d in m.distributions()}))"
+            ),
+        ]
+    )
+    try:
+        raw = json.loads(code)
+    except json.JSONDecodeError:
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    return {str(k).lower(): str(v) for k, v in raw.items()}
+
+
+def _run_command_capture(argv: list[str]) -> str:
+    read_fd, write_fd = os.pipe()
+    pid = os.posix_spawn(
+        argv[0],
+        argv,
+        os.environ.copy(),
+        file_actions=[(os.POSIX_SPAWN_DUP2, write_fd, 1)],
+    )
+    os.close(write_fd)
+    chunks: list[bytes] = []
+    while True:
+        chunk = os.read(read_fd, 65536)
+        if not chunk:
+            break
+        chunks.append(chunk)
+    os.close(read_fd)
+    os.waitpid(pid, 0)
+    return b"".join(chunks).decode("utf-8", "replace")
+
+
+def spawn_app(
+    sdk: str,
+    python: Path,
+    mode: str,
+    collector: arena_collector.Collector,
+    extra_env: dict[str, str] | None = None,
+) -> tuple[int, str, str]:
+    RUNS.mkdir(parents=True, exist_ok=True)
+    stamp = f"{sdk}-{mode}-{int(time.time() * 1000)}"
+    out_path = RUNS / f"{stamp}.out"
+    err_path = RUNS / f"{stamp}.err"
+    env = os.environ.copy()
+    env.update(
+        {
+            "ARENA_SDK": sdk,
+            "ARENA_DSN": collector.dsn,
+            "ARENA_ENDPOINT": collector.url,
+            "ARENA_MODE": mode,
+            "PYTHONPATH": f"{ROOT}:{ROOT / 'packages'}",
+            "PYTHONUNBUFFERED": "1",
+        }
+    )
+    if extra_env:
+        env.update(extra_env)
+    actions = [
+        (os.POSIX_SPAWN_OPEN, 1, str(out_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644),
+        (os.POSIX_SPAWN_OPEN, 2, str(err_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644),
+    ]
+    argv = [
+        str(python),
+        "-m",
+        "benchmarks.arena.apps.cli_app",
+    ]
+    pid = os.posix_spawn(argv[0], argv, env, file_actions=actions)
+    _, status = os.waitpid(pid, 0)
+    code = os.waitstatus_to_exitcode(status)
+    return (
+        code,
+        out_path.read_text(errors="replace"),
+        err_path.read_text(errors="replace"),
+    )
+
+
+def parse_emits(stdout: str) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    for line in stdout.splitlines():
+        if not line.startswith("ARENA "):
+            continue
+        try:
+            items.append(json.loads(line[6:]))
+        except json.JSONDecodeError:
+            continue
+    return items
+
+
+@dataclass
+class RunResult:
+    sdk: str
+    events: list[dict[str, Any]] = field(default_factory=list)
+    records: int = 0
+    exit_code: int = 0
+    stub: str = ""
+    completed: int = 0
+    capture_ms: list[float] = field(default_factory=list)
+    perf: dict[str, Any] = field(default_factory=dict)
+    wire_bytes: int = 0
+    wall_seconds: float = 0.0
+    error: str = ""
+
+
+def run_sweep(sdk: str, pins: dict[str, str]) -> RunResult:
+    result = RunResult(sdk=sdk)
+    python = ensure_env(sdk, pins)
+    with arena_collector.collect() as collector:
+        started = time.perf_counter()
+        code, stdout, stderr = spawn_app(sdk, python, "sweep", collector)
+        result.wall_seconds = time.perf_counter() - started
+        result.exit_code = code
+        result.stub = stderr
+        records = collector.records()
+        result.records = len(records)
+        result.wire_bytes = sum(record["wire_bytes"] for record in records)
+        result.events = arena_decode.decode(records, SDK_SPECS[sdk]["decoder"])
+        emits = parse_emits(stdout)
+        result.capture_ms = [item["capture_ms"] for item in emits if "capture_ms" in item]
+        result.completed = sum(item.get("completed", 0) for item in emits)
+        if not result.events:
+            result.error = stderr.strip().splitlines()[-1] if stderr.strip() else "no events"
+    return result
+
+
+def _message_key(text: Any) -> str:
+    raw = str(text or "")
+    for strip in ("'", '"', "\n"):
+        raw = raw.strip(strip)
+    return " ".join(raw.split()).lower()
+
+
+def _matches(plant_message: str, event_message: Any) -> bool:
+    left = _message_key(plant_message)
+    right = _message_key(event_message)
+    if not left or not right:
+        return False
+    if left in right or right in left:
+        return True
+    return left[:24] == right[:24]
+
+
+def coverage(result: RunResult) -> dict[str, Any]:
+    planted = {plant.id: plant for plant in workload.PLANTS}
+    by_message: dict[str, dict[str, Any]] = {}
+    for event in result.events:
+        message = (event.get("message") or "").strip()
+        if message:
+            by_message.setdefault(message, event)
+    captured: list[str] = []
+    missing: list[str] = []
+    for plant in workload.PLANTS:
+        if plant.category in {"crash_at_exit", "fork"}:
+            continue
+        tagged = any(
+            isinstance(event.get("tags"), dict) and event["tags"].get("plant") == plant.id
+            for event in result.events
+        )
+        matched = any(_matches(plant.message, event.get("message")) for event in result.events)
+        found = tagged or matched
+        if found:
+            captured.append(plant.id)
+        else:
+            missing.append(plant.id)
+    by_category: dict[str, dict[str, int]] = {}
+    for plant in workload.PLANTS:
+        if plant.category in {"crash_at_exit", "fork"}:
+            continue
+        bucket = by_category.setdefault(plant.category, {"total": 0, "captured": 0})
+        bucket["total"] += 1
+        if plant.id in set(captured):
+            bucket["captured"] += 1
+    return {
+        "planted": len(planted)
+        - sum(1 for plant in workload.PLANTS if plant.category in {"crash_at_exit", "fork"}),
+        "captured": len(captured),
+        "missing": missing,
+        "by_category": by_category,
+        "unique_messages": len(by_message),
+    }
+
+
+def debug_value(result: RunResult) -> dict[str, Any]:
+    events = result.events
+    if not events:
+        return {"score": 0.0}
+    with_type = sum(1 for event in events if event.get("type"))
+    with_frames = sum(1 for event in events if event.get("frames"))
+    with_source = sum(
+        1
+        for event in events
+        if any(
+            frame.get("context_line") or frame.get("pre_context") or frame.get("source")
+            for frame in event.get("frames") or []
+        )
+    )
+    with_user = sum(1 for event in events if event.get("user"))
+    with_breadcrumbs = sum(1 for event in events if event.get("breadcrumbs"))
+    with_release = sum(1 for event in events if event.get("release"))
+    with_handled = sum(1 for event in events if event.get("handled") is not None)
+    with_request = sum(1 for event in events if event.get("request"))
+    total = len(events)
+    return {
+        "events": total,
+        "type": with_type / total,
+        "stack": with_frames / total,
+        "source_lines": with_source / total,
+        "user": with_user / total,
+        "breadcrumbs": with_breadcrumbs / total,
+        "release": with_release / total,
+        "handled_flag": with_handled / total,
+        "request": with_request / total,
+    }
+
+
+def privacy(result: RunResult) -> dict[str, Any]:
+    texts = [
+        str(event.get("message") or "") + " " + json.dumps(event.get("extra") or {})
+        for event in result.events
+    ]
+    blob = "\n".join(texts)
+    leaked = [name for name, value in workload.SECRETS.items() if value in blob]
+    redacted = sum(
+        1
+        for event in result.events
+        if "[Filtered]" in str(event.get("message") or "")
+        or "Filtered" in json.dumps(event.get("extra") or {})
+    )
+    safe_hits = 0
+    safe_total = 0
+    for text in workload.SAFE_TEXT.values():
+        safe_total += 1
+        if text.split(" ")[0] in blob:
+            safe_hits += 1
+    return {
+        "secrets_total": len(workload.SECRETS),
+        "secrets_leaked": leaked,
+        "events_with_mask": redacted,
+        "safe_text_kept": f"{safe_hits}/{safe_total}",
+    }
+
+
+def grouping(result: RunResult) -> dict[str, Any]:
+    groups: dict[str, list[str]] = {}
+    for event in result.events:
+        message = str(event.get("message") or "")
+        key = event.get("type") or "unknown"
+        groups.setdefault(key, []).append(message)
+    return {"distinct_groups": len(groups)}
+
+
+def transport_stats(result: RunResult) -> dict[str, Any]:
+    if not result.capture_ms:
+        return {}
+    latencies = sorted(result.capture_ms)
+    return {
+        "capture_p50_ms": statistics.median(latencies),
+        "capture_p99_ms": latencies[min(len(latencies) - 1, int(len(latencies) * 0.99))],
+        "capture_mean_ms": statistics.fmean(latencies),
+        "events_per_second": 1000.0 / statistics.fmean(latencies)
+        if statistics.fmean(latencies)
+        else 0.0,
+    }
+
+
+def run_perf(sdk: str, pins: dict[str, str], iterations: int = 200) -> dict[str, Any]:
+    python = ensure_env(sdk, pins)
+    samples: list[dict[str, Any]] = []
+    for _ in range(3):
+        with arena_collector.collect() as collector:
+            code, stdout, _stderr = spawn_app(
+                sdk,
+                python,
+                "perf",
+                collector,
+                {"ARENA_ITERATIONS": str(iterations)},
+            )
+            if code != 0:
+                continue
+            for item in parse_emits(stdout):
+                if "p50_ms" in item:
+                    samples.append(item)
+    if not samples:
+        return {}
+    return {
+        "p50_ms": statistics.median(item["p50_ms"] for item in samples),
+        "p99_ms": statistics.median(item["p99_ms"] for item in samples),
+        "mean_ms": statistics.median(item["mean_ms"] for item in samples),
+        "samples": len(samples),
+        "spread_p50": (
+            min(item["p50_ms"] for item in samples),
+            max(item["p50_ms"] for item in samples),
+        ),
+    }
+
+
+def run_sdk(sdk: str, pins: dict[str, str]) -> RunResult:
+    if sdk not in SDK_SPECS:
+        raise KeyError(sdk)
+    try:
+        result = run_sweep(sdk, pins)
+    except Exception as exc:
+        result = RunResult(sdk=sdk, error=f"{type(exc).__name__}: {exc}")
+    return result
+
+
+def report(results: list[RunResult], perf: dict[str, dict[str, Any]], pins: dict[str, str]) -> str:
+    lines: list[str] = []
+    lines.append("# Arena scores")
+    lines.append("")
+    lines.append(
+        f"generated {time.strftime('%Y-%m-%d %H:%M:%S')} by `python -m benchmarks.arena.run`"
+    )
+    lines.append("")
+    pinned = ", ".join(f"{name} {version}" for name, version in sorted(pins.items()))
+    lines.append(f"pins: {pinned or 'none resolved yet'}")
+    lines.append("")
+    lines.append("## A. capture (planted failures)")
+    lines.append("")
+    lines.append("| sdk | captured | unique events | wire bytes | exit | error |")
+    lines.append("| --- | --- | --- | --- | --- | --- |")
+    for result in results:
+        cov = coverage(result)
+        lines.append(
+            f"| {result.sdk} | {cov['captured']}/{cov['planted']} | {len(result.events)} | "
+            f"{result.wire_bytes} | {result.exit_code} | {result.error[:80]} |"
+        )
+    lines.append("")
+    lines.append("## B. debug value (share of events carrying the field)")
+    lines.append("")
+    fields = [
+        "type",
+        "stack",
+        "source_lines",
+        "user",
+        "breadcrumbs",
+        "release",
+        "handled_flag",
+        "request",
+    ]
+    lines.append("| sdk | events | " + " | ".join(fields) + " |")
+    lines.append("| --- | --- | " + " | ".join("---" for _ in fields) + " |")
+    for result in results:
+        value = debug_value(result)
+        if "score" in value:
+            lines.append(f"| {result.sdk} | 0 | " + " | ".join("n/a" for _ in fields) + " |")
+            continue
+        cells = [f"{value[field] * 100:.0f}%" for field in fields]
+        lines.append(f"| {result.sdk} | {value['events']} | " + " | ".join(cells) + " |")
+    lines.append("")
+    lines.append("## C. privacy")
+    lines.append("")
+    lines.append("| sdk | secrets leaked | events with mask | safe text kept |")
+    lines.append("| --- | --- | --- | --- |")
+    for result in results:
+        value = privacy(result)
+        leaked = ", ".join(value["secrets_leaked"]) or "none"
+        lines.append(
+            f"| {result.sdk} | {leaked} | {value['events_with_mask']} | {value['safe_text_kept']} |"
+        )
+    lines.append("")
+    lines.append("## E. performance (in-process capture)")
+    lines.append("")
+    lines.append("| sdk | p50 ms | p99 ms | mean ms | events/s | samples | p50 spread |")
+    lines.append("| --- | --- | --- | --- | --- | --- | --- |")
+    for sdk, stats in perf.items():
+        if not stats:
+            lines.append(f"| {sdk} | n/a | n/a | n/a | n/a | 0 | n/a |")
+            continue
+        lines.append(
+            f"| {sdk} | {stats['p50_ms']:.3f} | {stats['p99_ms']:.3f} | {stats['mean_ms']:.3f} | "
+            f"{1000.0 / stats['mean_ms'] if stats['mean_ms'] else 0:.0f} | {stats['samples']} | "
+            f"{stats['spread_p50'][0]:.3f}-{stats['spread_p50'][1]:.3f} |"
+        )
+    lines.append("")
+    lines.append("## notes")
+    lines.append("")
+    for result in results:
+        if result.stub.strip():
+            tail = result.stub.strip().splitlines()[-1][:200]
+            lines.append(f"- {result.sdk}: stderr tail `{tail}`")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def main(argv: list[str]) -> int:
+    requested = argv or [
+        "strelton",
+        "sentry",
+    ]
+    pins = load_pins()
+    results: list[RunResult] = []
+    perf: dict[str, dict[str, Any]] = {}
+    for sdk in requested:
+        result = run_sdk(sdk, pins)
+        results.append(result)
+        save_pins(pins)
+        try:
+            perf[sdk] = run_perf(sdk, pins)
+        except Exception as exc:
+            perf[sdk] = {"error": f"{type(exc).__name__}: {exc}"}
+        print(
+            f"{sdk}: events={len(result.events)} records={result.records} exit={result.exit_code} "
+            f"error={result.error[:120]}",
+            flush=True,
+        )
+    SCORES.parent.mkdir(parents=True, exist_ok=True)
+    SCORES.write_text(report(results, perf, pins))
+    print(f"wrote {SCORES}", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
