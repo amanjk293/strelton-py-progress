@@ -192,3 +192,7 @@ python scorecard/run_scorecard.py
   and gated on session/credential markers. Corpus now 72 cases. Full gate:
   600 passed / 75 skipped, ultimate loop 3 cycles; drills 123 PASS / 0 FAIL.
   URL credentials (postgres://user:pass@host etc.) were already masked.
+- PRESIGNED URL SIGNATURES (36b66ee4): ?sig= / ?signature= values leaked;
+  added signature|sig to _KEY_VALUE plus sig=/signature gate markers. Corpus
+  now 77 cases with an S3/GCS/Azure/CDN presigned suite. Full gate: 605
+  passed / 75 skipped, ultimate loop 3 cycles; drills 123 PASS / 0 FAIL.

@@ -142,3 +142,7 @@ measurably improves and nothing gets worse.
 - TODO: probe query-string/presigned-URL credential classes
   (X-Amz-Signature, X-Amz-Credential, sig=, SAS tokens, ?access_token=) for
   redaction gaps.
+- DONE: presigned URL signature redaction (36b66ee4).
+- TODO: redaction idempotence property (redact(redact(x)) == redact(x)) over
+  the whole corpus, plus a max_scan truncation-boundary leak check (secret
+  straddling the scan cut).
