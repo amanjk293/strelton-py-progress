@@ -17,3 +17,21 @@
 - 2026-12-23: generated benchmark artifacts from ad-hoc bench_gate runs
   (docs/benchmarks.md, history.jsonl, latest.json) are reverted, not committed,
   to avoid polluting release history with container-local numbers.
+
+## D24 — Debug defaults now match sentry; measured, not assumed
+Strelton's `init()` default sent no source lines, no locals, and no per-value
+`mechanism`. The arena measured the cost: source 0%, handled 0% vs sentry 100%.
+`recommended` profile already existed but as opt-in, so real users never got it.
+Decision: source context + scrubbed locals are on by default (`strict`/`minimal`
+still turn them off) and `mechanism` is emitted inside each exception value.
+Evidence: `.agent/SCORES.md` B section went from 0%/0% to 100%/100% at a 6.9x
+smaller wire size than sentry (23,960 vs 164,590 bytes).
+Cost: p50 rose 0.12 -> 0.34 ms. Still 3.2x faster than sentry's 1.08 ms, so the
+parity is bought at acceptable price; the p99 tail is tracked as E-gap.
+
+## D25 — Entropy rule was masking identifier paths
+`unhandled/ConnectionError`, `app.services/BillingService` were masked because
+the plain-text guard only exempted lowercase slashed strings. Decision: treat
+`sep`-joined segment sets as plain text when each segment is word-like
+(case-transition ratio <= 0.35), keeping alternating-case tokens masked.
+Coverage went 95/97 -> 97/97 in the arena; real secret patterns stay masked.

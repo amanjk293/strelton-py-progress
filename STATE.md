@@ -291,3 +291,31 @@ python scorecard/run_scorecard.py
   why before_send never fired with an unreachable localhost DSN. Pinned with a
   _finalize_one test (finalize once, marker short-circuits).
   Full gate: 679 passed / 75 skipped; drills 123 PASS / 0 FAIL.
+
+## 2026-12-23 — Phase 1 arena built; entropy over-masking fixed
+- New mission in `.agent/WORKER.md` (arena vs 8 competitors). Phase 1 started.
+- `benchmarks/arena/` one command: `PYTHONPATH=.:packages python3 -m benchmarks.arena.run strelton sentry`
+  - `collector.py` local fake collector (modes ok/slow/rate_limit/server_error/closed/garbage), records raw bodies.
+  - `workload.py` 102 planted failures across 15 categories (unhandled, thread, async, job, logging, chained, grouped, warning, exit, fork, timeout, database, http, privacy, privacy_safe).
+  - `adapters.py` per-SDK init/capture (strelton, sentry, rollbar, bugsnag, honeybadger, elastic, ddtrace, newrelic, otel).
+  - `decode.py` envelope/JSON decoders normalized to one event schema; `run.py` orchestrates venvs (in /tmp), pins, scoring, writes `.agent/SCORES.md`.
+  - Venvs live in `/tmp/strelton-arena-envs` so conformance/ruff never walk site-packages.
+- First scores (strelton vs sentry-sdk 3.1.0, 97 swept plants):
+  - A capture: strelton 97/97, sentry 97/97. Wire bytes 13,266 vs 164,679 (12.4x smaller).
+  - B debug: type/stack/user/breadcrumbs/release 100% both; **strelton source_lines 0% vs sentry 100%**, **handled_flag 0% vs 100%**, stack 94% vs 100%.
+  - C privacy: strelton leaks `private_key` (bare PEM header), masks 10 events; sentry leaks all 11 planted secrets.
+  - E perf p50: strelton 0.117 ms vs sentry 1.081 ms; strelton p99 13.9 ms spike to investigate.
+- Found + fixed by the arena: entropy rule masked CamelCase identifier paths (`unhandled/ConnectionError`, `app.services/BillingService`). `_looks_like_plain_text` now treats word-like `sep`-joined segments as plain via case-transition ratio. Tests added.
+
+## 2026-12-23 (2) — Debug-value parity reached, E tail isolated
+Committed in strelton-py: `0a75afac` (arena), `33089083` (parity fixes). Gate green (conformance/ruff/mypy/loop).
+
+Standing vs sentry-sdk 3.1.0 (`.agent/SCORES.md`):
+- A capture: tie 97/97. Wire bytes 23,960 vs 164,590 (6.9x smaller).
+- B debug: tied 100% on type/stack/source_lines/user/breadcrumbs/release/handled.
+- C privacy: leaks 1 (bare PEM header) vs sentry's 12. Masked 9 events; safe text kept 6/6.
+- E perf: p50 0.339 vs 1.075 ms (3.2x faster), mean 1.104 vs 1.144 (parity), **p99 17.3 vs 2.19 ms (loss)**.
+
+Fixes landed this cycle: source+locals+per-value mechanism by default; entropy plain-text guard (identifier paths); redaction value cache; linecache source fallback; gzip level 1.
+
+E tail — falsified causes so far (all still 17-21 ms p99): batch window, worker count (1/2/4), gzip level, spool fsync (spool off by default). Confirmed the tail is transport-side: `mode="dry_run"` gives p99 1.49 ms / max 4.7 ms, so capture+redaction is clean. Next probe: capture-thread attribution (queue.put wait vs finalize) and the flush/HTTP delivery path in `_worker`.
