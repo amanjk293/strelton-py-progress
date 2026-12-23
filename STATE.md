@@ -266,3 +266,11 @@ python scorecard/run_scorecard.py
   so 'w'*40000 still emits 4096 w's instead of one marker. Lone surrogates,
   NULs and BOMs all redact and json-encode fine (probed). Full gate: 676
   passed / 75 skipped; drills 123 PASS / 0 FAIL.
+- BUFFER INPUTS + SIZE ACCOUNTING (74d605fa): bytes/bytearray already reduce to
+  {__type__, length} and never serialize content; memoryview fell through to a
+  type-only stub, now reports nbytes (incl. casts). Pinned bytes/bytearray/
+  memoryview test. Size accounting is post-redaction by construction:
+  transport measures len(payload) on the serialized redacted event (transport.py
+  ~1801/1938/2303), spool limits apply to that payload, so masking can only
+  shrink it — no attachment-split mismatch. Full gate: 677 passed / 75 skipped;
+  drills 123 PASS / 0 FAIL.

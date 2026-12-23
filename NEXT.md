@@ -183,3 +183,6 @@ measurably improves and nothing gets worse.
 - TODO: probe payload size accounting after redaction (does masking change the
   event-size gate/attachment split?), then check redaction of bytes-like
   buffer objects and memoryview inputs.
+- DONE: buffer inputs + size accounting probe (74d605fa).
+- TODO: probe redaction interaction with tags/contexts added via scope API
+  (scope.set_tag with a secret) and with exception chaining (__cause__).
