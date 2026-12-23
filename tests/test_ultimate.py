@@ -315,11 +315,14 @@ def test_sigint_flushes_queued_event(tmp_path: Path) -> None:
     with _Server(delay=0.4) as server:
         marker = tmp_path / "ready"
         script = """
+import faulthandler
 import pathlib
+import signal
 import sys
 import time
 import strelton
 
+signal.signal(signal.SIGINT, signal.default_int_handler)
 strelton.init(
     dsn=sys.argv[1],
     mode="thread",
@@ -329,6 +332,7 @@ strelton.init(
 )
 strelton.capture_message("sigint flush")
 pathlib.Path(sys.argv[2]).write_text("ready")
+faulthandler.dump_traceback_later(8, repeat=False)
 time.sleep(30)
 """
         process = subprocess.Popen(
@@ -350,7 +354,15 @@ time.sleep(30)
                 _, stderr = process.communicate(timeout=5)
                 pytest.fail(f"child did not become ready: {stderr}")
             process.send_signal(signal.SIGINT)
-            process.communicate(timeout=20)
+            try:
+                process.communicate(timeout=20)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                stdout, stderr = process.communicate()
+                pytest.fail(
+                    "child hung after SIGINT\n"
+                    f"stdout:\n{stdout}\nstderr:\n{stderr}"
+                )
         finally:
             if process.poll() is None:
                 process.kill()
