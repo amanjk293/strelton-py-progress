@@ -411,3 +411,45 @@ H2 covers ten frameworks: flask, starlette, fastapi, django, bottle, cherrypy, f
 pyramid, aiohttp, tornado — each one planted `ValueError`, url/method/headers/query present,
 exit 0. Full suite 707 passed, 63 skipped, 0 failed (four fewer skips: the aiohttp and
 tornado integration tests now actually run).
+
+## D44 — Grouping was per-id: raw paths where a route template exists
+The H2 table measured whether request context survives. It did not measure what the
+transaction name actually says. Adding a `route` column to H2 (decoder now keeps
+`transaction`, `request.route`, `request.path`, `request.status`) made the gap obvious:
+fastapi, starlette, litestar and tornado named transactions `GET /orders/48213`, while
+flask, quart, bottle, django, falcon, pyramid and aiohttp named them
+`GET /orders/<order_id>`. A path parameter in the transaction name is not cosmetic: every
+order id becomes its own transaction, so grouping, dashboards and alert thresholds all
+fragment by request instead of by endpoint. Sentry's contract is the matched route.
+
+Why each case was wrong:
+
+- starlette/fastapi: `_route_from_scope` already reads `scope["route"].path`, but the ASGI
+  middleware computes `event["route"]` before dispatch. At that moment Starlette has not
+  matched anything, so it stored the raw path, and `_capture` read the stale value from the
+  request context. The middleware now calls `_refresh_route` in the exception branch before
+  capturing: it re-resolves the route, writes it back into the event, into the request
+  contextvar (`_set_request_route`, so `_context_extra` sees it) and onto the open span
+  (`http.route` + the span name), which is what a tracing backend renames the transaction
+  from anyway.
+- litestar: the `after_exception` hook built `_request_fields(method=..., path=..., route=...)`
+  with no request object at all, so litestar captures had no url, headers, query or client ip
+  — the only one of the twelve with that shape. The hook now wraps the scope in
+  `_ScopeRequest` (method, path, query, headers, host, client, url) and resolves the route
+  through the shared helper, which also learned litestar's `path_template` and
+  `route_handler.paths`.
+- tornado: `log_exception` only has the handler, so it used `request.path`. The matched rule
+  is reachable through `application.wildcard_router.rules`; `_tornado_route` walks it and
+  converts named groups to `{name}`, giving `GET /orders/{order_id}` instead of
+  `GET /orders/48213`. Unnamed groups stay regex text (`/orders/([^/]+)`) because there is no
+  name to invent.
+- cherrypy: `default(self, order_id)` dispatch exposes no template, so its route stays the
+  concrete path. The one thing it could fix was the prefix: the route is now
+  `script_name + path_info`, so it agrees with the url instead of claiming `/48213`.
+
+H2 now has a `route` column: eleven of twelve frameworks report a template, cherrypy
+reports `path` and the notes say why. Twelve frameworks green on every other column, full
+suite 716 passed / 59 skipped / 0 failed.
+
+Litestar, quart and aiohttp/tornado are now installed in the project venv, which is why the
+skip count keeps falling: those integration tests were previously skipped, now they run.

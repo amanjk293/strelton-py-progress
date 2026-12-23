@@ -539,3 +539,17 @@ for a reachable collector that keeps returning 500/429.
   stop decoding as `None`.
 - H2 covers ten frameworks, all planted ValueError with url/method/headers/query, exit 0.
 - Full suite: 707 passed, 63 skipped, 0 failed.
+
+## Session update — D44 (twelve-framework H2, route templates)
+- H2 covers twelve frameworks: flask, starlette, fastapi, django, bottle, cherrypy, falcon,
+  pyramid, aiohttp, tornado, quart, litestar. quart and litestar probes added
+  (`_drive`-based ASGI), installed in the venv.
+- litestar captures had no request context at all: the `after_exception` hook passed
+  method/path only. New `_ScopeRequest` adapts an ASGI scope into a request object, so url,
+  method, headers, query, client ip and body shape all come through.
+- Grouping fix: fastapi/starlette (`_refresh_route` after dispatch, before capture), litestar
+  (`path_template` / `route_handler.paths`), tornado (`_tornado_route` from the matched
+  rule), cherrypy (`script_name` + `path_info`). Transactions are now templates:
+  `GET /orders/{order_id}` instead of `GET /orders/48213`.
+- H2 grew a `route` column (decoder keeps `transaction`, `route`, `path`, `status`).
+- Full suite: 716 passed, 59 skipped, 0 failed. Arena rerun, SCORES.md refreshed.
