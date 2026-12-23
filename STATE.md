@@ -51,3 +51,7 @@ python scorecard/run_scorecard.py
 - Full pytest round 2: 520 passed, 75 skipped, 1 failed = only
   test_sigint_flushes_queued_event (load flake). Pristine-base full-suite run
   launched in background (/tmp/base_full.log) to confirm it pre-exists there.
+- Added Telegram bot-token redaction (8-10 digit id + 35 base64url chars,
+  anchored), with low-entropy corpus token and timestamp false-positive test;
+  drill updated. Pushed 4966c604. Gates: drill PASS, 48 tests, ruff,
+  conformance, secret-scan, claims all green.

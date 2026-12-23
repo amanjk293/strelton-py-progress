@@ -26,3 +26,5 @@ measurably improves and nothing gets worse.
 - NEXT WAKE: read /tmp/base_full.log. If base also fails sigint under the full
   suite, it is pre-existing/environmental; document it and move on to Telegram
   token family. If base passes, dig into the ordering interaction.
+- DONE: Telegram bot-token family (4966c604).
+- TODO: confirm /tmp/mypy2.log clean and /tmp/base_full.log sigint outcome.
