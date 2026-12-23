@@ -186,3 +186,24 @@ def test_webhook_rule_spares_lookalike_urls() -> None:
     cleaned = json.dumps(redact({"message": text}), default=str)
     assert "https://example.com/api/webhooks/1234" in cleaned
     assert "https://api.slack.com/messaging/webhooks" in cleaned
+
+
+def test_prefixed_families_spare_truncated_lookalikes() -> None:
+    text = (
+        "keep hvs alone, PMAK alone, pscale_ alone, sbp_short, dp.st. short, "
+        "shpat_ short, glptt- short, lin_api_ short, hvb. short, hvr. short"
+    )
+    cleaned = json.dumps(redact({"message": text}), default=str)
+    for fragment in (
+        "hvs alone",
+        "PMAK alone",
+        "pscale_ alone",
+        "sbp_short",
+        "dp.st. short",
+        "shpat_ short",
+        "glptt- short",
+        "lin_api_ short",
+        "hvb. short",
+        "hvr. short",
+    ):
+        assert fragment in cleaned
