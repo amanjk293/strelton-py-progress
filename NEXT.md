@@ -38,3 +38,6 @@ measurably improves and nothing gets worse.
 - TODO: confirm /tmp/mypy3.log; then inspect tools/ for a sentry-sdk benchmark
   harness (run compare if present), else design an overhead micro-benchmark
   reporting p50/p99 redaction cost.
+- DONE: sentry capture-overhead comparison + dated doc (899e6a7a).
+- TODO: run tools/benchmark.py --mode memory to compare RSS, record it; then
+  investigate the 10-worker message p99 tail (11ms) for lock/GC contention.

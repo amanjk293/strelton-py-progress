@@ -67,3 +67,9 @@ python scorecard/run_scorecard.py
   and Linear (lin_api_) token redaction with low-entropy corpus vectors and
   drill coverage. Pushed b47c451c. Gates: drill PASS, 49 tests, ruff,
   conformance, secret-scan, claims all green.
+- Ran capture-overhead benchmark vs sentry-sdk 3.1.0 (null transport both,
+  tools/benchmark.py --sdk both). Message p50 1w: 0.056ms vs 1.93ms
+  (16.9k vs 0.5k ev/s). Exception p50 1w: 0.196ms vs 0.482ms; p99 0.311 vs
+  0.892. 10w message p99: 11.1ms (strelton) vs 31.8ms. Honest caveats in doc.
+- Committed docs/benchmarks/sentry-overhead-2026-12-23.md (899e6a7a). No new
+  runtime dependency (sentry-sdk installed ephemerally via uv only).
