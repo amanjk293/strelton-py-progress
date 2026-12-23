@@ -259,3 +259,10 @@ python scorecard/run_scorecard.py
   (expiry swaps the remaining subtree for the marker, so partial walks are
   safe). Pinned 4-thread and expiring-budget regression tests. Full gate:
   674 passed / 75 skipped; drills 123 PASS / 0 FAIL.
+- SCAN-BOUNDARY TRUNCATION (3e84c6e9): strings longer than max_scan were cut
+  mid-token and the raw prefix was emitted (14 chars of a ghp_ token visible
+  with max_scan=48). Truncation now calls _mask_trailing_run: a trailing run is
+  masked only when token-shaped (contains _+/=- or mixes letters and digits),
+  so 'w'*40000 still emits 4096 w's instead of one marker. Lone surrogates,
+  NULs and BOMs all redact and json-encode fine (probed). Full gate: 676
+  passed / 75 skipped; drills 123 PASS / 0 FAIL.

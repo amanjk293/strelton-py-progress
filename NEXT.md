@@ -179,3 +179,7 @@ measurably improves and nothing gets worse.
 - TODO: probe redaction of very long single-token strings (>max_scan) with the
   token straddling the max_scan boundary, and serializer behaviour for
   non-UTF-8 surrogate pairs.
+- DONE: scan-boundary truncation fix + surrogate probes (3e84c6e9).
+- TODO: probe payload size accounting after redaction (does masking change the
+  event-size gate/attachment split?), then check redaction of bytes-like
+  buffer objects and memoryview inputs.
