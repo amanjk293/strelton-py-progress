@@ -53,3 +53,21 @@ Swap `--kind exception` for `--kind message` for the message path.
 - These numbers say nothing about hosted features (grouping UI, alerting,
   tracing backends). They only compare local capture cost under identical,
   transport-free conditions.
+
+## Memory footprint (2000 messages, 256-byte payload, 1 worker, 2 repeats)
+
+| SDK | RSS peak MB | RSS growth MB | tracemalloc peak MB |
+|---|---:|---:|---:|
+| Strelton | 39.8 | 0.35 | 0.14 |
+| Sentry 3.1.0 | 47.9 | 4.55 | 3.13 |
+
+RSS includes the interpreter baseline, so the meaningful figures are growth and
+tracemalloc peak: Strelton grew by about 0.35 MB versus 4.55 MB, and its
+tracemalloc peak was about 0.14 MB versus 3.13 MB. Reproduce with `--mode
+memory`.
+
+```bash
+STRELTON_BASELINE_SDK=sentry_sdk PYTHONPATH=packages:. \
+  uv run --with sentry-sdk python3 tools/benchmark.py --mode memory --sdk both \
+  --events 2000 --workers 1 --payload 256 --kind message --repeat 2 --no-isolate
+```
