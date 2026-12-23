@@ -36,11 +36,14 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
     frameworks, and the probe found a bigger defect than expected — `exception.values` was
     ordered main-first, the reverse of Sentry's contract, so every Sentry-compatible consumer
     showed the *cause* as the primary error. Fixed, plus cherrypy's mount-relative path/url.
-11. **NEW: still unprobed** quart, litestar, aiohttp, tornado, sanic, hug, robyn, blacksheep,
-    reflex (registered installers in `integrations/frameworks_auto.py` that nothing exercises),
-    and the non-web side: celery, sqlalchemy, mcp, data_apps, verify, otel_bridge. The
-    native-server ones (aiohttp, tornado, sanic) need a real socket in the probe, which is why
-    they were left for now.
+11. ~~aiohttp/tornado parity~~ DONE (D43): real-socket probes; both reported no url (yarl.URL,
+    and tornado's host/path-only request), and aiohttp shipped an ungated `type: request`
+    event because `frameworks._finish` ignored `_should_emit` — the same defect D41 fixed for
+    django was still live on aiohttp, sanic, blacksheep, robyn and reflex.
+12. **NEW: still unprobed** quart, litestar, sanic, hug, robyn, blacksheep, reflex (registered
+    installers in `integrations/frameworks_auto.py` that nothing exercises), and the non-web
+    side: celery, sqlalchemy, mcp, data_apps, verify, otel_bridge. sanic needs sanic-testing;
+    hug is unmaintained and may not install on 3.13.
 
 ## Parked / needs a decision
 - newrelic: to score it fairly someone must emulate the New Relic connect handshake
@@ -59,5 +62,5 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
    `import strelton` is 15 ms because the facade loads in `init()`. Lazy imports only move the
    cost to first capture, so the real option is cheaper compilation (fewer/simpler patterns,
    `__slots__` classes). Section G shows bugsnag at 87 ms first event vs strelton 169 ms.
-12. **deps footprint**: strelton 7 distributions / 2.1 MB against otel 29 / 9.4 MB and ddtrace
+13. **deps footprint**: strelton 7 distributions / 2.1 MB against otel 29 / 9.4 MB and ddtrace
     29.5 MB own. Worth re-checking after any dependency change so the lead stays real.

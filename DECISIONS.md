@@ -372,3 +372,42 @@ exit 0. Frameworks whose package is missing are reported as `not installed` rath
 silently dropped. Regression tests: chained order/root_cause (`test_parity_contract`) and the
 mount-relative request shape (`test_framework_request_context`). Full suite 701 passed,
 67 skipped, 0 failed.
+
+## D43 — Native-server middleware shipped request events nobody asked for
+With bottle/cherrypy/falcon/pyramid green (D42), the next frameworks in the queue were the
+ones that need a real socket. Added aiohttp and tornado probes to `parity_app.py`: aiohttp
+runs a `web.AppRunner` on port 0, tornado an `Application.listen(0)`, both fetched over
+127.0.0.1 with the same path, query and headers as the WSGI probes.
+
+Two defects surfaced.
+
+First, both frameworks reported no `url`. aiohttp exposes `request.url` as a `yarl.URL` and
+`_request_url` only accepted `str`, so it fell through every branch; tornado's
+`HTTPServerRequest` has `host` and `path` but no absolute url at all. `_request_url` now
+accepts any object that stringifies to an absolute url and composes
+`scheme://host+path` from `host` with `x-forwarded-proto` (default http) when no url
+attribute exists. Both frameworks now report url/method/headers/query like the other eight.
+
+Second, and worse: aiohttp delivered **three** events per request where flask delivered one.
+Two were `type: request` (the request event) and `http_client` (outbound instrumentation —
+deliberate, covered by `test_zero_code_auto`). The request event was the bug: `web._finish`
+gates request-event emission behind `_should_emit(...)`, which only emits `type: request` for
+auto-installed middleware when `request_events` is on (config default: off). `frameworks._finish`
+had no such gate — it called the handler whenever it was not None, and auto-installers always
+pass a handler. So every auto-instrumented native/ASGI framework (aiohttp, sanic, blacksheep,
+robyn, reflex) shipped one extra event per request that the WSGI/ASGI middlewares did not,
+i.e. exactly the defect D41's H fix removed for django, still live on five other integrations.
+`frameworks._finish` now routes through `_should_emit`/`_emit_event`, the `auto` flag is
+plumbed through aiohttp/sanic/tornado middleware and the litestar/quart/blacksheep/robyn/
+reflex instrument helpers, and every auto-installer passes `auto=True`. With request events
+off, aiohttp is back to two events (http_client + exception); with `STRELTON_REQUEST_EVENTS=1`
+the request event returns, which the probe verifies both ways.
+
+Third, a decoder honesty fix: `normalize_sentry` set `type` from the exception chain only, so
+any non-exception event (request, http_client) decoded as `type: None` and the H2 table could
+not tell them apart. It now falls back to the payload's own `type` and carries `event_type`.
+
+H2 covers ten frameworks: flask, starlette, fastapi, django, bottle, cherrypy, falcon,
+pyramid, aiohttp, tornado — each one planted `ValueError`, url/method/headers/query present,
+exit 0. Full suite 707 passed, 63 skipped, 0 failed (four fewer skips: the aiohttp and
+tornado integration tests now actually run).

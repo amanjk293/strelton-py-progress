@@ -526,3 +526,16 @@ for a reachable collector that keeps returning 500/429.
   reported as `not installed`.
 - Full suite: 701 passed, 67 skipped, 0 failed. CHANGELOG updated.
 - Next: the native-server frameworks need a real-socket probe (NEXT item 11).
+
+## Session update — D43 (aiohttp/tornado probes, ungated request events)
+- aiohttp and tornado now run through H2 over a real 127.0.0.1 socket; both were missing
+  `request.url` (yarl.URL object; tornado exposes only `host`+`path`). `_request_url` accepts
+  url objects and composes `scheme://host+path` with `x-forwarded-proto`.
+- `frameworks._finish` now honours `_should_emit`; `auto` is plumbed through the aiohttp,
+  sanic, tornado middleware and the litestar/quart/blacksheep/robyn/reflex helpers, and every
+  auto-installer passes `auto=True`. Auto-installed middleware no longer ships a
+  `type: request` event per request unless `request_events` is on (verified both ways).
+- arena decoder keeps `type`/`event_type` for non-exception events, so `http_client` events
+  stop decoding as `None`.
+- H2 covers ten frameworks, all planted ValueError with url/method/headers/query, exit 0.
+- Full suite: 707 passed, 63 skipped, 0 failed.
