@@ -122,3 +122,7 @@ python scorecard/run_scorecard.py
   packaged packages/strelton/README.md must stay byte-identical or tools/claims
   fails ("must match README.md"); copied and re-checked: claims ok, secret-scan
   0, conformance 429/0.
+- Added tests/test_privacy_concurrency.py: 8 workers x 200 iters capture
+  secret-bearing messages + custom events; asserts 3200 events, dropped=0, no
+  secret substring, [Filtered] present. Pushed 49f14ec6 (53 targeted tests,
+  repo-wide ruff clean).

@@ -89,3 +89,6 @@ measurably improves and nothing gets worse.
 - DONE: README Privacy section + packaged mirror (fda8653d).
 - TODO: add a threaded stress test (8 threads x ~200 captures of secret-bearing
   events) asserting zero secret leaks, balanced accounting, no exceptions.
+- DONE: concurrency privacy test (49f14ec6).
+- TODO: add a lifecycle/thread-leak test: after N init/close cycles the thread
+  count returns to baseline (no leaked worker threads).
