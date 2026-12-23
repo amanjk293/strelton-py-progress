@@ -191,3 +191,6 @@ measurably improves and nothing gets worse.
   zero events (possible capture gate on transport reachability) — confirm
   whether it is a real bug in offline mode; then probe before_breadcrumb hook
   data for secrets.
+- DONE: offline zero-events mystery + spool finalize ordering (41d7c3f4).
+- TODO: probe before_breadcrumb hook (does it receive raw or redacted data?)
+  and the at_exit flush finalization path end-to-end.

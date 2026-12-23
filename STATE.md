@@ -283,3 +283,11 @@ python scorecard/run_scorecard.py
   before_send probes via strelton.init captured 0 events (capture appears gated
   when the DSN host is unreachable) — use the _finalize_event path instead.
   Full gate: 678 passed / 75 skipped; drills 123 PASS / 0 FAIL.
+- OFFLINE-ZERO-EVENTS RESOLVED (41d7c3f4): not a bug and not a leak. capture
+  hands RAW events to the transport; every spool path (live _spool_writer,
+  _handoff_spool_event, _drain_pending_to_spool) calls _finalize_one BEFORE
+  persisting, so redaction+before_send happen pre-disk and _FINALIZED_KEY keeps
+  it idempotent. at_exit mode (default) defers finalization to flush, which is
+  why before_send never fired with an unreachable localhost DSN. Pinned with a
+  _finalize_one test (finalize once, marker short-circuits).
+  Full gate: 679 passed / 75 skipped; drills 123 PASS / 0 FAIL.
