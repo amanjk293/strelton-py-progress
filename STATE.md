@@ -93,3 +93,5 @@ python scorecard/run_scorecard.py
   PlanetScale (pscale_tkn_/pw_/oauth_) and Supabase (sbp_) redaction with
   low-entropy corpus vectors and drill coverage. Pushed f910f398. Gates: drill
   PASS, 49 tests, ruff, conformance, secret-scan, claims green.
+- Added truncated-prefix lookalike test for all new families (50 redaction tests
+  now). Pushed 8976b05a.

@@ -59,3 +59,5 @@ measurably improves and nothing gets worse.
 - TODO: add a lookalike/truncated-prefix false-positive test for the new
   families (e.g. 'sbp_short', 'PMAK', 'pscale_', 'hvs' without dot) and confirm
   mypy4.
+- DONE: lookalike guard (8976b05a).
+- TODO: run tools/fuzz_loop.py and tools/privacy_audit.py; investigate failures.
