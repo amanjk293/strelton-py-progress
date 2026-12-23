@@ -42,3 +42,9 @@ python scorecard/run_scorecard.py
 - Added OpenAI `sk-` redaction (word-boundary anchored, spares hyphenated words)
   with a false-positive test; drill updated. Branch head 16f841ef on temp repo.
 - Full pytest running in background (log /tmp/full_pytest.log).
+- Full pytest round 1: 519 passed, 75 skipped, 2 failed. Both diagnosed:
+  (a) test_claims: CLAIMS.md dates off because committing test edits moves the
+      last-green date; fixed by regenerating CLAIMS.md (commit b4351e75).
+  (b) test_sigint_flushes_queued_event: load flake; passes in isolation on both
+      pristine origin/master and the branch. Not caused by the redaction diff.
+- Branch redaction/platform-tokens head b4351e75. Full pytest round 2 running.
