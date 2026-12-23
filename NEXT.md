@@ -150,3 +150,6 @@ measurably improves and nothing gets worse.
 - TODO: probe base64-wrapped secrets ("token=<base64>", base64 of URL creds)
   and multibyte UTF-8 token boundaries; then a capture-overhead comparison
   against sentry-sdk if installable offline.
+- DONE: base64-wrapped secret detection (8842c123).
+- TODO: base64url blobs ('-'/'_', no padding) and double-encoded base64;
+  then capture-overhead comparison against sentry-sdk if installable offline.

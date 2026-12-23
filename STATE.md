@@ -203,3 +203,10 @@ python scorecard/run_scorecard.py
   drills 123 PASS / 0 FAIL. Note: tests import across modules
   (test_redaction_properties -> test_redaction_provider_tokens) works because
   pytest inserts tests/ on sys.path.
+- BASE64-WRAPPED SECRETS (8842c123): bare base64 blobs (base64 of
+  user:ghp_... or postgres://u:p@h/db) leaked. Added _BASE64_BLOB decode
+  (32+ chars, max 8 attempts/string, printable UTF-8) re-checked against
+  _SECRET_PATTERNS; matching blobs replaced whole. Gate len(scan)>=32; bench
+  unchanged (p50 0.118 ms). Full gate: 662 passed / 75 skipped; drills
+  123 PASS / 0 FAIL. Learned: every 32+ char opaque blob is already masked
+  by the entropy path, so "benign base64 survives" is not a valid invariant.
