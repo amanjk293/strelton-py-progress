@@ -143,3 +143,19 @@ def test_base64_url_credentials_are_masked() -> None:
     blob = base64.b64encode(inner).decode()
     body = redact({"body": f"dsn {blob} end"})["body"]
     assert blob not in body
+
+
+def test_base64_wrapped_password_with_symbols_is_masked() -> None:
+    inner = b"password=" + b"?" * 20
+    blob = base64.b64encode(inner).decode()
+    assert "/" in blob or "+" in blob
+    body = redact({"body": f"payload {blob} end"})["body"]
+    assert blob not in body
+
+
+def test_base64url_wrapped_secret_is_masked() -> None:
+    inner = b"password=" + b"?" * 20
+    blob = base64.urlsafe_b64encode(inner).decode().rstrip("=")
+    assert any(character in blob for character in "-_")
+    body = redact({"body": f"payload {blob} end"})["body"]
+    assert blob not in body

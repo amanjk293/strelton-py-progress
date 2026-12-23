@@ -189,8 +189,9 @@ _JSON_SECRET_VALUE = re.compile(
     re.I,
 )
 _BASE64_BLOB = re.compile(
-    r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{32,8192}={0,2}(?![A-Za-z0-9+/=])"
+    r"(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{32,8192}={0,2}(?![A-Za-z0-9+/=_-])"
 )
+_URLSAFE_TO_STD = str.maketrans("-_", "+/")
 _SECRET_PATTERNS = (
     _PRIVATE_KEY,
     _JWT,
@@ -996,6 +997,16 @@ def _redact_userinfo(text: str, context: _Context) -> str:
     return "".join(pieces)
 
 
+def _decode_blob(blob: str) -> str | None:
+    padded = blob + "=" * (-len(blob) % 4)
+    for candidate in (padded, padded.translate(_URLSAFE_TO_STD)):
+        try:
+            return base64.b64decode(candidate, validate=True).decode("utf-8")
+        except (binascii.Error, ValueError):
+            continue
+    return None
+
+
 def _redact_base64_wrapped(text: str, context: _Context) -> str:
     attempts = 0
 
@@ -1005,12 +1016,8 @@ def _redact_base64_wrapped(text: str, context: _Context) -> str:
             return match.group(0)
         attempts += 1
         blob = match.group(0)
-        try:
-            raw = base64.b64decode(blob + "=" * (-len(blob) % 4), validate=True)
-            decoded = raw.decode("utf-8")
-        except (binascii.Error, ValueError):
-            return blob
-        if not decoded.isprintable():
+        decoded = _decode_blob(blob)
+        if decoded is None or not decoded.isprintable():
             return blob
         if any(pattern.search(decoded) for pattern in _SECRET_PATTERNS):
             context.stats["patterns"] += 1
