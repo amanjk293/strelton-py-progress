@@ -16,6 +16,8 @@ ANTHROPIC_KEY = "sk-ant-" + "e" * 24
 HF_TOKEN = "hf_" + "f" * 34
 OPENAI_KEY = "sk-proj-" + "a" * 30
 TELEGRAM_TOKEN = "123456789:" + "A" * 35
+DISCORD_WEBHOOK = "https://discord.com/api/webhooks/123456789012345678/" + "a" * 30
+SLACK_WEBHOOK = "https://hooks.slack.com/services/T00000000/B00000000/" + "c" * 24
 PRIVATE_KEY = (
     "-----BEGIN " + "RSA PRIVATE KEY-----\n"
     "MIIEowIBAAKCAQEA\n"
@@ -39,6 +41,8 @@ SECRETS = [
     HF_TOKEN,
     OPENAI_KEY,
     TELEGRAM_TOKEN,
+    DISCORD_WEBHOOK,
+    SLACK_WEBHOOK,
     "Bearer abcdefghijklmnopqrstuvwxyz123456",
     PRIVATE_KEY,
     "postgres://user:hunter2@db.internal:5432/app",
@@ -122,6 +126,8 @@ def test_platform_tokens_redacted_in_text_and_nested() -> None:
         HF_TOKEN,
         OPENAI_KEY,
         TELEGRAM_TOKEN,
+        DISCORD_WEBHOOK,
+        SLACK_WEBHOOK,
     ]
     event = {
         "message": "keys " + " ".join(tokens),
@@ -146,3 +152,13 @@ def test_telegram_rule_spares_timestamps() -> None:
     cleaned = json.dumps(redact({"message": text}), default=str)
     assert "12:34:56" in cleaned
     assert "2026-12-23T05:08:00Z" in cleaned
+
+
+def test_webhook_rule_spares_lookalike_urls() -> None:
+    text = (
+        "see https://example.com/api/webhooks/1234 and "
+        "https://api.slack.com/messaging/webhooks"
+    )
+    cleaned = json.dumps(redact({"message": text}), default=str)
+    assert "https://example.com/api/webhooks/1234" in cleaned
+    assert "https://api.slack.com/messaging/webhooks" in cleaned

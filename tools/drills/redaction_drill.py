@@ -37,6 +37,8 @@ def main() -> int:
     huggingface = "hf_" + "f" * 34
     openai = "sk-proj-" + "a" * 30
     telegram = "123456789:" + "A" * 35
+    discord_webhook = "https://discord.com/api/webhooks/123456789012345678/" + "a" * 30
+    slack_webhook = "https://hooks.slack.com/services/T00000000/B00000000/" + "c" * 24
     payload = {
         "github": github,
         "aws": aws,
@@ -62,6 +64,8 @@ def main() -> int:
         "huggingface": huggingface,
         "openai": openai,
         "telegram": telegram,
+        "discord_webhook": discord_webhook,
+        "slack_webhook": slack_webhook,
         "safe": "hello",
         "nested": {"token": github, "items": [github, "hello"]},
     }
@@ -92,6 +96,8 @@ def main() -> int:
         "huggingface": huggingface not in encoded,
         "openai": openai not in encoded,
         "telegram": telegram not in encoded,
+        "discord_webhook": discord_webhook not in encoded,
+        "slack_webhook": slack_webhook not in encoded,
         "marker": "[Filtered]" in encoded,
         "build": output["build"] == build,
         "safe": output["safe"] == "hello",

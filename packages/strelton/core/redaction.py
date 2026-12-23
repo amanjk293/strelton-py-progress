@@ -143,6 +143,10 @@ _PLATFORM_TOKENS = re.compile(
     r"|(?<![A-Za-z0-9])sk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{20,}"
 )
 _TELEGRAM = re.compile(r"(?<![0-9A-Za-z])\d{8,10}:[A-Za-z0-9_-]{35}(?![0-9A-Za-z])")
+_WEBHOOKS = re.compile(
+    r"https?://(?:[A-Za-z0-9-]+\.)?discord(?:app)?\.com/api/webhooks/\d+/[A-Za-z0-9_-]+"
+    r"|https?://hooks\.slack\.com/(?:services|workflows)/[A-Za-z0-9/_-]+"
+)
 _KEY_VALUE = re.compile(
     r"\b(password|passwd|pwd|secret|token|api[_-]?key|apikey|"
     r"access[_-]?token|refresh[_-]?token|client[_-]?secret|"
@@ -207,6 +211,8 @@ _STRUCTURAL_SECRET = re.compile(
     r"|hf_[A-Za-z0-9]{30,}"
     r"|(?<![A-Za-z0-9])sk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{20,}"
     r"|(?<![0-9A-Za-z])\d{8,10}:[A-Za-z0-9_-]{35}(?![0-9A-Za-z])"
+    r"|https?://(?:[A-Za-z0-9-]+\.)?discord(?:app)?\.com/api/webhooks/\d+/[A-Za-z0-9_-]+"
+    r"|https?://hooks\.slack\.com/(?:services|workflows)/[A-Za-z0-9/_-]+"
     r"|(?:bearer|basic)[:=][A-Za-z0-9._~+/=-]{8,}",
     re.I,
 )
@@ -654,6 +660,12 @@ class Redactor:
             scan = _replace(scan, _PLATFORM_TOKENS, _MARKER, context)
         if ":" in scan:
             scan = _replace(scan, _TELEGRAM, _MARKER, context)
+        if (
+            "discord.com/api/webhooks" in scan
+            or "discordapp.com/api/webhooks" in scan
+            or "hooks.slack.com/" in scan
+        ):
+            scan = _replace(scan, _WEBHOOKS, _MARKER, context)
         if "=" in scan or ":" in scan:
             if lower is None:
                 lower = scan.lower()
