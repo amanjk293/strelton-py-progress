@@ -99,3 +99,6 @@ measurably improves and nothing gets worse.
 - TODO: root-cause test_sigint_flushes_queued_event (failed 5 rounds straight;
   may be deterministic in this container, not flaky). Read test, run standalone,
   capture the subprocess error, then fix or justify a targeted skip.
+- DONE: sigint root cause + fix (a364d460); full suite 528 passed / 0 failed.
+- TODO: consolidated gate sweep at a364d460 (bench_gate, items_audit,
+  edge_catalog, ultimate_loop) to confirm all green with the test changes.

@@ -10,3 +10,7 @@
   high-value one appears; shift to hardening invariants (idempotency, perf).
 - 2026-12-23: README edits must be mirrored to packages/strelton/README.md;
   tools/claims.py enforces byte-equality between the two.
+- 2026-12-23: the sigint test failure across rounds 3-7 was an artifact of
+  running pytest as a background shell job (SIGINT=SIG_IGN inherited across
+  exec; product honours ignored SIGINT by design). Fixed in the test by
+  resetting SIGINT in the child; do not treat as product flake.

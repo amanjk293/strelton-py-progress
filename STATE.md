@@ -133,3 +133,11 @@ python scorecard/run_scorecard.py
 - Full pytest round 5: 527 passed / 75 skipped / 1 failed in 265.63s. Only the
   same tests/test_ultimate.py::test_sigint_flushes_queued_event failure; +2
   tests vs round 4, no regression.
+- ROOT-CAUSED the persistent sigint failure: POSIX shells start background jobs
+  with SIGINT ignored; `pytest ... &` propagated SIG_IGN into the child, and
+  strelton deliberately honours an ignored SIGINT (_facade.py:524), so
+  time.sleep carried on. Not a repo flake. Fix a364d460: child restores SIGINT
+  to default_int_handler before init; also ready-marker instead of sleep, plus
+  faulthandler stacks and stderr capture on hang.
+- Full pytest round 8: 528 passed / 75 skipped / 0 failed in 256.34s. First
+  fully green full run; verified foreground and background.
