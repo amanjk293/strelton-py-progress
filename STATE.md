@@ -370,3 +370,19 @@ Standing vs sentry: A tie (6.9x smaller wire), B tie at 100%, C win (0 vs 12 lea
 E win on p50, p99, mean and throughput, H parity on request fields — with one open
 divergence: strelton emits an extra `type: request` event per HTTP request (2 vs 1),
 worth 2x quota on HTTP errors.
+
+## 2026-12-23 (6) — H parity: one event per HTTP failure
+Commit `e03824e7`. Gate: 687 passed, 72 skipped, 2 env failures identical on HEAD
+(django ORM test needs full settings; bottle not installed here).
+
+Section H now reads strelton 1 / sentry 1 event per failing flask request, with url,
+method, headers and query on the error event itself. Request telemetry moved behind
+`request_events` (init option, or the `STRELTON_REQUEST_EVENTS` env var), default off, and applies only to auto-instrumented
+middleware; an explicit `handler=` still gets it. Root cause of the 2-event count was
+`frameworks_auto` passing its own private handler (so "handler is not None" was always
+true) plus captures being marked only after a successful send.
+Tests: `test_flask_auto_emits_one_event_per_failure` and
+`test_request_events_flag_restores_http_telemetry` pin both directions.
+
+Standing vs sentry: A tie (6.9x smaller wire), B tie at 100%, C win (0 vs 12 leaks),
+E win on p50/p99/mean/throughput (0.344/0.235 vs 1.213/0.557 p50), H parity.

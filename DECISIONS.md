@@ -70,3 +70,21 @@ plus a `type: request` telemetry event) where sentry sends 1. That is 2x quota o
 HTTP error and a wire-size loss. Not changed in this cycle: the request event is a
 feature with its own semantics, and flipping the default needs a config flag plus
 test updates. Logged in NEXT.md as the next parity item.
+
+## D30 — Request telemetry is opt-in, and one failure sends one event
+D29's divergence is closed. The per-request `type: request` event is now emitted only
+when `request_events` is on (init option or `STRELTON_REQUEST_EVENTS`), and only for
+auto-instrumented middleware — a middleware constructed with an explicit `handler`
+keeps emitting it, since that handler asked for raw telemetry. Lifecycle events
+(`lifespan`, shutdown) are never gated: they are not per-request quota.
+
+Two supporting fixes were needed to actually reach parity:
+- `frameworks_auto` builds its middleware with a private handler, so "handler is not
+  None" was the wrong test for "user asked for it". The middleware now records the
+  `auto` flag and the gate consults it.
+- `report_exception` marked the exception only after a successful capture, so a second
+  hook firing before the mark could double-report. It now marks before sending.
+
+Arena section H after the change: strelton 1 event vs sentry 1 event, with url, method,
+headers and query all carried on the exception event itself. Wire cost of the 97-event
+sweep stayed at 34KB vs sentry's 172KB.
