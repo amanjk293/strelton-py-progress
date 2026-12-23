@@ -169,3 +169,6 @@ python scorecard/run_scorecard.py
   (/tmp/drillvenv with aiohttp tornado flask django fastapi starlette httpx
   requests celery): 123 PASS / 0 FAIL. conformance 429/0, secret-scan 0,
   ruff repo-wide clean.
+- AGENTS.md: documented the reproducible full drill sweep recipe (dedicated
+  venv + extras) in 1e62d2b1; verified the command works (redaction PASS).
+  conformance 429/0, secret-scan 0, claims ok.

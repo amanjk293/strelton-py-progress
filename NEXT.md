@@ -124,3 +124,6 @@ measurably improves and nothing gets worse.
 - DONE: all 119 drills green (aa81cb51); drill env recipe in STATE.
 - TODO: document the drill-sweep environment recipe in AGENTS.md (dedicated
   venv + extra deps) so a full sweep is reproducible.
+- DONE: drill-sweep recipe documented (1e62d2b1).
+- TODO: run canonical `bash tools/verify.sh` at 1e62d2b1 to confirm the tip is
+  fully green after the drill/doc changes.
