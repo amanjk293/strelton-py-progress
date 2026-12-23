@@ -274,3 +274,12 @@ python scorecard/run_scorecard.py
   ~1801/1938/2303), spool limits apply to that payload, so masking can only
   shrink it — no attachment-split mismatch. Full gate: 677 passed / 75 skipped;
   drills 123 PASS / 0 FAIL.
+- REDACTION ORDERING (0dc2c83f): traced _finalize_event — the full enriched
+  event goes through redactor.redact BEFORE scrubber/processors/before_send/
+  transport, and stack.py collects __cause__/__context__ into exception.values.
+  So set_tag secrets and chained-exception messages cannot reach hooks raw.
+  Pinned with a _finalize_event test using a SimpleNamespace state (hook sees
+  masked tag keys, tag values, contexts and exception values). Note: local
+  before_send probes via strelton.init captured 0 events (capture appears gated
+  when the DSN host is unreachable) — use the _finalize_event path instead.
+  Full gate: 678 passed / 75 skipped; drills 123 PASS / 0 FAIL.

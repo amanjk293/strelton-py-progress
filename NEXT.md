@@ -186,3 +186,8 @@ measurably improves and nothing gets worse.
 - DONE: buffer inputs + size accounting probe (74d605fa).
 - TODO: probe redaction interaction with tags/contexts added via scope API
   (scope.set_tag with a secret) and with exception chaining (__cause__).
+- DONE: set_tag / exception-chain redaction ordering (0dc2c83f).
+- TODO: investigate why strelton.init(dsn=localhost) + before_send captured
+  zero events (possible capture gate on transport reachability) — confirm
+  whether it is a real bug in offline mode; then probe before_breadcrumb hook
+  data for secrets.
