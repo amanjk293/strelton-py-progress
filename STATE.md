@@ -570,3 +570,12 @@ for a reachable collector that keeps returning 500/429.
 - `_blacksheep_route` takes the matched rule's `mustache_pattern`, so the transaction is
   `GET /orders/{order_id}`.
 - H2 fourteen frameworks, thirteen with route templates. Full suite: 722 passed, 56 skipped.
+
+## Session update — D47 (secret leak column + negative control)
+- H2 sends `token=<secret>` in the query and `X-Api-Key: <secret>` in a non-allow-listed
+  header; the new `secret` column greps the uploaded bytes for it. 14/14 `clean`.
+- Section C privacy now scans `request` and `contexts` too (it previously could not see the
+  D46 query leak at all).
+- Negative control `benchmarks/arena/leak_control.py` reinstates the pre-D46 redaction and
+  proves the detector flips to LEAKED; unit-tested so the control cannot become a no-op.
+- Full suite: 725 passed, 56 skipped, 0 failed.

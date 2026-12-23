@@ -502,3 +502,29 @@ Three defects in one framework is the strongest argument yet for this campaign: 
 is in the auto-install list, is advertised in `SUPPORTED_FRAMEWORKS`, and nothing had ever
 run it. H2 is fourteen frameworks; thirteen report a route template. Full suite 722 passed /
 56 skipped / 0 failed.
+
+## D47 — A green privacy table that could not have gone red
+Section C measured privacy over the error `message` and `extra` only. D46 found a query
+value leak that lived in `request.url`, which C never inspected, and H2 — the table built to
+catch exactly this class of bug — had no column that could fail on it. A table that cannot go
+red is not evidence.
+
+Two changes:
+
+- H2 plants one token twice per request: `?token=parity-secret-9f3a` in the query string and
+  `X-Api-Key: parity-secret-9f3a` in a header that is deliberately outside the allow-list.
+  The row's `secret` column greps the uploaded bytes for that literal. All fourteen frameworks
+  report `clean`.
+- C now scans `request` and `contexts` as well as `message`/`extra`.
+
+`clean` only means something if the detector can fail, so the harness carries a negative
+control: `benchmarks/arena/leak_control.py` re-installs the pre-D46 `_scrub_query` (mapping →
+`str()`) and runs the same probe. Verified: with the control, `_wire_has_secret` returns True
+and the column would read `LEAKED`; with the shipped code it returns False. The shim is also
+unit-tested, so the control cannot silently rot into a no-op.
+
+One honest limitation: the scan is a literal grep over the wire body. A value that the SDK
+base64s, hashes or splits across fields would pass. That is a deliberate trade — the failure
+mode being defended against is "stringified a dict", not a crafted exfiltration.
+
+Full suite 725 passed / 56 skipped / 0 failed.
