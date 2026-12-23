@@ -112,3 +112,6 @@ measurably improves and nothing gets worse.
 - DONE: canonical verify.sh PASS at 75e57abd.
 - TODO: exercise the drill harness for privacy: `drillkit redaction` plus any
   related consent/filters drills, confirm pass and fix gaps.
+- DONE: redaction/consent/filters drills PASS.
+- TODO: widen the drill sweep: facade, accounting, contract, breadcrumbs, logs,
+  metrics, exceptions, attachments; fix any gaps.

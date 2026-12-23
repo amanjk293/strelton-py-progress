@@ -153,3 +153,5 @@ python scorecard/run_scorecard.py
   secret_scan, items_audit, conformance, edge_catalog, ruff, mypy, pytest
   528 passed / 75 skipped, ultimate_loop 3 cycles (coverage ~27.8%, 0 untested
   public callables). Worktree clean afterwards.
+- Privacy drills at 75e57abd: `drillkit redaction consent filters` all PASS
+  (709/693/622 ms); worktree clean afterwards (no evidence drift).
