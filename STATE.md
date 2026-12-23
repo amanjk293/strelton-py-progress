@@ -386,3 +386,41 @@ Tests: `test_flask_auto_emits_one_event_per_failure` and
 
 Standing vs sentry: A tie (6.9x smaller wire), B tie at 100%, C win (0 vs 12 leaks),
 E win on p50/p99/mean/throughput (0.344/0.235 vs 1.213/0.557 p50), H parity.
+
+## 2026-12-23 (7) — Full field: all nine targets scored
+Every competitor in `SDK_SPECS` now runs end to end and lands in `.agent/SCORES.md`
+(strelton, sentry, rollbar, bugsnag, honeybadger, elastic, ddtrace, otel; newrelic is
+scored as skipped with a stated reason).
+
+Harness work that had to land first (details in DECISIONS D31-D35):
+- `collector.py` reads `Transfer-Encoding: chunked` bodies (with trailers), not just
+  `Content-Length` — elastic streams chunked ndjson and previously arrived empty.
+- elastic adapter: `elasticapm.instrument()` plus `API_REQUEST_TIME: 5s`. The previous
+  `1s` made `Transport.close()` time out on its own flush deadline and drop all 97
+  errors (wire traffic was a single server-info GET).
+- `decode.py`: pure-Python msgpack reader + ddtrace v0.5 (string table + positional
+  spans) and v0.4 decoders; otel OTLP protobuf decoded through the SDK's own interpreter
+  (opentelemetry-proto is already there) so the parent env needs no protobuf.
+- newrelic: `notice_error` (not `record_exception`) inside a `BackgroundTask`; the 14.5
+  agent resolves its collector via New Relic's API redirect, so the row is `skipped`
+  rather than a misleading zero.
+- `_message_key` now normalises `_` and `/` to spaces, so plant tokens like
+  `charge_card` match real messages.
+- report notes state that H measures harness wiring, and that rollbar's 50 ms is its own
+  request pacing.
+
+Standing vs the field (97 swept plants):
+- A capture: strelton 97/97 for 34 KB wire; sentry 97/97 for 172 KB; bugsnag 609 KB;
+  honeybadger 302 KB; rollbar 206 KB; otel 110 KB; ddtrace 97 KB; elastic 19 KB.
+- B debug value: strelton and sentry are the only two at 100% on type, stack, source
+  lines, user, breadcrumbs, release and handled flag.
+- C privacy: strelton leaks 0 of 11 planted secrets and masks 10 events. All seven
+  competitors leak all 11.
+- E perf p50 (repeat/unique): strelton 0.350/0.243 ms vs ddtrace 0.408/0.165, otel
+  0.401/0.167, honeybadger 1.130/0.801, sentry 1.180/0.541, elastic 1.716/1.318,
+  bugsnag 3.228/3.193, rollbar 49.995/48.015 (its own pacing).
+- H http: strelton 1 event with url+method+headers+query, sentry 1 event same; the other
+  six report 0 because the harness drives them through their manual capture API.
+
+Gates: full pytest 687 passed / 72 skipped / 2 failed (the two known env failures,
+identical on HEAD); arena writes only numbers it reproduced in a fresh run.

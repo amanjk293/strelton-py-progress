@@ -88,3 +88,76 @@ Two supporting fixes were needed to actually reach parity:
 Arena section H after the change: strelton 1 event vs sentry 1 event, with url, method,
 headers and query all carried on the exception event itself. Wire cost of the 97-event
 sweep stayed at 34KB vs sentry's 172KB.
+
+## D31 — The arena collector must speak real wire formats, not just JSON bodies
+Competitor agents rarely send a single JSON POST. Elastic streams `x-ndjson` with
+`Transfer-Encoding: chunked` and gzips it; ddtrace posts msgpack; otel posts protobuf.
+The collector previously read `Content-Length` only, so chunked bodies arrived as
+zero bytes and elastic looked like a tool that never reports anything. `_read_body`
+now parses chunked framing (including trailers) and the existing gzip/deflate
+decompression in `Record.as_dict` covers the compressed cases. Nothing else in the
+harness changed: the SDK under test is still measured on what it actually put on the
+socket.
+
+## D32 — Elastic APM's flush interval cannot be shorter than its shutdown timeout
+`API_REQUEST_TIME` sets both the harvest cadence and `_max_flush_time_seconds`.
+At `1s` (and `500ms`) `Transport.close()` waits exactly that long for the
+flush-complete event, the event processor thread loses the race, and the agent drops
+every queued error while printing "Closing the transport connection timed out."
+No POST is ever sent — 97 captures became 1 wire request (the server-info GET).
+`5s` is stable and is a realistic production value, so the adapter pins it. This is a
+harness-side setup requirement, not a Strelton advantage: the comparison only means
+something if the competitor actually delivers its data.
+
+## D33 — Decode competitor payloads in the arena, not in the SDK's own client
+ddtrace 4.x posts the v0.5 format: a shared string table plus positional span arrays
+whose meta is index-to-index. Rather than add a msgpack dependency to the parent
+environment, `decode.py` carries a small pure-Python msgpack reader and resolves the
+string table itself. It also accepts the older v0.4 dict-per-span shape, so a pin
+change does not silently zero the row. Frames are recovered from `error.stack` text,
+which is the only structured stack ddtrace ships on the error span.
+
+## D34 — OTLP is protobuf, so the decoder runs inside the SDK's own environment
+`opentelemetry-exporter-otlp-proto-http` already depends on `opentelemetry-proto`, but
+the arena's parent environment has no protobuf runtime. `decode_otel` therefore runs a
+short parse script through the per-SDK interpreter and reads back JSON. Cost is tens of
+milliseconds per run, and the harness gains zero new dependencies outside `benchmarks/`.
+OTel carries the exception as a span event (`exception.type` / `exception.message` /
+`exception.stacktrace`), so that is where the normalized fields come from.
+
+## D35 — New Relic is scored as skipped, not as a zero
+The 14.x agent resolves its collector through a New Relic API redirect (in developer
+mode it literally reports to `fake-one.newrelic.com`), then needs a live account
+handshake before it harvests. Emulating that handshake is not the point of the arena,
+and a row of zeros would read as "this tool captures nothing" when the truth is "our
+fake collector cannot accept its data". `SDK_SPECS["newrelic"]` carries a `skip`
+reason; the report prints it in the row and in the notes. Also fixed while probing:
+`newrelic.agent.record_exception` does not exist in 14.5.0 (it is `notice_error`), and
+error recording must happen inside a `BackgroundTask` transaction — otherwise the call
+is a silent no-op.
+
+## D36 — What the full field (2026-12-23) says about Strelton
+All nine targets were scored in one run. Section A: strelton 97/97 events for 37,758
+wire bytes; sentry 171,935; bugsnag 609,275. Section B: strelton and sentry are the only
+two at 100% on every debug field. Section C: strelton is the only target that leaks none
+of the 11 planted secrets and it masks 10 events; every competitor leaks all 11.
+Section E: strelton p50 0.350 ms repeat / 0.240 ms unique, ahead of every competitor
+(ddtrace 0.413/0.167 and otel 0.405/0.165 are the closest, and rollbar's 50 ms is its
+own 50 ms request pacing, not a capture cost). Section H: strelton and sentry are the
+only two that carry url+method+headers+query on the exception event; rollbar, bugsnag,
+honeybadger, elastic, ddtrace and otel all report 0 events for a flask view raising
+because they need their own framework middleware/instrumentation to be active.
+Caveats, checked rather than assumed:
+- Every decoded target delivered 97 unique events. The sub-97 "captured" counts are the
+  coverage heuristic, not lost data. Rollbar and bugsnag sit at 87/97: 5 of their misses
+  are `warning/*` (they report only the warning category, e.g. `'UserWarning'`, so the
+  warning text is genuinely lost) and 5 are chained plants whose plant message is an
+  identifier token (`charge_card`), which the matcher now compares after turning `_`
+  and `/` into spaces. honeybadger/ddtrace/otel at 92/97 miss the 5 warnings only;
+  elastic at 91/97 adds one chained plant.
+- H is a wiring statement, not a production verdict. Only strelton and sentry run their
+  framework auto-instrumentation in this harness; the others are driven through their
+  manual capture API. `ddtrace.patch(flask=True)` was tried for H and still produced no
+  error payload in this scenario, which is the competitor's integration behaviour here,
+  and the report says so explicitly in its notes.
+- Rollbar's ~50 ms per capture in E is its own request pacing, not capture cost.
