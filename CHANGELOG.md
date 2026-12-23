@@ -31,7 +31,9 @@ Entries are newest first and describe work landed in this repository.
   hyphenated words like `risk-management` stay intact, and the Telegram rule
   requires an 8-10 digit bot id so timestamps such as `12:34:56` are untouched.
   Discord and Slack incoming-webhook URLs are scrubbed because their path
-  tokens act as credentials.
+  tokens act as credentials. Shopify (`shpat_`/`shpss_`/`shpca_`/`shppa_`),
+  GitLab pipeline-trigger (`glptt-`) and Linear (`lin_api_`) tokens are covered
+  by prefix.
 - Repeatable hostile-input loop in `tools/fuzz_loop.py`, plus a randomized
   public-boundary matrix test.
 - Real-library conformance tests for APScheduler, RQ, Dramatiq, Huey, ARQ,

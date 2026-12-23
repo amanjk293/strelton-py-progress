@@ -141,6 +141,9 @@ _PLATFORM_TOKENS = re.compile(
     r"|sk-ant-[A-Za-z0-9_-]{20,}"
     r"|hf_[A-Za-z0-9]{30,}"
     r"|(?<![A-Za-z0-9])sk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{20,}"
+    r"|(?<![A-Za-z0-9])shp(?:at|ss|ca|pa)_[0-9a-fA-F]{32}"
+    r"|(?<![A-Za-z0-9])glptt-[A-Za-z0-9_-]{20,}"
+    r"|(?<![A-Za-z0-9])lin_api_[A-Za-z0-9]{40}"
 )
 _TELEGRAM = re.compile(r"(?<![0-9A-Za-z])\d{8,10}:[A-Za-z0-9_-]{35}(?![0-9A-Za-z])")
 _WEBHOOKS = re.compile(
@@ -213,6 +216,9 @@ _STRUCTURAL_SECRET = re.compile(
     r"|(?<![0-9A-Za-z])\d{8,10}:[A-Za-z0-9_-]{35}(?![0-9A-Za-z])"
     r"|https?://(?:[A-Za-z0-9-]+\.)?discord(?:app)?\.com/api/webhooks/\d+/[A-Za-z0-9_-]+"
     r"|https?://hooks\.slack\.com/(?:services|workflows)/[A-Za-z0-9/_-]+"
+    r"|(?<![A-Za-z0-9])shp(?:at|ss|ca|pa)_[0-9a-fA-F]{32}"
+    r"|(?<![A-Za-z0-9])glptt-[A-Za-z0-9_-]{20,}"
+    r"|(?<![A-Za-z0-9])lin_api_[A-Za-z0-9]{40}"
     r"|(?:bearer|basic)[:=][A-Za-z0-9._~+/=-]{8,}",
     re.I,
 )
@@ -656,6 +662,12 @@ class Redactor:
             or "SG." in scan
             or "sk-" in scan
             or "hf_" in scan
+            or "glptt-" in scan
+            or "lin_api_" in scan
+            or "shpat_" in scan
+            or "shpss_" in scan
+            or "shpca_" in scan
+            or "shppa_" in scan
         ):
             scan = _replace(scan, _PLATFORM_TOKENS, _MARKER, context)
         if ":" in scan:

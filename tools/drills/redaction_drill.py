@@ -39,6 +39,9 @@ def main() -> int:
     telegram = "123456789:" + "A" * 35
     discord_webhook = "https://discord.com/api/webhooks/123456789012345678/" + "a" * 30
     slack_webhook = "https://hooks.slack.com/services/T00000000/B00000000/" + "c" * 24
+    shopify = "shpat_" + "1" * 32
+    gitlab_trigger = "glptt-" + "x" * 24
+    linear = "lin_api_" + "y" * 40
     payload = {
         "github": github,
         "aws": aws,
@@ -66,6 +69,9 @@ def main() -> int:
         "telegram": telegram,
         "discord_webhook": discord_webhook,
         "slack_webhook": slack_webhook,
+        "shopify": shopify,
+        "gitlab_trigger": gitlab_trigger,
+        "linear": linear,
         "safe": "hello",
         "nested": {"token": github, "items": [github, "hello"]},
     }
@@ -98,6 +104,9 @@ def main() -> int:
         "telegram": telegram not in encoded,
         "discord_webhook": discord_webhook not in encoded,
         "slack_webhook": slack_webhook not in encoded,
+        "shopify": shopify not in encoded,
+        "gitlab_trigger": gitlab_trigger not in encoded,
+        "linear": linear not in encoded,
         "marker": "[Filtered]" in encoded,
         "build": output["build"] == build,
         "safe": output["safe"] == "hello",

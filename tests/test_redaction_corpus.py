@@ -18,6 +18,9 @@ OPENAI_KEY = "sk-proj-" + "a" * 30
 TELEGRAM_TOKEN = "123456789:" + "A" * 35
 DISCORD_WEBHOOK = "https://discord.com/api/webhooks/123456789012345678/" + "a" * 30
 SLACK_WEBHOOK = "https://hooks.slack.com/services/T00000000/B00000000/" + "c" * 24
+SHOPIFY_TOKEN = "shpat_" + "1" * 32
+GITLAB_TRIGGER = "glptt-" + "x" * 24
+LINEAR_KEY = "lin_api_" + "y" * 40
 PRIVATE_KEY = (
     "-----BEGIN " + "RSA PRIVATE KEY-----\n"
     "MIIEowIBAAKCAQEA\n"
@@ -43,6 +46,9 @@ SECRETS = [
     TELEGRAM_TOKEN,
     DISCORD_WEBHOOK,
     SLACK_WEBHOOK,
+    SHOPIFY_TOKEN,
+    GITLAB_TRIGGER,
+    LINEAR_KEY,
     "Bearer abcdefghijklmnopqrstuvwxyz123456",
     PRIVATE_KEY,
     "postgres://user:hunter2@db.internal:5432/app",
@@ -128,6 +134,9 @@ def test_platform_tokens_redacted_in_text_and_nested() -> None:
         TELEGRAM_TOKEN,
         DISCORD_WEBHOOK,
         SLACK_WEBHOOK,
+        SHOPIFY_TOKEN,
+        GITLAB_TRIGGER,
+        LINEAR_KEY,
     ]
     event = {
         "message": "keys " + " ".join(tokens),
