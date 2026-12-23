@@ -4,3 +4,7 @@
 - 2026-12-23: Do not "fix" strelton-workspace pyproject 1.5.8 to 1.6.7; it is a
   separate monorepo meta-version. The SDK version lives in the package
   pyproject/__init__ (1.6.7). Changing it could break release tooling.
+- 2026-12-23: Redaction coverage audit (T8) is effectively satisfied: 20+ token
+  families, webhooks, structural key/value, entropy and PII rules all have
+  positive + false-positive tests. Freeze new families unless a distinct
+  high-value one appears; shift to hardening invariants (idempotency, perf).

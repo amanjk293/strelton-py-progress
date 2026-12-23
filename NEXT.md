@@ -73,3 +73,7 @@ measurably improves and nothing gets worse.
 - DONE: extended lookalike guard (1a5e09fd).
 - TODO: add idempotency invariant test: redact(redact(x)) == redact(x) over the
   full SECRETS corpus and nested structures.
+- DONE: idempotency invariant test (9f31f0e6).
+- TODO: add a ReDoS/perf guard test: redact ~200KB adversarial prefix runs
+  (key-/sk-/hvs./atlasv1. repeated) within a <2s budget, asserting no
+  catastrophic backtracking and no leak.

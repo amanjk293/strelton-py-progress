@@ -107,3 +107,5 @@ python scorecard/run_scorecard.py
   Larger alternation + 'SK' guard did not regress the hot path.
 - Extended lookalike guard to DO/Terraform/Pulumi/Mailgun/Twilio, incl.
   monkey-<32hex> (would leak without the Mailgun lookbehind). Pushed 1a5e09fd.
+- Added idempotency invariant test: redact(redact(x)) == redact(x) over all
+  secret families and nested structures. Pushed 9f31f0e6 (51 redaction tests).
