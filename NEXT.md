@@ -83,3 +83,6 @@ measurably improves and nothing gets worse.
 - DONE: full pytest round 4 (525 passed, only sigint flake).
 - TODO: re-run release_quality_gate after the final redaction changes to confirm
   zero-loss/backpressure/accounting still pass with the larger regex.
+- DONE: release gate re-run + fuzz_loop 10 iters, all pass.
+- TODO: add a concise "Redaction coverage" summary to README listing the token
+  families so users can see what is scrubbed (docs value; must pass secret-scan).

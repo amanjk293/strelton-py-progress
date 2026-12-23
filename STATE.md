@@ -115,3 +115,6 @@ python scorecard/run_scorecard.py
 - Full pytest round 4: 525 passed / 75 skipped / 1 failed in 265.64s. The only
   failure is the known pre-existing sigint flake; no regression (+2 new tests
   vs the prior 523).
+- release_quality_gate re-run post-change: PASS (privacy_leakage 19 passed,
+  zero-loss/backpressure/accounting balanced, soak/doctor pass).
+- fuzz_loop 10 iterations passed (seeds 20261213..20261222, 9 tests each).
