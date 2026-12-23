@@ -1,0 +1,12 @@
+# NEXT.md
+
+Ordered by user harm. Never make a check easier; only keep a change if something
+measurably improves and nothing gets worse.
+
+1. Async/thread unhandled capture: asyncio task exception handler + threading.excepthook;
+   add to scorecard with planted async failures.
+2. Real-server overhead: run uvicorn/gunicorn in a subprocess and measure end-to-end
+   latency + memory for Strelton vs sentry-sdk.
+3. Breadcrumbs/spans/logs/metrics: add span + structured log capture, compare parity.
+4. Web UI + local server: minimal event viewer over MemoryTransport/FileTransport.
+5. Docs: per-integration quickstarts; DSN-less local mode explained.

@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "strelton"
+version = "0.1.0"
+description = "Strelton - Python error monitoring SDK"
+requires-python = ">=3.9"
+dependencies = []
+
+[project.optional-dependencies]
+flask = ["flask"]
+fastapi = ["fastapi", "starlette"]
+django = ["django"]
+celery = ["celery"]
+dev = ["pytest", "requests", "httpx", "sentry-sdk", "flask", "fastapi", "starlette", "django", "celery", "uvicorn"]
+
+[tool.setuptools.packages.find]
+include = ["strelton*"]

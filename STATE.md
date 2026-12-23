@@ -1,0 +1,25 @@
+# STATE.md
+
+## What this is
+Strelton: a Python error-monitoring SDK, built to be compared honestly against
+sentry-sdk on a measured scorecard.
+
+## Current state (v0.1.0)
+- Core SDK implemented: `strelton/` (event model, stacktrace w/ source, scrubbing,
+  grouping, scope, transports, client, public API + sys.excepthook).
+- Integrations: Flask, FastAPI/Starlette, Django middleware, Celery signals, logging.
+- Tests: 18 passing (`python -m pytest`), incl. real Flask + FastAPI + Django
+  middleware + Celery signal paths.
+- Scorecard: `scorecard/run_scorecard.py` vs sentry-sdk 3.1.0; results in `SCORES.md`.
+  Strelton: 0 secret leaks, lower overhead/memory, deterministic grouping.
+
+## Known-bug status (from WORKER.md)
+- function names `[Filtered]`: Strelton never filters; sentry 3.1.0 also passed here.
+- Flask unhandled marked handled: Strelton marks handled=False; both passed here.
+- no source lines by default: Strelton includes them (coverage 1.0).
+- duplicated request fields: Strelton dedupes; dup header keys = 0.
+
+## How to run
+python3 -m venv .venv && . .venv/bin/activate && pip install -e '.[dev]'
+python -m pytest -q
+python scorecard/run_scorecard.py

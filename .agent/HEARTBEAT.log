@@ -1,0 +1,11 @@
+# Heartbeat log (worker sandbox). Setup at 2026-12-23T05:27:28Z
+=== PULSE (PULSE_MINUTES=0, non-blocking) ===
+worker last active 0 seconds ago
+recent commits:
+
+=== git commits so far: 0 ===
+setup: waker.py parses; pulse mode works keyless (PULSE_MINUTES=0 => immediate status).
+setup: OH_CLOUD_KEY / OH_SESSION_KEY / AGENT_SERVER_URL absent in this sandbox => `waker.py watch <id>` (the actual wake loop) must run from the HEARTBEAT conversation / host cron, not here.
+setup: worker liveness marker = /tmp/agent-alive-worker (touched on PostToolUse when role is known).
+setup: stale threshold in waker is 3600s; heartbeat wakes worker by sending "HEARTBEAT for the <role>: continue your work now."
+status: worker alive (idle 0s), 0 commits so far, product code being scaffolded.

@@ -1,0 +1,6 @@
+{
+  "SessionStart": [{"matcher": "*", "hooks": [{"command": "python3 .agent/hook.py", "timeout": 120}]}],
+  "UserPromptSubmit": [{"matcher": "*", "hooks": [{"command": "python3 .agent/hook.py", "timeout": 120}]}],
+  "PostToolUse": [{"matcher": "*", "hooks": [{"command": "python3 .agent/hook.py", "timeout": 120}]}],
+  "Stop": [{"matcher": "*", "hooks": [{"command": "python3 .agent/hook.py", "timeout": 300}]}]
+}

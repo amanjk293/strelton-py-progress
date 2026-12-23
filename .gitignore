@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+strelton-agent-kit.zip
+scorecard/last_run.json
