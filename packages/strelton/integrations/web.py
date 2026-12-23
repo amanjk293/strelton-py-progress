@@ -162,6 +162,27 @@ def _emit(
         return
 
 
+def _request_events_enabled() -> bool:
+    try:
+        from strelton._facade import request_events_enabled
+
+        return request_events_enabled()
+    except Exception:
+        return False
+
+
+def _should_emit(
+    event: dict[str, Any],
+    handler: Optional[Callable[[dict[str, Any]], None]],
+    auto: bool = False,
+) -> bool:
+    if handler is not None and not auto:
+        return True
+    if event.get("type") != "request":
+        return True
+    return _request_events_enabled()
+
+
 def _emit_event(
     handler: Optional[Callable[[dict[str, Any]], None]],
     event: dict[str, Any],
@@ -259,6 +280,10 @@ def _is_captured(exc: BaseException) -> bool:
 
 
 def _capture(exc: BaseException, event: dict[str, Any], span: Any) -> None:
+    if _is_captured(exc):
+        event["exception"] = capture_exception(exc)
+        return
+    _mark_captured(exc)
     extra = _context_extra()
     framework = event.get("framework")
     if framework:
@@ -285,6 +310,7 @@ def report_exception(
 ) -> Optional[str]:
     if not isinstance(exc, BaseException) or _is_captured(exc):
         return None
+    _mark_captured(exc)
     if framework:
         extra.setdefault("framework", framework)
     extra.setdefault("mechanism", mechanism)
@@ -316,6 +342,7 @@ def _finish(
     started: float,
     handler: Optional[Callable[[dict[str, Any]], None]],
     slow_ms: float,
+    auto: bool = False,
 ) -> None:
     event["duration_ms"] = round((time.perf_counter() - started) * 1000.0, 3)
     event["slow"] = event["duration_ms"] >= slow_ms
@@ -325,7 +352,8 @@ def _finish(
         if event.get("route"):
             span.set_attribute("http.route", event["route"])
         span.finish()
-    _emit_event(handler, event)
+    if _should_emit(event, handler, auto):
+        _emit_event(handler, event)
 
 
 def _background_event(exc: BaseException) -> dict[str, Any]:
@@ -473,6 +501,7 @@ class WSGIMiddleware:
     ) -> None:
         self._app = app
         self._handler = handler
+        self._auto = auto
         self._framework = framework
         self._tracing = tracing
         self._slow_ms = max(0.0, float(slow_ms))
@@ -565,7 +594,7 @@ class WSGIMiddleware:
                     span.set_status("error", f"HTTP {event['status']}")
                 elif event["status"]:
                     span.set_status("ok")
-            _finish(event, span, started, self._handler, self._slow_ms)
+            _finish(event, span, started, self._handler, self._slow_ms, self._auto)
 
 
 class ASGIMiddleware:
@@ -580,6 +609,7 @@ class ASGIMiddleware:
     ) -> None:
         self._app = app
         self._handler = handler
+        self._auto = auto
         self._framework = framework
         self._tracing = tracing
         self._slow_ms = max(0.0, float(slow_ms))
@@ -687,7 +717,7 @@ class ASGIMiddleware:
                     span.set_status("error", f"HTTP {event['status']}")
                 elif event["status"]:
                     span.set_status("ok")
-            _finish(event, span, started, self._handler, self._slow_ms)
+            _finish(event, span, started, self._handler, self._slow_ms, self._auto)
 
     async def _websocket(
         self,
@@ -757,7 +787,7 @@ class ASGIMiddleware:
         finally:
             event["status"] = status_holder["status"]
             event["route"] = _route_from_scope(scope, event["route"])
-            _finish(event, span, started, self._handler, self._slow_ms)
+            _finish(event, span, started, self._handler, self._slow_ms, self._auto)
 
     async def _lifespan(
         self,
@@ -811,7 +841,8 @@ class ASGIMiddleware:
                 event["duration_ms"] = round(
                     (time.perf_counter() - started) * 1000.0, 3
                 )
-                _emit_event(self._handler, event)
+                if _should_emit(event, self._handler, self._auto):
+                    _emit_event(self._handler, event)
                 if phase["name"] == "shutdown":
                     with contextlib.suppress(Exception):
                         import strelton

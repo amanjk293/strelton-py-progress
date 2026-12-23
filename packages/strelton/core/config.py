@@ -58,6 +58,7 @@ class Config:
     breadcrumbs_logging: bool = True
     breadcrumbs_http: bool = True
     breadcrumbs_db: bool = True
+    request_events: bool = False
     max_breadcrumbs: int = 100
     connection: Optional[Connection] = None
 
@@ -152,6 +153,7 @@ class Config:
             breadcrumbs_logging=_bool(values.get("STRELTON_BREADCRUMBS_LOGGING"), True),
             breadcrumbs_http=_bool(values.get("STRELTON_BREADCRUMBS_HTTP"), True),
             breadcrumbs_db=_bool(values.get("STRELTON_BREADCRUMBS_DB"), True),
+            request_events=_bool(values.get("STRELTON_REQUEST_EVENTS"), False),
             max_breadcrumbs=_bounded_int(values.get("STRELTON_MAX_BREADCRUMBS"), 100, 0, 10000),
             connection=connection,
         )

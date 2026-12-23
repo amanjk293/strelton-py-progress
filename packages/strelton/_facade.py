@@ -145,6 +145,7 @@ _KNOWN_INIT_OPTIONS = frozenset(
         "event_processors",
         "integrations",
         "max_breadcrumbs",
+        "request_events",
         "profiles_sample_rate",
         "profiling",
         "replays_session_sample_rate",
@@ -235,6 +236,7 @@ _INIT_OPTION_ENV: dict[str, str] = {
     "profile": "STRELTON_PROFILE",
     "allow_source_context": "STRELTON_ALLOW_SOURCE_CONTEXT",
     "allow_locals": "STRELTON_ALLOW_LOCALS",
+    "request_events": "STRELTON_REQUEST_EVENTS",
 }
 _NUMERIC_OPTIONS = frozenset(
     {
@@ -443,6 +445,11 @@ _EVENT_ID_RNG = threading.local()
 _YIELD_COUNTER = itertools.count()
 _YIELD_EVERY = 256
 _state: Optional[_State] = None
+
+
+def request_events_enabled() -> bool:
+    state = _state
+    return bool(state is not None and state.config.request_events)
 _INIT_ATTEMPTS = 0
 _DUPLICATE_INITS = 0
 _SIGNAL_HANDLERS: dict[int, Any] = {}

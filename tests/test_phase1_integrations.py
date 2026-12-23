@@ -51,6 +51,7 @@ def test_wsgi_middleware_without_handler_uses_global_capture():
         dry_run=True,
         mode="inline",
         tracing=False,
+        request_events=True,
     )
 
     def app(environ, start_response):

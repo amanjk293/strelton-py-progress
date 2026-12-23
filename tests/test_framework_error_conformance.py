@@ -178,6 +178,52 @@ def test_flask_native_signal(events):
     assert _errors(events) == []
 
 
+def test_flask_auto_emits_one_event_per_failure(events):
+    pytest.importorskip("flask")
+    from flask import Flask
+
+    app = Flask(__name__)
+
+    @app.route("/boom")
+    def boom():
+        raise RuntimeError("boom")
+
+    assert _wsgi(app, "/boom") == 500
+    assert len(events) == 1
+    assert events[0]["type"] == "RuntimeError"
+    assert events[0]["request"]["url"].endswith("/boom")
+
+
+def test_request_events_flag_restores_http_telemetry():
+    pytest.importorskip("flask")
+    import strelton
+    from strelton.integrations import frameworks_auto
+
+    frameworks_auto._DONE.clear()
+    frameworks_auto._DISABLED.clear()
+    captured: list[dict] = []
+    strelton.init(
+        dsn=_dsn(),
+        dry_run=True,
+        handler=captured.append,
+        tracing=False,
+        request_events=True,
+    )
+    try:
+        from flask import Flask
+
+        app = Flask(__name__)
+
+        @app.route("/boom")
+        def boom():
+            raise RuntimeError("boom")
+
+        assert _wsgi(app, "/boom") == 500
+    finally:
+        strelton.close(1.0)
+    assert [event["type"] for event in captured] == ["RuntimeError", "request"]
+
+
 def test_fastapi_middleware(events):
     pytest.importorskip("fastapi")
     from fastapi import FastAPI
