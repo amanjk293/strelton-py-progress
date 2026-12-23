@@ -48,3 +48,6 @@ python scorecard/run_scorecard.py
   (b) test_sigint_flushes_queued_event: load flake; passes in isolation on both
       pristine origin/master and the branch. Not caused by the redaction diff.
 - Branch redaction/platform-tokens head b4351e75. Full pytest round 2 running.
+- Full pytest round 2: 520 passed, 75 skipped, 1 failed = only
+  test_sigint_flushes_queued_event (load flake). Pristine-base full-suite run
+  launched in background (/tmp/base_full.log) to confirm it pre-exists there.

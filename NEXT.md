@@ -23,3 +23,6 @@ measurably improves and nothing gets worse.
 - TODO: confirm full pytest green; then evaluate Telegram bot-token family.
 - DONE: claims refresh committed (b4351e75); claims test passes.
 - TODO: confirm round-2 full pytest green; re-run sigint under load if it flakes.
+- NEXT WAKE: read /tmp/base_full.log. If base also fails sigint under the full
+  suite, it is pre-existing/environmental; document it and move on to Telegram
+  token family. If base passes, dig into the ordering interaction.
