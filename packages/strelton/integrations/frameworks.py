@@ -104,6 +104,9 @@ def _request_url(request: Any, path: str, query: Any) -> str:
     base = getattr(request, "base_url", None)
     if isinstance(base, str) and base:
         return base.rstrip("/") + (path or "")
+    base = getattr(request, "base", None)
+    if isinstance(base, str) and base.startswith(("http://", "https://")):
+        return base.rstrip("/") + (path or "")
     environ = getattr(request, "environ", None)
     host = ""
     scheme = "http"
@@ -140,6 +143,10 @@ def _request_fields(
 ) -> dict[str, Any]:
     selected_method = method or str(getattr(request, "method", "") or "")
     selected_path = path or str(getattr(request, "path", "") or "")
+    if not selected_path:
+        script = str(getattr(request, "script_name", "") or "")
+        info = str(getattr(request, "path_info", "") or "")
+        selected_path = f"{script.rstrip('/')}{info}"
     selected_route = str(route or selected_path or "")
     if selected_route and not selected_route.startswith("/"):
         selected_route = "/" + selected_route

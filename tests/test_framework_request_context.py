@@ -98,3 +98,34 @@ def test_django_factory_middleware_is_marked_auto(monkeypatch):
         "auto-instrumented django must gate request events the way flask does"
     )
     assert calls.get("framework") == "django"
+
+
+class _MountRelativeRequest:
+    """WSGI request shape used by cherrypy: only path_info/script_name/base exist."""
+
+    method = "GET"
+    path_info = "/48213"
+    script_name = "/orders"
+    query_string = "expand=items&currency=EUR"
+    base = "http://parity.local"
+    scheme = "http"
+    content_length = 0
+    content_type = ""
+    headers = {"Host": "parity.local"}
+
+    def __iter__(self) -> Any:
+        return iter(self.headers.items())
+
+
+def test_request_fields_rebuild_path_and_url_for_mount_relative_requests():
+    from strelton.integrations.frameworks import _request_fields
+
+    fields = _request_fields(_MountRelativeRequest(), route="/orders/<order_id>")
+    request = fields["request"]
+    assert request["path"] == "/orders/48213"
+    assert request["url"] == (
+        "http://parity.local/orders/48213?expand=<redacted>&currency=<redacted>"
+    )
+    assert request["query_string"] == "expand=<redacted>&currency=<redacted>"
+    assert request["headers"]["host"] == "parity.local"
+    assert fields["transaction"] == "GET /orders/<order_id>"

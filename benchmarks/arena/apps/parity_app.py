@@ -1,4 +1,9 @@
-"""Request-context parity probe for strelton across the frameworks it auto-instruments."""
+"""Request-context parity probe for strelton across the frameworks it auto-instruments.
+
+Needs flask, starlette, fastapi and django in the running interpreter; bottle,
+cherrypy, falcon and pyramid are covered when installed (the runner reports the
+rest as "not installed").
+"""
 
 from __future__ import annotations
 
@@ -94,29 +99,7 @@ def _drive(app: Any) -> Any:
     return asyncio.run(run())
 
 
-def _django() -> Any:
-    """Drive the real deployment path: get_wsgi_application() behind a WSGI call."""
-    from django.conf import settings
-
-    if not settings.configured:
-        settings.configure(
-            DEBUG=False,
-            SECRET_KEY="arena-parity",
-            ALLOWED_HOSTS=["*"],
-            ROOT_URLCONF=__name__,
-            MIDDLEWARE=[],
-            DATABASES={},
-            INSTALLED_APPS=[],
-        )
-    import django
-
-    from django.urls import path
-
-    urlpatterns.append(path("orders/<str:order_id>", _django_view))
-    django.setup()
-    from django.core.wsgi import get_wsgi_application
-
-    application = get_wsgi_application()
+def _wsgi_call(application: Any) -> dict[str, Any]:
     environ = {
         "REQUEST_METHOD": "GET",
         "PATH_INFO": PATH,
@@ -149,6 +132,81 @@ def _django() -> Any:
     return captured
 
 
+def _bottle() -> Any:
+    import bottle
+
+    app = bottle.Bottle()
+
+    @app.route("/orders/<order_id>")
+    def order(order_id: str) -> str:
+        _fail()
+        return "unreachable"
+
+    return _wsgi_call(app)
+
+
+def _cherrypy() -> Any:
+    import cherrypy
+
+    class Orders:
+        @cherrypy.expose
+        def default(self, order_id: str = "", **_: Any) -> str:
+            _fail()
+            return "unreachable"
+
+    cherrypy.tree.mount(Orders(), "/orders")
+    return _wsgi_call(cherrypy.tree)
+
+
+def _falcon() -> Any:
+    import falcon
+
+    class Orders:
+        def on_get(self, request: Any, response: Any, order_id: str) -> None:
+            _fail()
+
+    app = falcon.App()
+    app.add_route("/orders/{order_id}", Orders())
+    return _wsgi_call(app)
+
+
+def _pyramid() -> Any:
+    from pyramid.config import Configurator
+
+    def order(request: Any) -> Any:
+        _fail()
+
+    with Configurator() as config:
+        config.add_route("order", "/orders/{order_id}")
+        config.add_view(order, route_name="order", renderer="string")
+        return _wsgi_call(config.make_wsgi_app())
+
+
+def _django() -> Any:
+    """Drive the real deployment path: get_wsgi_application() behind a WSGI call."""
+    from django.conf import settings
+
+    if not settings.configured:
+        settings.configure(
+            DEBUG=False,
+            SECRET_KEY="arena-parity",
+            ALLOWED_HOSTS=["*"],
+            ROOT_URLCONF=__name__,
+            MIDDLEWARE=[],
+            DATABASES={},
+            INSTALLED_APPS=[],
+        )
+    import django
+
+    from django.urls import path
+
+    urlpatterns.append(path("orders/<str:order_id>", _django_view))
+    django.setup()
+    from django.core.wsgi import get_wsgi_application
+
+    return _wsgi_call(get_wsgi_application())
+
+
 urlpatterns: list[Any] = []
 
 
@@ -158,15 +216,22 @@ def _django_view(request: Any, order_id: str) -> Any:
 
 RUNNERS: dict[str, Callable[[], Any]] = {
     "flask": _flask,
-    "starlette": lambda: _drive(_starlette()),
     "fastapi": lambda: _drive(_fastapi()),
+    "starlette": lambda: _drive(_starlette()),
     "django": _django,
+    "bottle": _bottle,
+    "cherrypy": _cherrypy,
+    "falcon": _falcon,
+    "pyramid": _pyramid,
 }
 
 
 def main(argv: list[str]) -> int:
     framework = os.environ.get("ARENA_FRAMEWORK", "flask")
-    runner = RUNNERS[framework]
+    runner = RUNNERS.get(framework)
+    if runner is None:
+        _emit({"framework": framework, "error": "no runner", "completed": 0})
+        return 2
     import strelton
 
     strelton.init(

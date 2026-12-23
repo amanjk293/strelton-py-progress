@@ -2305,14 +2305,12 @@ def _exception_values(node: dict[str, Any]) -> list[dict[str, Any]]:
             ]
         values.append(value)
         current = _event_get(current, "chained")
+    values.reverse()
     return values
 
 
 def _root_cause(values: list[Any]) -> dict[str, Any]:
-    node = next(
-        (value for value in reversed(values) if isinstance(value, dict)),
-        {},
-    )
+    node = next((value for value in values if isinstance(value, dict)), {})
     stacktrace = _event_get(node, "stacktrace")
     frames = _event_get(stacktrace, "frames") if isinstance(stacktrace, dict) else None
     frame = {}

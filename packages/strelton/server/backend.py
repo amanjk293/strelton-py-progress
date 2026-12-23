@@ -17,7 +17,7 @@ def _fingerprint(event: dict[str, Any]) -> str:
         return str(explicit)
     exception = event.get("exception")
     if isinstance(exception, dict) and exception.get("values"):
-        first = exception["values"][0]
+        first = exception["values"][-1]
         transaction = event.get("transaction", "")
         return f"{first.get('type')}:{first.get('value')}:{transaction}"
     event_type = event.get("type") or event.get("event_type")
@@ -29,7 +29,7 @@ def _fingerprint(event: dict[str, Any]) -> str:
 def _title(event: dict[str, Any]) -> str:
     exception = event.get("exception")
     if isinstance(exception, dict) and exception.get("values"):
-        first = exception["values"][0]
+        first = exception["values"][-1]
         return f"{first.get('type')}: {first.get('value')}"
     return str(event.get("message") or event.get("type") or "event")
 

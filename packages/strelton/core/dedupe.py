@@ -93,8 +93,8 @@ def grouping_inputs(event: dict[str, Any]) -> dict[str, Any]:
     exception = event.get("exception")
     if isinstance(exception, dict):
         values = exception.get("values")
-        if isinstance(values, list) and values and isinstance(values[0], dict):
-            exception_type = str(values[0].get("type", ""))
+        if isinstance(values, list) and values and isinstance(values[-1], dict):
+            exception_type = str(values[-1].get("type", ""))
     frames = event.get("frames")
     selected: list[dict[str, Any]] = []
     if isinstance(frames, list):

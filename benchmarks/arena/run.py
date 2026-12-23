@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import importlib.util
 import json
 import os
 import shutil
@@ -405,7 +406,17 @@ def _median(values: list[float]) -> Optional[float]:
     return ordered[len(ordered) // 2]
 
 
-PARITY_FRAMEWORKS = ("flask", "starlette", "fastapi", "django")
+PARITY_FRAMEWORKS = (
+    "flask",
+    "starlette",
+    "fastapi",
+    "django",
+    "bottle",
+    "cherrypy",
+    "falcon",
+    "pyramid",
+)
+PARITY_MODULES = {"bottle": "bottle", "cherrypy": "cherrypy", "falcon": "falcon", "pyramid": "pyramid"}
 
 
 def run_http_frameworks(
@@ -415,6 +426,10 @@ def run_http_frameworks(
     python = Path(sys.executable)
     outcome: dict[str, dict[str, Any]] = {}
     for framework in PARITY_FRAMEWORKS:
+        module_name = PARITY_MODULES.get(framework, framework)
+        if importlib.util.find_spec(module_name) is None:
+            outcome[framework] = {"error": f"{module_name} not installed", "skipped": True}
+            continue
         with arena_collector.collect() as collector:
             try:
                 code, stdout, stderr = spawn_app(

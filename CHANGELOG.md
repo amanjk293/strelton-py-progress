@@ -10,6 +10,15 @@ Entries are newest first and describe work landed in this repository.
 
 ### Fixed
 
+- exception events list chained exceptions in Sentry's order: the raised
+  exception is last in `exception.values` and `root_cause` points at the
+  first cause, so Sentry-compatible backends show the error the app raised.
+- request context for mount-relative WSGI requests (cherrypy) rebuilds the
+  path from `script_name` + `path_info` and the url from the request base.
+- ASGI exception capture keeps the request url, query string and scheme.
+- django auto-instrumentation connects `got_request_exception` at install
+  time and marks its middleware automatic, so errors are captured once even
+  when the app is not built through `get_wsgi_application()`.
 - `redact` and `Redactor` fall back to the default redaction policy when given
   an unusable policy object instead of raising during construction.
 - `apply_remote_config` rejects non-`RemoteConfig` values and remote configs

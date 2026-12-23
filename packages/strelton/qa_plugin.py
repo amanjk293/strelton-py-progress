@@ -49,7 +49,7 @@ def assert_error_captured() -> Callable[..., dict[str, Any]]:
         if exception_type:
             assert any(
                 error.get("type") == exception_type
-                or error.get("exception", {}).get("values", [{}])[0].get("type")
+                or error.get("exception", {}).get("values", [{}])[-1].get("type")
                 == exception_type
                 for error in errors
             ), f"no {exception_type} event in {errors}"
@@ -57,7 +57,7 @@ def assert_error_captured() -> Callable[..., dict[str, Any]]:
             assert any(
                 message in str(error.get("message", ""))
                 or message
-                in str(error.get("exception", {}).get("values", [{}])[0].get("value", ""))
+                in str(error.get("exception", {}).get("values", [{}])[-1].get("value", ""))
                 for error in errors
             ), f"no event containing {message!r}"
         return errors[0]
