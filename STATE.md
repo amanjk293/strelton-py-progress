@@ -246,3 +246,11 @@ python scorecard/run_scorecard.py
   identifier-shaped keys are not scanned (real tokens are 20+). allow_keys is
   honoured for dict keys only; free-text "token=..." stays masked (privacy
   first). Full gate: 670 passed / 75 skipped; drills 123 PASS / 0 FAIL.
+- STRUCTURAL INVARIANT SWEEP (b0162122): probed realistic event shapes and
+  found no leaks — frame filename/function, breadcrumb data urls (sig=),
+  request headers/query_string, url/href userinfo, and every _VALUE_SAFE_KEYS
+  entry with a token value. Pinned two tests: a sweep over all 25
+  _VALUE_SAFE_KEYS entries, and exotic containers (set/frozenset/tuple/
+  tuple-key/bytes-key/nested list). Tuple keys collapse to {'tuple': n}
+  (content dropped, safe). Full gate: 672 passed / 75 skipped; drills
+  123 PASS / 0 FAIL.

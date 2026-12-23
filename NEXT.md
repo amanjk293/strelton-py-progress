@@ -171,3 +171,7 @@ measurably improves and nothing gets worse.
 - TODO: probe secret material in exception frame filenames/function names and
   in breadcrumb "data" structures; then look at redaction of keys with unicode
   identifiers.
+- DONE: structural invariant sweep for safe keys + containers (b0162122).
+- TODO: next probe area — redaction under concurrency/thread reuse (same
+  Redactor instance shared across threads) and behaviour when the budget
+  deadline expires mid-event (partial masking correctness).
