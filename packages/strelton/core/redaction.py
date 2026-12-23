@@ -128,6 +128,9 @@ _PRIVATE_KEY = re.compile(
     r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----",
     re.S,
 )
+_PRIVATE_KEY_PARTIAL = re.compile(
+    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[A-Za-z0-9+/=]*",
+)
 _JWT = re.compile(r"eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}")
 _AUTH = re.compile(
     r"(bearer|basic)(?:\s*[:=]\s*|\s+)[A-Za-z0-9._~+/=-]{8,}", re.I
@@ -743,6 +746,8 @@ class Redactor:
         lower = None
         if "PRIVATE KEY" in scan:
             scan = _replace(scan, _PRIVATE_KEY, _MARKER, context)
+            if "PRIVATE KEY" in scan:
+                scan = _replace(scan, _PRIVATE_KEY_PARTIAL, _MARKER, context)
         if "eyJ" in scan:
             scan = _replace(scan, _JWT, _MARKER, context)
         if "bearer" in scan or "basic" in scan or "Bearer" in scan or "Basic" in scan:

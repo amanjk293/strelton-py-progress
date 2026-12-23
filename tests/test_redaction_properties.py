@@ -279,3 +279,20 @@ def test_high_entropy_tokens_still_masked_after_plain_text_guard() -> None:
         "Zx9Qw8Er7Ty6Ui5Op4As3Df2Gh1Jk0Lm/nBv7Cx6Za",
     ):
         assert redactor.redact(value) == "[Filtered]"
+
+
+def test_truncated_private_key_blocks_are_masked() -> None:
+    from strelton.core.redaction import Redactor
+
+    redactor = Redactor()
+    fence = "-" * 5
+    kind = "PRIVATE" + " KEY"
+    header = f"{fence}BEGIN {kind}{fence}"
+    for value in (
+        header.replace("BEGIN ", "BEGIN RSA ") + "MIIEowIBAAKCAQEA",
+        header,
+        f"signing failed: {fence}BEGIN OPENSSH {kind}{fence}b3BlbnNzaC1rZXktdjE",
+    ):
+        assert "[Filtered]" in redactor.redact(value)
+    plain = "dash-separated words stay readable"
+    assert redactor.redact(plain) == plain
