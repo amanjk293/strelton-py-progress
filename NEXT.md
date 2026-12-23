@@ -130,3 +130,8 @@ measurably improves and nothing gets worse.
 - DONE: canonical verify.sh PASS at 1e62d2b1.
 - TODO: widen fuzzing (fuzz_loop --iterations 25) and a heavier bench_gate
   (--events 3000) at the tip; file/fix anything found.
+- DONE: fuzz 25 iters + 3000-event bench gate green.
+- TODO: add a provider-token redaction corpus test (Stripe/GitHub/GitLab/Slack/
+  AWS/GCP/Azure/Twilio/SendGrid/Datadog/OpenAI/Anthropic/HF/Supabase/DO/
+  Heroku/Postmark/Shopify/Linear/Grafana/Sentry DSN) asserting no raw secret
+  substring survives; fix redaction gaps found.

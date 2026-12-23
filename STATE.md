@@ -175,3 +175,6 @@ python scorecard/run_scorecard.py
 - CANONICAL GATE PASS at 1e62d2b1 (exit 0): conformance 429/0, ruff clean,
   mypy clean, pytest 528 passed / 75 skipped, ultimate_loop 3 cycles; worktree
   clean afterwards.
+- Widened hardening at 1e62d2b1: fuzz_loop 25/25 iterations passed (seeds to
+  20261237); bench_gate --events 3000 ok=true failures=[] (capture p50 0.1109ms,
+  p99 0.1756ms, throughput 34k/s, rss growth 0.52MB). Bench artifacts reverted.
