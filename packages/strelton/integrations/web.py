@@ -129,6 +129,13 @@ def _context_extra() -> dict[str, Any]:
             body_type=context.get("body_type", ""),
         )
     )
+    query = request.get("query") or ""
+    host = (request.get("headers") or {}).get("host", "")
+    if host:
+        head = f"{context.get('scheme') or 'http'}://{host}{request['path']}"
+        request["url"] = f"{head}?{query}" if query else head
+    if isinstance(query, str) and query:
+        request["query_string"] = query
     extra: dict[str, Any] = {
         "method": method,
         "path": str(context.get("path") or route),
@@ -569,6 +576,7 @@ class WSGIMiddleware:
                 method=event["method"],
                 path=path,
                 route=event["route"],
+                scheme=str(environ.get("wsgi.url_scheme") or "http"),
                 query=details.get("query", ""),
                 headers=details.get("headers", {}),
                 client_ip=details.get("client_ip", ""),
@@ -692,6 +700,7 @@ class ASGIMiddleware:
                 method=event["method"],
                 path=path,
                 route=event["route"],
+                scheme=str(scope.get("scheme") or "http"),
                 query=details.get("query", ""),
                 headers=details.get("headers", {}),
                 client_ip=details.get("client_ip", ""),

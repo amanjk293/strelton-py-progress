@@ -129,6 +129,10 @@ def test_django_native_signal(events):
             ROOT_URLCONF=__name__,
             SECRET_KEY="test",
             MIDDLEWARE=[],
+            INSTALLED_APPS=[],
+            DATABASES={
+                "default": {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"}
+            },
         )
         django.setup()
     from django.core.wsgi import get_wsgi_application

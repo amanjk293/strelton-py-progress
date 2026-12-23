@@ -88,11 +88,13 @@ def _install_django() -> None:
                 handler=_HANDLER,
                 framework=framework,
                 tracing=_TRACING,
+                auto=True,
             )
 
         _factory._strelton_auto = True
         return _factory
 
+    install_django()
     django_wsgi.get_wsgi_application = _wrap(
         django_wsgi.get_wsgi_application, WSGIMiddleware, "django"
     )

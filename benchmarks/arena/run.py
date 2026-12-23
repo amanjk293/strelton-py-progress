@@ -204,6 +204,7 @@ def spawn_app(
     collector: arena_collector.Collector,
     extra_env: dict[str, str] | None = None,
     timeout: float | None = None,
+    module: str = "benchmarks.arena.apps.cli_app",
 ) -> tuple[int, str, str]:
     RUNS.mkdir(parents=True, exist_ok=True)
     stamp = f"{sdk}-{mode}-{int(time.time() * 1000)}"
@@ -229,7 +230,7 @@ def spawn_app(
     argv = [
         str(python),
         "-m",
-        "benchmarks.arena.apps.cli_app",
+        module,
     ]
     pid = os.posix_spawn(argv[0], argv, env, file_actions=actions)
     if timeout:
@@ -402,6 +403,50 @@ def _median(values: list[float]) -> Optional[float]:
         return None
     ordered = sorted(values)
     return ordered[len(ordered) // 2]
+
+
+PARITY_FRAMEWORKS = ("flask", "starlette", "fastapi", "django")
+
+
+def run_http_frameworks(
+    plant_id: str = "unhandled/ValueError",
+) -> dict[str, dict[str, Any]]:
+    """Does strelton keep request context on every framework it auto-instruments?"""
+    python = Path(sys.executable)
+    outcome: dict[str, dict[str, Any]] = {}
+    for framework in PARITY_FRAMEWORKS:
+        with arena_collector.collect() as collector:
+            try:
+                code, stdout, stderr = spawn_app(
+                    "strelton",
+                    python,
+                    "single",
+                    collector,
+                    {"ARENA_FRAMEWORK": framework, "ARENA_PLANT": plant_id},
+                    timeout=60.0,
+                    module="benchmarks.arena.apps.parity_app",
+                )
+            except Exception as exc:
+                outcome[framework] = {"error": f"{type(exc).__name__}: {exc}"}
+                continue
+            events = arena_decode.decode(
+                collector.records(), "strelton", python
+            )
+        carried = [event for event in events if isinstance(event.get("request"), dict)]
+        request = carried[0]["request"] if carried else {}
+        tail = stderr.strip().splitlines()[-1][:160] if stderr.strip() else ""
+        outcome[framework] = {
+            "exit_code": code,
+            "error": "" if code == 0 else tail,
+            "events": len(events),
+            "types": sorted({str(event.get("type")) for event in events}),
+            "request_events": len(carried),
+            "url": bool(request.get("url")),
+            "method": bool(request.get("method")),
+            "headers": bool(request.get("headers")),
+            "query_string": bool(request.get("query_string")),
+        }
+    return outcome
 
 
 def run_setup(
@@ -696,9 +741,11 @@ def report(
     http: dict[str, dict[str, Any]],
     reliability: dict[str, dict[str, Any]] | None = None,
     setup: dict[str, dict[str, Any]] | None = None,
+    frameworks: dict[str, dict[str, Any]] | None = None,
 ) -> str:
     reliability = reliability or {}
     setup = setup or {}
+    frameworks = frameworks or {}
     lines: list[str] = []
     lines.append("# Arena scores")
     lines.append("")
@@ -846,6 +893,28 @@ def report(
             f"{info['error'] or 'none'} |"
         )
     lines.append("")
+    lines.append("## H2. request context parity across strelton's auto-instrumented frameworks")
+    lines.append("")
+    lines.append("| framework | events | types | request events | url | method | headers | query | exit | error |")
+    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+    for framework, info in frameworks.items():
+        if not info or "exit_code" not in info:
+            reason = (info or {}).get("error", "") or "n/a"
+            lines.append(
+                f"| {framework} | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | {reason[:60]} |"
+            )
+            continue
+
+        def mark2(flag: Any) -> str:
+            return "yes" if flag else "no"
+
+        lines.append(
+            f"| {framework} | {info['events']} | {', '.join(info['types'])} | "
+            f"{info['request_events']} | {mark2(info['url'])} | {mark2(info['method'])} | "
+            f"{mark2(info['headers'])} | {mark2(info['query_string'])} | "
+            f"{info['exit_code']} | {info['error'] or 'none'} |"
+        )
+    lines.append("")
     lines.append("## notes")
     lines.append("")
     lines.append(
@@ -891,6 +960,7 @@ def main(argv: list[str]) -> int:
     http: dict[str, dict[str, Any]] = {}
     reliability: dict[str, dict[str, Any]] = {}
     setup: dict[str, dict[str, Any]] = {}
+    frameworks: dict[str, dict[str, Any]] = {}
     for sdk in requested:
         result = run_sdk(sdk, pins)
         results.append(result)
@@ -928,8 +998,13 @@ def main(argv: list[str]) -> int:
             f"error={result.error[:120]}",
             flush=True,
         )
+    if "strelton" in requested and not SDK_SPECS["strelton"].get("skip"):
+        try:
+            frameworks = run_http_frameworks()
+        except Exception as exc:
+            frameworks = {"flask": {"error": f"{type(exc).__name__}: {exc}"}}
     SCORES.parent.mkdir(parents=True, exist_ok=True)
-    SCORES.write_text(report(results, perf, pins, http, reliability, setup))
+    SCORES.write_text(report(results, perf, pins, http, reliability, setup, frameworks))
     print(f"wrote {SCORES}", flush=True)
     return 0
 

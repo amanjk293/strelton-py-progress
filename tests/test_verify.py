@@ -5,6 +5,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from strelton.ops.verify import run_verify
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -80,6 +82,7 @@ def test_verify_cli_human_output_and_failure_exit_code():
 
 
 def test_verify_reports_new_auto_hook_framework():
+    pytest.importorskip("bottle", reason="verify's bottle stage needs the framework installed")
     result = run_verify(framework="bottle", timeout=2.0)
     stages = {stage["stage"]: stage for stage in result["stages"]}
     assert stages["framework"]["ok"] is True

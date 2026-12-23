@@ -1,0 +1,188 @@
+"""Request-context parity probe for strelton across the frameworks it auto-instruments."""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import json
+import os
+import sys
+from typing import Any, Callable
+
+PLANT = "ValueError"
+PATH = "/orders/48213"
+QUERY = b"expand=items&currency=EUR"
+HEADERS = [(b"host", b"parity.local"), (b"x-request-id", b"req-77")]
+
+
+def _emit(payload: dict[str, Any]) -> None:
+    sys.stdout.write("ARENA " + json.dumps(payload) + "\n")
+    sys.stdout.flush()
+
+
+def _fail() -> None:
+    raise ValueError("parity probe")
+
+
+def _flask() -> Any:
+    from flask import Flask
+
+    app = Flask("parity")
+
+    @app.route("/orders/<order_id>")
+    def order(order_id: str) -> str:
+        _fail()
+        return "unreachable"
+
+    return app.test_client().get(
+        f"{PATH}?{QUERY.decode()}", headers={"X-Request-Id": "req-77"}
+    )
+
+
+def _starlette() -> Any:
+    from starlette.applications import Starlette
+    from starlette.routing import Route
+
+    async def order(request: Any) -> Any:
+        _fail()
+
+    return Starlette(routes=[Route("/orders/{order_id}", order)])
+
+
+def _fastapi() -> Any:
+    from fastapi import FastAPI
+
+    app = FastAPI()
+
+    @app.get("/orders/{order_id}")
+    async def order(order_id: str) -> None:
+        _fail()
+
+    return app
+
+
+def _drive(app: Any) -> Any:
+    async def run() -> dict[str, Any]:
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0", "spec_version": "2.3"},
+            "http_version": "1.1",
+            "method": "GET",
+            "scheme": "http",
+            "path": PATH,
+            "raw_path": PATH.encode(),
+            "query_string": QUERY,
+            "root_path": "",
+            "headers": HEADERS,
+            "client": ("127.0.0.1", 5555),
+            "server": ("parity.local", 80),
+        }
+        sent: dict[str, Any] = {}
+
+        async def receive() -> dict[str, Any]:
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(message: dict[str, Any]) -> None:
+            sent.setdefault("status", message.get("status"))
+
+        try:
+            await app(scope, receive, send)
+        except BaseException as exc:
+            sent["raised"] = type(exc).__name__
+        return sent
+
+    return asyncio.run(run())
+
+
+def _django() -> Any:
+    """Drive the real deployment path: get_wsgi_application() behind a WSGI call."""
+    from django.conf import settings
+
+    if not settings.configured:
+        settings.configure(
+            DEBUG=False,
+            SECRET_KEY="arena-parity",
+            ALLOWED_HOSTS=["*"],
+            ROOT_URLCONF=__name__,
+            MIDDLEWARE=[],
+            DATABASES={},
+            INSTALLED_APPS=[],
+        )
+    import django
+
+    from django.urls import path
+
+    urlpatterns.append(path("orders/<str:order_id>", _django_view))
+    django.setup()
+    from django.core.wsgi import get_wsgi_application
+
+    application = get_wsgi_application()
+    environ = {
+        "REQUEST_METHOD": "GET",
+        "PATH_INFO": PATH,
+        "QUERY_STRING": QUERY.decode(),
+        "SERVER_NAME": "parity.local",
+        "SERVER_PORT": "80",
+        "SERVER_PROTOCOL": "HTTP/1.1",
+        "wsgi.version": (1, 0),
+        "wsgi.url_scheme": "http",
+        "wsgi.input": io.BytesIO(b""),
+        "wsgi.errors": sys.stderr,
+        "wsgi.multithread": False,
+        "wsgi.multiprocess": False,
+        "wsgi.run_once": False,
+        "HTTP_HOST": "parity.local",
+        "HTTP_X_REQUEST_ID": "req-77",
+    }
+    captured: dict[str, Any] = {}
+
+    def start_response(status: str, headers: list[Any], exc_info: Any = None) -> Any:
+        captured["status"] = int(status.split(" ", 1)[0])
+        return lambda chunk: None
+
+    try:
+        body = list(application(environ, start_response))
+    except BaseException as exc:
+        captured["raised"] = type(exc).__name__
+        body = []
+    captured["bytes"] = sum(len(chunk) for chunk in body)
+    return captured
+
+
+urlpatterns: list[Any] = []
+
+
+def _django_view(request: Any, order_id: str) -> Any:
+    _fail()
+
+
+RUNNERS: dict[str, Callable[[], Any]] = {
+    "flask": _flask,
+    "starlette": lambda: _drive(_starlette()),
+    "fastapi": lambda: _drive(_fastapi()),
+    "django": _django,
+}
+
+
+def main(argv: list[str]) -> int:
+    framework = os.environ.get("ARENA_FRAMEWORK", "flask")
+    runner = RUNNERS[framework]
+    import strelton
+
+    strelton.init(
+        dsn=os.environ["ARENA_DSN"],
+        release="arena@1.0.0",
+        environment="arena",
+        send_default_pii=False,
+    )
+    response = runner()
+    strelton.flush(timeout=10.0)
+    status = getattr(response, "status_code", None)
+    if status is None and isinstance(response, dict):
+        status = response.get("status")
+    _emit({"framework": framework, "status": status, "completed": 1})
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
