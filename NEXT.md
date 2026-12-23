@@ -64,3 +64,6 @@ measurably improves and nothing gets worse.
 - DONE: fuzz_loop (5 iters) + privacy_audit pass.
 - TODO: add distinctive families DigitalOcean (dop_v1_), Terraform (atlasv1.),
   Pulumi (pul-), Mailgun (key-, lookbehind), Twilio (SK+32hex, anchored).
+- DONE: DO/Terraform/Pulumi/Mailgun/Twilio families (d2725544).
+- TODO: re-run bench_gate to confirm the larger regex + 'SK' guard did not
+  regress hot-path p50; extend lookalike test to the new families.

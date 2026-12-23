@@ -98,3 +98,7 @@ python scorecard/run_scorecard.py
 - fuzz_loop passed 5 iterations (9 tests each, seeds 20261213..17).
 - privacy_audit clean: errors 0; counts keys 9, patterns 8, values 14,
   entropy 2, truncated 0.
+- Added DigitalOcean (dop_v1_), Terraform (atlasv1.), Pulumi (pul-), Mailgun
+  (key-) and Twilio (SK+32hex) redaction, anchored/lookbehind so 'monkey-' and
+  similar words are safe. Pushed d2725544. Gates: drill PASS, 50 tests, ruff,
+  conformance, secret-scan, claims green.
