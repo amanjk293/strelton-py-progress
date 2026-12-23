@@ -98,3 +98,38 @@ def test_exotic_containers_are_masked() -> None:
         {b"k": token},
     ):
         assert token not in str(redact({"body": value}))
+
+
+def test_shared_redactor_is_thread_safe() -> None:
+    import threading
+
+    from strelton.core.redaction import Redactor
+
+    token = "ghp_" + "a" * 36
+    shared = Redactor()
+    leaks: list[tuple[int, int]] = []
+
+    def worker(worker_id: int) -> None:
+        for index in range(100):
+            out = shared.redact({"body": f"w{worker_id} i{index}", "extra": {token: index}})
+            if token in str(out):
+                leaks.append((worker_id, index))
+
+    threads = [threading.Thread(target=worker, args=(number,)) for number in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert not leaks
+
+
+def test_expired_budget_never_emits_raw_secrets() -> None:
+    from strelton.core.redaction import RedactionPolicy, Redactor
+
+    token = "ghp_" + "a" * 36
+    for budget in (0.0, 1e-9):
+        redactor = Redactor(RedactionPolicy(budget_seconds=budget))
+        out = redactor.redact({"body": ["x" * 500, {"password": "hunter2"}, token]})
+        text = str(out)
+        assert "hunter2" not in text
+        assert token not in text
