@@ -70,3 +70,6 @@ measurably improves and nothing gets worse.
 - DONE: post-growth bench_gate confirms no regression.
 - TODO: extend lookalike/truncated test to DO/Terraform/Pulumi/Mailgun/Twilio
   (monkey-, pul-, key- short, SK without 32 hex, dop_v1_ short, atlasv1. short).
+- DONE: extended lookalike guard (1a5e09fd).
+- TODO: add idempotency invariant test: redact(redact(x)) == redact(x) over the
+  full SECRETS corpus and nested structures.

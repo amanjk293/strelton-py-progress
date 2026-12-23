@@ -105,3 +105,5 @@ python scorecard/run_scorecard.py
 - Re-ran bench_gate after regex growth: ok=True, no failures, capture p50
   0.109ms (vs 0.105 earlier; within noise), p99 0.192ms, rss growth 0.18MB.
   Larger alternation + 'SK' guard did not regress the hot path.
+- Extended lookalike guard to DO/Terraform/Pulumi/Mailgun/Twilio, incl.
+  monkey-<32hex> (would leak without the Mailgun lookbehind). Pushed 1a5e09fd.
