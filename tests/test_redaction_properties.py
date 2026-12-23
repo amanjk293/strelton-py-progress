@@ -252,3 +252,30 @@ def test_hook_injected_breadcrumb_secret_is_masked_at_event_finalize() -> None:
     finally:
         breadcrumbs.clear_breadcrumbs()
         breadcrumbs.set_before_breadcrumb(None)
+
+
+def test_identifier_paths_are_not_masked() -> None:
+    from strelton.core.redaction import Redactor
+
+    redactor = Redactor()
+    for value in (
+        "unhandled/ConnectionError",
+        "myproject/ConnectionError",
+        "thread/thread_worker/ZeroDivisionError",
+        "app.services/BillingService",
+        "api/v1/organizations/48213/orders",
+        "transaction/GET_orders/checkout",
+    ):
+        assert redactor.redact(value) == value
+
+
+def test_high_entropy_tokens_still_masked_after_plain_text_guard() -> None:
+    from strelton.core.redaction import Redactor
+
+    redactor = Redactor()
+    for value in (
+        "XkQmZvRtWnLsBdFgHjKmNpQrStUvWxYz0123",
+        "aBcDeFgHiJkLmNoPqRsTuVwXyZ/ABCDEFGHIJKLMNOP",
+        "Zx9Qw8Er7Ty6Ui5Op4As3Df2Gh1Jk0Lm/nBv7Cx6Za",
+    ):
+        assert redactor.redact(value) == "[Filtered]"

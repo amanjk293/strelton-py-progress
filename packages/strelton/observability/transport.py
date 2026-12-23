@@ -1737,7 +1737,7 @@ class Transport:
         if self._config.key:
             headers["X-Strelton-Key"] = self._config.key
         if compressed:
-            payload = gzip.compress(payload)
+            payload = gzip.compress(payload, compresslevel=1)
             headers["Content-Encoding"] = "gzip"
         headers.update(self._config.headers)
         result = self._request(

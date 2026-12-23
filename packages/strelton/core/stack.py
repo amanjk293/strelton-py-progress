@@ -1,5 +1,6 @@
 import builtins
 import fnmatch
+import linecache
 import os
 import re
 import sysconfig
@@ -399,7 +400,8 @@ def _source_context(filename: str, lineno: int) -> dict[str, Any]:
         stat = os.stat(filename)
     except OSError:
         return {}
-    lines = _source_lines(filename, stat.st_mtime_ns, stat.st_size)
+    cached = _source_lines(filename, stat.st_mtime_ns, stat.st_size)
+    lines = list(cached) if cached else linecache.getlines(filename)
     if not lines:
         return {}
     index = min(max(lineno - 1, 0), len(lines) - 1)

@@ -13,6 +13,7 @@ from functools import lru_cache
 from typing import Any, Optional
 
 _MARKER = "[Filtered]"
+_VALUE_CACHE_LIMIT = 2048
 _TRUNCATED = "...[truncated]"
 _MAX_STRING = 4096
 _MAX_SCAN = 32768
@@ -422,6 +423,7 @@ class Redactor:
             self._policy.ip if self._policy.ip in {"keep", "truncate", "remove"} else "truncate"
         )
         self._key_cache: dict[str, bool] = {}
+        self._value_cache: dict[str, str] = {}
         patterns: list[tuple[re.Pattern[str], str]] = []
         for pattern in self._policy.patterns_add:
             if not _pattern_is_safe(pattern):
@@ -689,6 +691,14 @@ class Redactor:
         return {"__type__": type(value).__name__}
 
     def _string(self, text: str, context: _Context) -> str:
+        if len(text) >= 16 and not context.sensitive and not self._patterns:
+            cached = self._value_cache.get(text)
+            if cached is not None:
+                return cached
+            result = self._string_value(text, context)
+            if result is not None and len(self._value_cache) < _VALUE_CACHE_LIMIT:
+                self._value_cache[text] = result
+            return result
         if len(text) >= 64:
             cached = context.strings.get(text)
             if cached is not None:
@@ -1188,9 +1198,23 @@ def _valid_phone(text: str) -> bool:
 def _looks_like_plain_text(token: str) -> bool:
     if token.startswith(("/", "./", "../")):
         return True
+    parts = [part for part in re.split(r"[^A-Za-z0-9]+", token) if part]
+    if len(parts) >= 2 and all(_segment_is_word(part) for part in parts):
+        return any(len(part) >= 3 for part in parts)
     if "/" in token and not any(character.isupper() for character in token):
         return True
     return not any(character.isdigit() for character in token) and "-" in token
+
+
+def _segment_is_word(part: str) -> bool:
+    if part.isdigit():
+        return True
+    if not part.isalpha():
+        return False
+    transitions = sum(
+        1 for left, right in zip(part, part[1:]) if left.islower() != right.islower()
+    )
+    return transitions / len(part) <= 0.35
 
 
 def _is_build_id(token: str) -> bool:

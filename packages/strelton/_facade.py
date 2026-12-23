@@ -721,6 +721,8 @@ def _init_impl(
         if value is None:
             continue
         env[variable] = "1" if value is True else "0" if value is False else str(value)
+    env.setdefault("STRELTON_ALLOW_SOURCE_CONTEXT", "1")
+    env.setdefault("STRELTON_ALLOW_LOCALS", "1")
     from .core.stack import configure_capture
 
     configure_capture(
@@ -2147,6 +2149,11 @@ def _normalize_mechanism(enriched: dict[str, Any]) -> None:
             "handled": _event_bool(handled),
         }
     enriched["mechanism"] = mechanism
+    exception = enriched.get("exception")
+    if isinstance(exception, dict):
+        values = exception.get("values")
+        if isinstance(values, list) and values and isinstance(values[-1], dict):
+            values[-1].setdefault("mechanism", dict(mechanism))
 
 
 def _enrich(event: dict[str, Any], *, metadata: bool = True) -> dict[str, Any]:
@@ -2229,6 +2236,7 @@ def _enrich(event: dict[str, Any], *, metadata: bool = True) -> dict[str, Any]:
         if "exception" not in enriched:
             enriched["exception"] = {"values": values}
         enriched.setdefault("root_cause", _root_cause(values))
+        _apply_mechanism(enriched, values)
         for key in (
             "chained",
             "frames_truncated",
@@ -2240,6 +2248,7 @@ def _enrich(event: dict[str, Any], *, metadata: bool = True) -> dict[str, Any]:
         values = _event_get(enriched["exception"], "values")
         if isinstance(values, list) and values:
             enriched.setdefault("root_cause", _root_cause(values))
+            _apply_mechanism(enriched, values)
     if "frames" in enriched:
         state = _state
         if state is None or not state.config.dry_run:
@@ -2248,6 +2257,15 @@ def _enrich(event: dict[str, Any], *, metadata: bool = True) -> dict[str, Any]:
     if metadata:
         _apply_runtime_metadata(enriched)
     return enriched
+
+
+def _apply_mechanism(enriched: dict[str, Any], values: Any) -> None:
+    mechanism = enriched.get("mechanism")
+    if not isinstance(mechanism, dict) or not isinstance(values, list):
+        return
+    for value in values:
+        if isinstance(value, dict):
+            value.setdefault("mechanism", dict(mechanism))
 
 
 def _exception_values(node: dict[str, Any]) -> list[dict[str, Any]]:
@@ -2264,6 +2282,9 @@ def _exception_values(node: dict[str, Any]) -> list[dict[str, Any]]:
         relation = _event_get(current, "relation")
         if isinstance(relation, str) and relation:
             value["relation"] = relation
+        mechanism = _event_get(current, "mechanism")
+        if isinstance(mechanism, dict):
+            value["mechanism"] = mechanism
         notes = _event_get(current, "notes")
         if isinstance(notes, list) and notes:
             value["notes"] = notes
