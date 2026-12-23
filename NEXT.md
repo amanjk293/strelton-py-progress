@@ -138,3 +138,7 @@ measurably improves and nothing gets worse.
 - DONE: provider token redaction corpus + patterns (ba98261e).
 - TODO: probe URL-embedded credentials (postgres://user:pass@host, redis://,
   amqp://, mongodb+srv://) for redaction gaps; add patterns + corpus cases.
+- DONE: JSON-in-text secret redaction (466f0d76).
+- TODO: probe query-string/presigned-URL credential classes
+  (X-Amz-Signature, X-Amz-Credential, sig=, SAS tokens, ?access_token=) for
+  redaction gaps.

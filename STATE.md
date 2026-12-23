@@ -186,3 +186,9 @@ python scorecard/run_scorecard.py
   Canonical gate: 593 passed / 75 skipped, ultimate loop 3 cycles. Full drill
   sweep 123 PASS / 0 FAIL. Note: PEM fixtures must be built from fragments or
   secret_scan flags the test file.
+- JSON-IN-TEXT REDACTION (466f0d76): log lines carrying json.dumps output
+  leaked quoted-key values ({"password": "hunter2"}); _KEY_VALUE needs an
+  unquoted key. Added _JSON_SECRET_VALUE (keeps key+quotes, replaces value)
+  and gated on session/credential markers. Corpus now 72 cases. Full gate:
+  600 passed / 75 skipped, ultimate loop 3 cycles; drills 123 PASS / 0 FAIL.
+  URL credentials (postgres://user:pass@host etc.) were already masked.
