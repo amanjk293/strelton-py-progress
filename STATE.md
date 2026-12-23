@@ -149,3 +149,7 @@ python scorecard/run_scorecard.py
 - Added testing gotchas to AGENTS.md (75e57abd): background jobs inherit
   SIG_IGN (affects signal-flush tests) and README must be byte-identical in
   packages/strelton/. Conformance 429/0, claims ok, secret-scan 0.
+- CANONICAL GATE PASS at 75e57abd: `bash tools/verify.sh` exited 0 —
+  secret_scan, items_audit, conformance, edge_catalog, ruff, mypy, pytest
+  528 passed / 75 skipped, ultimate_loop 3 cycles (coverage ~27.8%, 0 untested
+  public callables). Worktree clean afterwards.

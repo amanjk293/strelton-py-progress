@@ -109,3 +109,6 @@ measurably improves and nothing gets worse.
 - DONE: AGENTS.md gotchas (75e57abd).
 - TODO: run the canonical gate `bash tools/verify.sh` in the foreground at the
   tip (conformance, ruff, mypy, full pytest) and confirm PASS.
+- DONE: canonical verify.sh PASS at 75e57abd.
+- TODO: exercise the drill harness for privacy: `drillkit redaction` plus any
+  related consent/filters drills, confirm pass and fix gaps.
