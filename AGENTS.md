@@ -10,6 +10,10 @@ Work is tracked in `docs/workbook/PROGRESS.md`. Assurance comes from practical d
 
 Gate: `bash tools/verify.sh` (conformance, ruff, mypy, pytest).
 
+Run full pytest in the foreground, or make child scripts reset SIGINT: POSIX shells start background jobs with SIGINT ignored (`SIG_IGN` survives exec), and `_facade` deliberately keeps an ignored SIGINT, so signal-flush tests hang. `tests/test_ultimate.py::test_sigint_flushes_queued_event` restores `default_int_handler` for this reason.
+
+`tools/claims.py` requires the root `README.md` and `packages/strelton/README.md` to be byte-identical; edit both or the gate fails. Ad-hoc benchmark artifacts (`docs/benchmarks.md`, `history.jsonl`, `latest.json`) are not committed.
+
 Drill: `PYTHONPATH=packages:tools python3 -m drillkit <name>`.
 
 Benchmarks: `PYTHONPATH=packages:tools python3 tools/benchmark.py --sdk strelton --workers 100 --events 10000 --kind message --payload 0 --repeat 10 --json-out /tmp/bench.json`. Each repeat runs in a fresh process by default; use `--no-isolate` only for debugging. `--network` also reports transport queue wait separately from capture latency.
