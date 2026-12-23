@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import functools
+import re
 import sys
 import time
 import urllib.parse
@@ -18,11 +19,51 @@ from .web import (
     ASGIMiddleware,
     WSGIMiddleware,
     _emit_event,
+    _route_from_scope,
     _request_details,
     _should_emit,
     report_exception,
     request_context,
 )
+
+
+class _ScopeRequest:
+    """Minimal ASGI request view for hooks that only receive a scope."""
+
+    def __init__(self, scope: dict[str, Any]) -> None:
+        self.method = str(scope.get("method", "") or "")
+        self.path = str(scope.get("path", "") or "")
+        self.scheme = str(scope.get("scheme", "") or "")
+        raw_query = scope.get("query_string") or b""
+        self.query_string = raw_query.decode("utf-8", "replace") if isinstance(
+            raw_query, bytes
+        ) else str(raw_query)
+        self.headers = _scope_headers(scope)
+        try:
+            self.content_length = int(self.headers.get("content-length", 0) or 0)
+        except (TypeError, ValueError):
+            self.content_length = 0
+        self.content_type = self.headers.get("content-type", "")
+        server = scope.get("server") or ()
+        host = self.headers.get("host") or (
+            f"{server[0]}:{server[1]}" if len(server) == 2 else ""
+        )
+        client = scope.get("client") or ()
+        self.remote = str(client[0]) if client else ""
+        root = str(scope.get("root_path", "") or "")
+        self.url = (
+            f"{self.scheme or 'http'}://{host}{root}{self.path}" if host else ""
+        )
+
+
+def _scope_headers(scope: dict[str, Any]) -> dict[str, str]:
+    headers: dict[str, str] = {}
+    for key, value in scope.get("headers") or ():
+        try:
+            headers[key.decode("latin-1").lower()] = value.decode("latin-1")
+        except AttributeError:
+            continue
+    return headers
 
 
 def _request_query(request: Any) -> Any:
@@ -412,16 +453,11 @@ def install_litestar(app: Any) -> None:
     async def _hook(exc, scope, state=None):
         if isinstance(exc, HTTPException) and _status_code(exc) < 500:
             return
-        route_obj = scope.get("route")
-        route = getattr(route_obj, "path", None) or scope.get("path", "")
+        path = str(scope.get("path", "") or "")
         report_exception(
             exc,
             framework="litestar",
-            **_request_fields(
-                method=scope.get("method"),
-                path=scope.get("path"),
-                route=route,
-            ),
+            **_request_fields(_ScopeRequest(scope), route=_route_from_scope(scope, path)),
         )
 
     hooks = getattr(app, "after_exception", None)
@@ -431,6 +467,24 @@ def install_litestar(app: Any) -> None:
         app.after_exception = [*getattr(app, "after_exception", ()), _hook]
     _mark_app_instrumented(app)
     _mark_instrumented("litestar")
+
+
+def _tornado_route(handler: Any) -> str:
+    path = str(getattr(getattr(handler, "request", None), "path", "") or "")
+    router = getattr(getattr(handler, "application", None), "wildcard_router", None)
+    for rule in getattr(router, "rules", ()) or ():
+        regex = getattr(getattr(rule, "matcher", None), "regex", None)
+        pattern = getattr(regex, "pattern", "")
+        if not isinstance(pattern, str) or not pattern:
+            continue
+        try:
+            if not regex.match(path):
+                continue
+        except re.error:
+            continue
+        template = pattern.rstrip("$")
+        return re.sub(r"\(\?P<([^>]+)>[^)]*\)", r"{\1}", template)
+    return path
 
 
 def install_tornado() -> None:
@@ -446,7 +500,7 @@ def install_tornado() -> None:
             and _status_code(value) < 500
         ):
             request = getattr(self, "request", None)
-            route = getattr(request, "path", "")
+            route = _tornado_route(self)
             report_exception(
                 value,
                 framework="tornado",
@@ -559,7 +613,8 @@ def install_cherrypy() -> None:
         if exc is None or isinstance(exc, cherrypy.HTTPError):
             return
         request = cherrypy.serving.request
-        route = getattr(request, "path_info", "")
+        script = str(getattr(request, "script_name", "") or "")
+        route = f"{script}{getattr(request, 'path_info', '')}"
         report_exception(
             exc,
             framework="cherrypy",

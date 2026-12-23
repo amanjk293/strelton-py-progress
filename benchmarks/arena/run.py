@@ -417,7 +417,19 @@ PARITY_FRAMEWORKS = (
     "pyramid",
     "aiohttp",
     "tornado",
+    "quart",
+    "litestar",
 )
+
+
+def _route_shape(request: dict[str, Any]) -> str:
+    route = str(request.get("route") or "")
+    path = str(request.get("path") or "")
+    if not route:
+        return "none"
+    if route == path:
+        return "path"
+    return f"`{route[:40]}`"
 
 
 def run_http_frameworks(
@@ -460,6 +472,7 @@ def run_http_frameworks(
             "method": bool(request.get("method")),
             "headers": bool(request.get("headers")),
             "query_string": bool(request.get("query_string")),
+            "route": _route_shape(request),
         }
     return outcome
 
@@ -910,13 +923,14 @@ def report(
     lines.append("")
     lines.append("## H2. request context parity across strelton's auto-instrumented frameworks")
     lines.append("")
-    lines.append("| framework | events | types | request events | url | method | headers | query | exit | error |")
-    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+    lines.append("| framework | events | types | request events | url | method | headers | query | route | exit | error |")
+    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
     for framework, info in frameworks.items():
         if not info or "exit_code" not in info:
             reason = (info or {}).get("error", "") or "n/a"
             lines.append(
-                f"| {framework} | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | {reason[:60]} |"
+                f"| {framework} | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | "
+                f"{reason[:60]} |"
             )
             continue
 
@@ -927,7 +941,7 @@ def report(
             f"| {framework} | {info['events']} | {', '.join(info['types'])} | "
             f"{info['request_events']} | {mark2(info['url'])} | {mark2(info['method'])} | "
             f"{mark2(info['headers'])} | {mark2(info['query_string'])} | "
-            f"{info['exit_code']} | {info['error'] or 'none'} |"
+            f"{info.get('route') or 'n/a'} | {info['exit_code']} | {info['error'] or 'none'} |"
         )
     lines.append("")
     lines.append("## notes")
@@ -938,6 +952,12 @@ def report(
         "bugsnag, honeybadger, elastic, ddtrace and otel are driven through their "
         "manual/explicit capture API here, so their 0 is a statement about the harness "
         "wiring, not about production behaviour with their framework integrations installed."
+    )
+    lines.append(
+        "- H2 `route` is what strelton puts in `request.route` / `transaction`. A template "
+        "(`/orders/{order_id}`) means a parameter cannot explode grouping; `path` means the "
+        "framework gave the SDK no matched rule (cherrypy dispatches to `default(*args)`). "
+        "tornado reports the matched rule as regex text, which is the closest it gets."
     )
     lines.append(
         "- E rollbar ~50 ms per capture is rollbar's own request pacing "

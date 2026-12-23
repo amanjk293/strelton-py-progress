@@ -28,6 +28,13 @@ def request_context(**values: Any) -> Iterator[None]:
         _REQUEST_CONTEXT.reset(token)
 
 
+def _set_request_route(route: str) -> None:
+    context = _REQUEST_CONTEXT.get()
+    if not context or not route or context.get("route") == route:
+        return
+    _REQUEST_CONTEXT.set({**context, "route": route})
+
+
 def current_request_context() -> dict[str, Any]:
     return dict(_REQUEST_CONTEXT.get() or {})
 
@@ -241,6 +248,9 @@ def _request_id(headers: dict[str, str]) -> str:
 
 
 def _route_from_scope(scope: dict[str, Any], fallback: str) -> str:
+    template = scope.get("path_template")
+    if isinstance(template, str) and template:
+        return template
     route = scope.get("route")
     if isinstance(route, str):
         return route
@@ -248,6 +258,12 @@ def _route_from_scope(scope: dict[str, Any], fallback: str) -> str:
         value = getattr(route, attribute, None)
         if isinstance(value, str) and value:
             return value
+    handler = scope.get("route_handler")
+    paths = getattr(handler, "paths", None)
+    if paths:
+        first = next(iter(sorted(str(item) for item in paths)), "")
+        if first:
+            return first
     endpoint = scope.get("endpoint")
     name = getattr(endpoint, "__name__", None)
     return str(name) if isinstance(name, str) and name else fallback
@@ -284,6 +300,19 @@ def _mark_captured(exc: BaseException) -> None:
 
 def _is_captured(exc: BaseException) -> bool:
     return bool(getattr(exc, _CAPTURED_ATTRIBUTE, False))
+
+
+def _refresh_route(event: dict[str, Any], scope: dict[str, Any], span: Any) -> None:
+    """ASGI routers match the route while dispatching, so the outcome of a failed
+    request is only known after the app ran."""
+    resolved = _route_from_scope(scope, event.get("route") or "")
+    if not resolved or resolved == event.get("route"):
+        return
+    event["route"] = resolved
+    _set_request_route(resolved)
+    if span is not None:
+        span.set_attribute("http.route", resolved)
+        span.name = f"{event.get('method', '')} {resolved}".strip()
 
 
 def _capture(exc: BaseException, event: dict[str, Any], span: Any) -> None:
@@ -714,6 +743,7 @@ class ASGIMiddleware:
                 try:
                     return await self._app(scope, receive, capture_send)
                 except BaseException as exc:
+                    _refresh_route(event, scope, span)
                     if not _is_captured(exc):
                         _capture(exc, event, span)
                     raise

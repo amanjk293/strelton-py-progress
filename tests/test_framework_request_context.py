@@ -182,3 +182,114 @@ def test_request_fields_compose_url_from_host_and_forwarded_proto():
     assert request["url"] == "https://parity.local/orders/48213?expand=<redacted>"
     assert request["query_string"] == "expand=<redacted>"
     assert request["path"] == "/orders/48213"
+
+
+def test_scope_request_rebuilds_fields_for_asgi_hooks():
+    from strelton.integrations.frameworks import _request_fields, _ScopeRequest
+
+    scope = {
+        "type": "http",
+        "scheme": "https",
+        "method": "POST",
+        "path": "/orders/48213",
+        "root_path": "",
+        "query_string": b"expand=items",
+        "headers": [
+            (b"host", b"parity.local"),
+            (b"content-type", b"application/json"),
+            (b"content-length", b"17"),
+        ],
+        "client": ("203.0.113.7", 4444),
+        "server": ("parity.local", 443),
+    }
+    fields = _request_fields(_ScopeRequest(scope), route="/orders/{order_id}")
+    request = fields["request"]
+    assert request["url"] == "https://parity.local/orders/48213?expand=<redacted>"
+    assert request["method"] == "POST"
+    assert request["query_string"] == "expand=<redacted>"
+    assert request["headers"]["host"] == "parity.local"
+    assert request["client_ip"] == "203.0.113.7"
+    assert request["body"]["length"] == 17
+    assert request["body"]["content_type"] == "application/json"
+    assert fields["transaction"] == "POST /orders/{order_id}"
+
+
+def test_asgi_request_event_reports_route_template_not_path():
+    from strelton.integrations.web import ASGIMiddleware
+
+    events: list[dict[str, Any]] = []
+
+    class Route:
+        path = "/orders/{order_id}"
+
+    async def app(scope: dict[str, Any], receive: Any, send: Any) -> None:
+        scope["route"] = Route()
+        raise ValueError("dispatch failed")
+
+    middleware = ASGIMiddleware(app, handler=events.append, tracing=False)
+
+    async def receive() -> dict[str, Any]:
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message: dict[str, Any]) -> None:
+        return None
+
+    with pytest.raises(ValueError):
+        asyncio.run(middleware(_asgi_scope(), receive, send))
+
+    assert events and events[0]["route"] == "/orders/{order_id}", (
+        "a path parameter must not leak into the route/transaction name"
+    )
+
+
+def test_refresh_route_updates_request_context_and_event():
+    from strelton.integrations import web
+
+    class Route:
+        path = "/orders/{order_id}"
+
+    scope = _asgi_scope()
+    scope["route"] = Route()
+    event: dict[str, Any] = {"route": "/orders/48213", "method": "GET"}
+    with web.request_context(method="GET", path="/orders/48213", route="/orders/48213"):
+        web._refresh_route(event, scope, None)
+        context = web.current_request_context()
+    assert event["route"] == "/orders/{order_id}"
+    assert context["route"] == "/orders/{order_id}"
+
+
+def test_tornado_route_recovers_template_from_matched_rule():
+    import re
+
+    from strelton.integrations.frameworks import _tornado_route
+
+    class Request:
+        path = "/orders/48213"
+
+    class Matcher:
+        regex = re.compile("/orders/(?P<order_id>[^/]+)$")
+
+    class Rule:
+        matcher = Matcher()
+
+    class Router:
+        rules = [Rule()]
+
+    class Handler:
+        request = Request()
+        application = type("App", (), {"wildcard_router": Router()})()
+
+    assert _tornado_route(Handler()) == "/orders/{order_id}"
+
+
+def test_route_from_scope_prefers_path_template():
+    from strelton.integrations.web import _route_from_scope
+
+    assert _route_from_scope({"path_template": "/orders/{order_id:str}"}, "/orders/1") == (
+        "/orders/{order_id:str}"
+    )
+    handler = type("H", (), {"paths": {"/orders/{order_id:str}"}})()
+    assert _route_from_scope({"route_handler": handler}, "/orders/1") == (
+        "/orders/{order_id:str}"
+    )
+    assert _route_from_scope({}, "/orders/1") == "/orders/1"

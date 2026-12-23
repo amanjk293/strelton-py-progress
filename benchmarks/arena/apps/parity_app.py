@@ -67,6 +67,28 @@ def _fastapi() -> Any:
     return app
 
 
+def _quart() -> Any:
+    from quart import Quart
+
+    app = Quart(__name__)
+
+    @app.get("/orders/<order_id>")
+    async def order(order_id: str) -> None:
+        _fail()
+
+    return app
+
+
+def _litestar() -> Any:
+    from litestar import Litestar, get
+
+    @get("/orders/{order_id:str}")
+    async def order(order_id: str) -> None:
+        _fail()
+
+    return Litestar([order])
+
+
 def _drive(app: Any) -> Any:
     async def run() -> dict[str, Any]:
         scope = {
@@ -292,6 +314,8 @@ RUNNERS: dict[str, Callable[[], Any]] = {
     "pyramid": _pyramid,
     "aiohttp": _aiohttp,
     "tornado": _tornado,
+    "quart": lambda: _drive(_quart()),
+    "litestar": lambda: _drive(_litestar()),
 }
 
 

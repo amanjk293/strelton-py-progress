@@ -109,11 +109,15 @@ def normalize_sentry(event: dict[str, Any]) -> dict[str, Any]:
         "handled": primary.get("handled"),
         "mechanism": primary.get("mechanism"),
         "user": user if isinstance(user, dict) else None,
+        "transaction": event.get("transaction"),
         "request": {
             "url": request.get("url"),
             "method": request.get("method"),
             "headers": request.get("headers"),
             "query_string": request.get("query_string"),
+            "route": request.get("route"),
+            "path": request.get("path"),
+            "status": request.get("status"),
         }
         if isinstance(request, dict)
         else None,

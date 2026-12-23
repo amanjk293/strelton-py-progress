@@ -10,6 +10,11 @@ Entries are newest first and describe work landed in this repository.
 
 ### Fixed
 
+- transaction names use the matched route template instead of the concrete path for
+  starlette/fastapi (resolved after dispatch), litestar (`path_template`) and tornado
+  (matched rule), so a path parameter no longer splits grouping one id at a time.
+- litestar captures carry the full request (url, method, headers, query, client ip)
+  instead of framework/method/path only; cherrypy's route keeps its mount prefix.
 - auto-installed native and ASGI middleware (aiohttp, sanic, blacksheep, robyn,
   reflex) no longer emits a `type: request` event per request unless request
   events are enabled, matching the WSGI/ASGI middleware behaviour.
