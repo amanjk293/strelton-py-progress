@@ -36,6 +36,7 @@ def main() -> int:
     anthropic = "sk-ant-" + "e" * 24
     huggingface = "hf_" + "f" * 34
     openai = "sk-proj-" + "a" * 30
+    telegram = "123456789:" + "A" * 35
     payload = {
         "github": github,
         "aws": aws,
@@ -60,6 +61,7 @@ def main() -> int:
         "anthropic": anthropic,
         "huggingface": huggingface,
         "openai": openai,
+        "telegram": telegram,
         "safe": "hello",
         "nested": {"token": github, "items": [github, "hello"]},
     }
@@ -89,6 +91,7 @@ def main() -> int:
         "anthropic": anthropic not in encoded,
         "huggingface": huggingface not in encoded,
         "openai": openai not in encoded,
+        "telegram": telegram not in encoded,
         "marker": "[Filtered]" in encoded,
         "build": output["build"] == build,
         "safe": output["safe"] == "hello",

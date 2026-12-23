@@ -26,9 +26,10 @@ Entries are newest first and describe work landed in this repository.
 ### Added
 
 - Redaction now recognizes GitLab (`glpat-`), npm, SendGrid, Anthropic,
-  HuggingFace and OpenAI (`sk-`) access tokens by pattern, in addition to
-  entropy detection. The OpenAI rule anchors on a word boundary so hyphenated
-  words such as `risk-management` are left intact.
+  HuggingFace, OpenAI (`sk-`) and Telegram bot tokens by pattern, in addition
+  to entropy detection. The OpenAI rule anchors on a word boundary so
+  hyphenated words like `risk-management` stay intact, and the Telegram rule
+  requires an 8-10 digit bot id so timestamps such as `12:34:56` are untouched.
 - Repeatable hostile-input loop in `tools/fuzz_loop.py`, plus a randomized
   public-boundary matrix test.
 - Real-library conformance tests for APScheduler, RQ, Dramatiq, Huey, ARQ,

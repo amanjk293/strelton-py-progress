@@ -15,6 +15,7 @@ SENDGRID_KEY = "SG." + "c" * 16 + "." + "d" * 16
 ANTHROPIC_KEY = "sk-ant-" + "e" * 24
 HF_TOKEN = "hf_" + "f" * 34
 OPENAI_KEY = "sk-proj-" + "a" * 30
+TELEGRAM_TOKEN = "123456789:" + "A" * 35
 PRIVATE_KEY = (
     "-----BEGIN " + "RSA PRIVATE KEY-----\n"
     "MIIEowIBAAKCAQEA\n"
@@ -37,6 +38,7 @@ SECRETS = [
     ANTHROPIC_KEY,
     HF_TOKEN,
     OPENAI_KEY,
+    TELEGRAM_TOKEN,
     "Bearer abcdefghijklmnopqrstuvwxyz123456",
     PRIVATE_KEY,
     "postgres://user:hunter2@db.internal:5432/app",
@@ -119,6 +121,7 @@ def test_platform_tokens_redacted_in_text_and_nested() -> None:
         ANTHROPIC_KEY,
         HF_TOKEN,
         OPENAI_KEY,
+        TELEGRAM_TOKEN,
     ]
     event = {
         "message": "keys " + " ".join(tokens),
@@ -136,3 +139,10 @@ def test_openai_prefix_spares_hyphenated_words() -> None:
     cleaned = json.dumps(redact({"message": text}), default=str)
     assert "risk-management" in cleaned
     assert "task-runner" in cleaned
+
+
+def test_telegram_rule_spares_timestamps() -> None:
+    text = "at 12:34:56 and 2026-12-23T05:08:00Z all good"
+    cleaned = json.dumps(redact({"message": text}), default=str)
+    assert "12:34:56" in cleaned
+    assert "2026-12-23T05:08:00Z" in cleaned
