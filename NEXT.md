@@ -41,3 +41,5 @@ measurably improves and nothing gets worse.
 - DONE: sentry capture-overhead comparison + dated doc (899e6a7a).
 - TODO: run tools/benchmark.py --mode memory to compare RSS, record it; then
   investigate the 10-worker message p99 tail (11ms) for lock/GC contention.
+- DONE: memory comparison recorded (1c16121c).
+- TODO: confirm round-3 full pytest; then investigate 10-worker message p99 tail.

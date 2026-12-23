@@ -73,3 +73,7 @@ python scorecard/run_scorecard.py
   0.892. 10w message p99: 11.1ms (strelton) vs 31.8ms. Honest caveats in doc.
 - Committed docs/benchmarks/sentry-overhead-2026-12-23.md (899e6a7a). No new
   runtime dependency (sentry-sdk installed ephemerally via uv only).
+- Memory-mode benchmark (2000 msgs x 256B, 1 worker): RSS growth 0.35MB
+  (strelton) vs 4.55MB (sentry); tracemalloc peak 0.14MB vs 3.13MB. Added to
+  docs/benchmarks/sentry-overhead-2026-12-23.md (1c16121c).
+- Full pytest round 3 running (/tmp/full_pytest3.log).
