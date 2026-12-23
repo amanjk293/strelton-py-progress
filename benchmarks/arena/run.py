@@ -372,18 +372,21 @@ def transport_stats(result: RunResult) -> dict[str, Any]:
     }
 
 
-def run_perf(sdk: str, pins: dict[str, str], iterations: int = 200) -> dict[str, Any]:
+def run_perf(
+    sdk: str,
+    pins: dict[str, str],
+    iterations: int = 1000,
+    *,
+    unique: bool = False,
+) -> dict[str, Any]:
     python = ensure_env(sdk, pins)
     samples: list[dict[str, Any]] = []
+    env = {"ARENA_ITERATIONS": str(iterations)}
+    if unique:
+        env["ARENA_UNIQUE"] = "1"
     for _ in range(3):
         with arena_collector.collect() as collector:
-            code, stdout, _stderr = spawn_app(
-                sdk,
-                python,
-                "perf",
-                collector,
-                {"ARENA_ITERATIONS": str(iterations)},
-            )
+            code, stdout, _stderr = spawn_app(sdk, python, "perf", collector, env)
             if code != 0:
                 continue
             for item in parse_emits(stdout):
@@ -411,6 +414,10 @@ def run_sdk(sdk: str, pins: dict[str, str]) -> RunResult:
     except Exception as exc:
         result = RunResult(sdk=sdk, error=f"{type(exc).__name__}: {exc}")
     return result
+
+
+def _rate(mean_ms: float) -> str:
+    return f"{1000.0 / mean_ms:.0f}" if mean_ms else "0"
 
 
 def report(results: list[RunResult], perf: dict[str, dict[str, Any]], pins: dict[str, str]) -> str:
@@ -470,17 +477,20 @@ def report(results: list[RunResult], perf: dict[str, dict[str, Any]], pins: dict
     lines.append("")
     lines.append("## E. performance (in-process capture)")
     lines.append("")
-    lines.append("| sdk | p50 ms | p99 ms | mean ms | events/s | samples | p50 spread |")
-    lines.append("| --- | --- | --- | --- | --- | --- | --- |")
-    for sdk, stats in perf.items():
-        if not stats:
-            lines.append(f"| {sdk} | n/a | n/a | n/a | n/a | 0 | n/a |")
-            continue
-        lines.append(
-            f"| {sdk} | {stats['p50_ms']:.3f} | {stats['p99_ms']:.3f} | {stats['mean_ms']:.3f} | "
-            f"{1000.0 / stats['mean_ms'] if stats['mean_ms'] else 0:.0f} | {stats['samples']} | "
-            f"{stats['spread_p50'][0]:.3f}-{stats['spread_p50'][1]:.3f} |"
-        )
+    header = "| sdk | scenario | p50 ms | p99 ms | mean ms | events/s | samples | p50 spread |"
+    lines.append(header)
+    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- |")
+    for sdk, scenarios in perf.items():
+        for scenario, stats in scenarios.items():
+            if not stats:
+                lines.append(f"| {sdk} | {scenario} | n/a | n/a | n/a | n/a | 0 | n/a |")
+                continue
+            lines.append(
+                f"| {sdk} | {scenario} | {stats['p50_ms']:.3f} | {stats['p99_ms']:.3f} | "
+                f"{stats['mean_ms']:.3f} | "
+                f"{_rate(stats['mean_ms'])} | {stats['samples']} | "
+                f"{stats['spread_p50'][0]:.3f}-{stats['spread_p50'][1]:.3f} |"
+            )
     lines.append("")
     lines.append("## notes")
     lines.append("")
@@ -505,9 +515,13 @@ def main(argv: list[str]) -> int:
         results.append(result)
         save_pins(pins)
         try:
-            perf[sdk] = run_perf(sdk, pins)
+            perf[sdk] = {
+                "repeat": run_perf(sdk, pins),
+                "unique": run_perf(sdk, pins, unique=True),
+            }
         except Exception as exc:
-            perf[sdk] = {"error": f"{type(exc).__name__}: {exc}"}
+            error = f"{type(exc).__name__}: {exc}"
+            perf[sdk] = {"repeat": {"error": error}, "unique": {"error": error}}
         print(
             f"{sdk}: events={len(result.events)} records={result.records} exit={result.exit_code} "
             f"error={result.error[:120]}",

@@ -68,21 +68,32 @@ def unhandled(adapter: Any, plant_id: str) -> None:
     workload.raise_plant(plant)
 
 
+def _env_flag(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
 def perf(adapter: Any, iterations: int) -> None:
     _prepare(adapter)
     plant = workload.PLANT_BY_ID["unhandled/ValueError"]
-    for _ in range(max(10, iterations // 10)):
+    unique = _env_flag("ARENA_UNIQUE")
+
+    def raise_once(index: int) -> None:
+        if unique:
+            raise ValueError(f"invalid literal for int() with base 10: 'twelve-{index}'")
+        workload.raise_plant(plant)
+
+    for index in range(max(20, iterations // 10)):
         try:
-            workload.raise_plant(plant)
+            raise_once(index)
         except ValueError as exc:
             adapter.capture(exc, plant.payload())
     adapter.flush()
     latencies: list[float] = []
-    for _ in range(iterations):
+    for index in range(iterations):
         started = time.perf_counter()
         adapter.set_tag("plant", plant.id)
         try:
-            workload.raise_plant(plant)
+            raise_once(index)
         except ValueError as exc:
             adapter.capture(exc, plant.payload())
         latencies.append((time.perf_counter() - started) * 1000.0)

@@ -479,6 +479,8 @@ class Transport:
             raw = _json.dumps_bytes(event)
             if not force and len(raw) < self._config.queue_compact_min_bytes:
                 return event
+            if encoding == "auto" and not force:
+                return b"\x00" + raw
             compressor = zlib.compressobj(6 if force else 1, zlib.DEFLATED, -15)
             packed = b"\x01" + compressor.compress(raw) + compressor.flush()
             if len(packed) >= len(raw):
@@ -1255,6 +1257,7 @@ class Transport:
             except queue.Empty:
                 break
             try:
+                _yield_interpreter()
                 following = self._decode_queue_payload(following_payload)
             except Exception:
                 self._queue.task_done()
@@ -1459,15 +1462,17 @@ class Transport:
         finalized: list[dict[str, Any]] = []
         positions: list[int] = []
         dropped: list[int] = []
-        with self._finalize_lock:
-            for index, event in enumerate(events):
+        for index, event in enumerate(events):
+            if index:
+                _yield_interpreter()
+            with self._finalize_lock:
                 result = self._finalize_one(event)
-                if result is None:
-                    event["_dropped"] = True
-                    dropped.append(index)
-                else:
-                    finalized.append(result)
-                    positions.append(index)
+            if result is None:
+                event["_dropped"] = True
+                dropped.append(index)
+            else:
+                finalized.append(result)
+                positions.append(index)
         return finalized, positions, dropped
 
     def _deliver_batch(
@@ -2221,6 +2226,10 @@ def _normalize_envelope_payload(
     if item_type == "check_in":
         return _normalize_check_in(event)
     return event
+
+
+def _yield_interpreter() -> None:
+    time.sleep(0)
 
 
 def _encode_envelope(

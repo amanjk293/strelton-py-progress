@@ -395,13 +395,30 @@ def _source_lines(filename: str, mtime_ns: int, size: int) -> tuple[str, ...]:
         return ()
 
 
-def _source_context(filename: str, lineno: int) -> dict[str, Any]:
+_SOURCE_RECHECK_SECONDS = 1.0
+_SOURCE_RECHECK_MAX_ENTRIES = 512
+_source_recheck: dict[str, tuple[float, tuple[str, ...]]] = {}
+
+
+def _cached_source_lines(filename: str) -> list[str]:
+    now = time.monotonic()
+    entry = _source_recheck.get(filename)
+    if entry is not None and now - entry[0] < _SOURCE_RECHECK_SECONDS:
+        return list(entry[1])
     try:
         stat = os.stat(filename)
     except OSError:
-        return {}
+        return []
     cached = _source_lines(filename, stat.st_mtime_ns, stat.st_size)
     lines = list(cached) if cached else linecache.getlines(filename)
+    if len(_source_recheck) >= _SOURCE_RECHECK_MAX_ENTRIES:
+        _source_recheck.clear()
+    _source_recheck[filename] = (now, tuple(lines))
+    return lines
+
+
+def _source_context(filename: str, lineno: int) -> dict[str, Any]:
+    lines = _cached_source_lines(filename)
     if not lines:
         return {}
     index = min(max(lineno - 1, 0), len(lines) - 1)
