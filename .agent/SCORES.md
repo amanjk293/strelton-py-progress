@@ -1,6 +1,6 @@
 # Arena scores
 
-generated 2026-12-23 10:57:36 by `python -m benchmarks.arena.run`
+generated 2026-12-23 11:31:13 by `python -m benchmarks.arena.run`
 
 pins: certifi 2026.11.20, sentry-sdk 3.1.0, urllib3 2.8.1
 
@@ -8,8 +8,8 @@ pins: certifi 2026.11.20, sentry-sdk 3.1.0, urllib3 2.8.1
 
 | sdk | captured | unique events | wire bytes | exit | error |
 | --- | --- | --- | --- | --- | --- |
-| strelton | 97/97 | 97 | 34394 | 0 |  |
-| sentry | 97/97 | 97 | 165009 | 0 |  |
+| strelton | 97/97 | 97 | 35567 | 0 |  |
+| sentry | 97/97 | 97 | 164832 | 0 |  |
 
 ## B. debug value (share of events carrying the field)
 
@@ -27,10 +27,12 @@ pins: certifi 2026.11.20, sentry-sdk 3.1.0, urllib3 2.8.1
 
 ## E. performance (in-process capture)
 
-| sdk | p50 ms | p99 ms | mean ms | events/s | samples | p50 spread |
-| --- | --- | --- | --- | --- | --- | --- |
-| strelton | 0.333 | 16.827 | 1.000 | 1000 | 3 | 0.329-0.334 |
-| sentry | 1.078 | 2.045 | 1.136 | 880 | 3 | 1.071-1.084 |
+| sdk | scenario | p50 ms | p99 ms | mean ms | events/s | samples | p50 spread |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| strelton | repeat | 0.354 | 2.291 | 0.438 | 2285 | 3 | 0.352-0.360 |
+| strelton | unique | 0.242 | 1.389 | 0.279 | 3582 | 3 | 0.239-0.249 |
+| sentry | repeat | 1.168 | 2.260 | 1.247 | 802 | 3 | 1.155-1.204 |
+| sentry | unique | 0.541 | 0.874 | 0.565 | 1769 | 3 | 0.536-0.546 |
 
 ## notes
 
