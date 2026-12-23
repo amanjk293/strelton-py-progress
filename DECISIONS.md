@@ -54,3 +54,19 @@ A 300-sample p99 is three data points; the earlier "17 vs 2 ms" claim was
 mostly sampling noise. The arena now runs repeat and unique payloads at 1000
 iterations, three samples each, and reports both rows. Unique payloads exist
 because the redaction cache makes repeated identical events unrepresentative.
+
+## D28 — HTTP scenario in the arena, and what it exposed
+Both SDKs scored 0% on `request` because nothing in the arena served HTTP. Added a
+flask scenario (view raises a planted exception, in-process test client, both SDKs
+auto-instrument flask) and a section H. It immediately showed strelton shipped
+method+headers but no `url` and no `query_string` where sentry ships both. Fixed in
+`integrations/frameworks.py`: url is taken from `request.url` / `build_absolute_uri` /
+`base_url` / WSGI environ, and its query is replaced with the scrubbed query so the
+url cannot carry an unredacted token.
+
+## D29 — Open divergence: one extra request event per HTTP request
+Section H also shows strelton sending 2 events for one failing request (the exception
+plus a `type: request` telemetry event) where sentry sends 1. That is 2x quota on any
+HTTP error and a wire-size loss. Not changed in this cycle: the request event is a
+feature with its own semantics, and flipping the default needs a config flag plus
+test updates. Logged in NEXT.md as the next parity item.

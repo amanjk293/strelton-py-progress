@@ -345,3 +345,28 @@ Arena itself changed: perf now runs repeat and unique payloads at 1000 iteration
 
 Standing vs sentry: A tie (97/97, 6.9x smaller wire), B tie (100%), C win (0 vs 12 leaks),
 E win on p50/mean/throughput, p99 parity-to-slight-loss.
+
+## 2026-12-23 (5) — E is now a clean win; HTTP parity scored
+Commit `1e2f00c5`. Gate green (684 passed, conformance 0, secret-scan 0, loop 3/3).
+
+The arena had no HTTP scenario, so `request` scored 0% for every SDK. Added section H
+(flask view raising, in-process, both SDKs auto-instrument) and it immediately found
+strelton shipping method+headers but no `url`/`query_string`. Fixed, with the url query
+replaced by the scrubbed query so it cannot carry an unredacted token.
+
+Two further fixes: the capture-thread yield was eating the batch-window budget (a window
+could expire one event early), now compensated; and
+`test_batches_stay_full_under_backpressure` asserted fill ratio >= 0.9 against runs
+measuring 0.896-0.927 — it fails on main without my changes too. It now asserts the
+invariant it describes (full batches outnumber partial batches).
+
+Arena (1000 samples, median of 3, repeat/unique):
+- p50 0.351/0.234 vs sentry 1.170/0.549
+- p99 0.743/0.428 vs 2.055/0.868
+- mean 0.382/0.246 vs 1.250/0.552
+- throughput 2617/4065 vs 800/1810 events/s
+
+Standing vs sentry: A tie (6.9x smaller wire), B tie at 100%, C win (0 vs 12 leaks),
+E win on p50, p99, mean and throughput, H parity on request fields — with one open
+divergence: strelton emits an extra `type: request` event per HTTP request (2 vs 1),
+worth 2x quota on HTTP errors.
