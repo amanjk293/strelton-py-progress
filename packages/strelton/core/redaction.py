@@ -154,6 +154,17 @@ _PLATFORM_TOKENS = re.compile(
     r"|(?<![A-Za-z0-9])pul-[0-9a-f]{40}"
     r"|(?<![A-Za-z0-9])key-[0-9a-f]{32}"
     r"|(?<![A-Za-z0-9])SK[0-9a-fA-F]{32}(?![A-Za-z0-9])"
+    r"|(?<![A-Za-z0-9])whsec_[A-Za-z0-9]{24,}"
+    r"|(?<![A-Za-z0-9])pypi-(?=[A-Za-z0-9_-]*[A-Z])[A-Za-z0-9_-]{40,}"
+    r"|(?<![A-Za-z0-9])dckr_pat_[A-Za-z0-9_-]{20,}"
+    r"|(?<![A-Za-z0-9])glsa_[A-Za-z0-9]{32}"
+    r"|(?<![A-Za-z0-9])HRKU-[A-Za-z0-9-]{20,}"
+    r"|(?<![A-Za-z0-9])ATBB[A-Za-z0-9]{28,}"
+    r"|(?<![A-Za-z0-9])sq0atp-[A-Za-z0-9_-]{20,}"
+    r"|(?<![A-Za-z0-9])nfp_[A-Za-z0-9]{30,}"
+    r"|(?<![A-Za-z0-9])ntn_[A-Za-z0-9]{40,}"
+    r"|(?<![A-Za-z0-9])secret_[A-Za-z0-9]{43}(?![A-Za-z0-9])"
+    r"|(?<![A-Za-z0-9])xapp-\d+-[A-Za-z0-9-]{10,}"
 )
 _TELEGRAM = re.compile(r"(?<![0-9A-Za-z])\d{8,10}:[A-Za-z0-9_-]{35}(?![0-9A-Za-z])")
 _WEBHOOKS = re.compile(
@@ -167,6 +178,7 @@ _KEY_VALUE = re.compile(
     r"\s*[:=]\s*[\"']?([^\s,;&\"']+)",
     re.I,
 )
+_AZURE_ACCOUNT_KEY = re.compile(r"(?<=AccountKey=)[A-Za-z0-9+/]{40,}={0,2}")
 _SENSITIVE_SOURCES = (
     "frames",
     "exception",
@@ -239,6 +251,17 @@ _STRUCTURAL_SECRET = re.compile(
     r"|(?<![A-Za-z0-9])pul-[0-9a-f]{40}"
     r"|(?<![A-Za-z0-9])key-[0-9a-f]{32}"
     r"|(?<![A-Za-z0-9])SK[0-9a-fA-F]{32}(?![A-Za-z0-9])"
+    r"|(?<![A-Za-z0-9])whsec_[A-Za-z0-9]{24,}"
+    r"|(?<![A-Za-z0-9])pypi-(?=[A-Za-z0-9_-]*[A-Z])[A-Za-z0-9_-]{40,}"
+    r"|(?<![A-Za-z0-9])dckr_pat_[A-Za-z0-9_-]{20,}"
+    r"|(?<![A-Za-z0-9])glsa_[A-Za-z0-9]{32}"
+    r"|(?<![A-Za-z0-9])HRKU-[A-Za-z0-9-]{20,}"
+    r"|(?<![A-Za-z0-9])ATBB[A-Za-z0-9]{28,}"
+    r"|(?<![A-Za-z0-9])sq0atp-[A-Za-z0-9_-]{20,}"
+    r"|(?<![A-Za-z0-9])nfp_[A-Za-z0-9]{30,}"
+    r"|(?<![A-Za-z0-9])ntn_[A-Za-z0-9]{40,}"
+    r"|(?<![A-Za-z0-9])secret_[A-Za-z0-9]{43}(?![A-Za-z0-9])"
+    r"|(?<![A-Za-z0-9])xapp-\d+-[A-Za-z0-9-]{10,}"
     r"|(?:bearer|basic)[:=][A-Za-z0-9._~+/=-]{8,}",
     re.I,
 )
@@ -702,8 +725,21 @@ class Redactor:
             or "pul-" in scan
             or "key-" in scan
             or "SK" in scan
+            or "whsec_" in scan
+            or "pypi-" in scan
+            or "dckr_pat_" in scan
+            or "glsa_" in scan
+            or "HRKU-" in scan
+            or "ATBB" in scan
+            or "sq0atp-" in scan
+            or "nfp_" in scan
+            or "ntn_" in scan
+            or "secret_" in scan
+            or "xapp-" in scan
         ):
             scan = _replace(scan, _PLATFORM_TOKENS, _MARKER, context)
+        if "AccountKey=" in scan:
+            scan = _replace(scan, _AZURE_ACCOUNT_KEY, _MARKER, context)
         if ":" in scan:
             scan = _replace(scan, _TELEGRAM, _MARKER, context)
         if (

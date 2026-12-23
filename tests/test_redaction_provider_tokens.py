@@ -1,0 +1,81 @@
+from __future__ import annotations
+
+import pytest
+
+from strelton.redaction import redact
+
+# Synthetic, low-entropy tokens so each case can only pass via its prefix
+# pattern rather than the generic entropy heuristic.
+PROVIDER_TOKENS = {
+    "anthropic": "sk-ant-" + "a" * 24,
+    "aws_access_key": "AKIA" + "A" * 16,
+    "azure_account_key": "AccountKey=" + "aB1cD2" * 14 + "aB1cD==",
+    "bitbucket_app_password": "ATBB" + "a" * 32,
+    "docker_pat": "dckr_pat_" + "a" * 24,
+    "gcp_api_key": "AIza" + "a" * 35,
+    "github_fine_grained": "github_pat_11" + "a" * 30,
+    "github_pat": "ghp_" + "a" * 36,
+    "gitlab_pat": "glpat-" + "a" * 20,
+    "grafana_token": "glsa_" + "a" * 32,
+    "heroku_token": "HRKU-" + "a" * 24,
+    "huggingface": "hf_" + "a" * 30,
+    "jwt": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0." + "a" * 20,
+    "mailgun": "key-" + "a" * 32,
+    "netlify": "nfp_" + "a" * 30,
+    "notion": "secret_" + "a" * 43,
+    "notion_ntn": "ntn_" + "a" * 40,
+    "npm": "npm_" + "a" * 30,
+    "openai": "sk-proj-" + "a" * 20,
+    "private_key": (
+        "-----BEGIN RSA " + "PRIVATE KEY-----\nMIIEowIBAAKCAQEA\n"
+        "-----END RSA " + "PRIVATE KEY-----"
+    ),
+    "pulumi": "pul-" + "a" * 40,
+    "pypi": "pypi-AgEIcHlwaS5vcmcC" + "a" * 30,
+    "sendgrid": "SG." + "a" * 16 + "." + "a" * 16,
+    "slack": "xoxb-" + "a" * 20,
+    "slack_app": "xapp-1-" + "a" * 20,
+    "square": "sq0atp-" + "a" * 20,
+    "stripe_secret": "sk_live_" + "a" * 16,
+    "stripe_webhook": "whsec_" + "a" * 24,
+    "supabase": "sbp_" + "a" * 40,
+    "telegram": "123456789:" + "a" * 35,
+    "terraform": "atlasv1." + "a" * 40,
+    "twilio_api_key": "SK" + "a" * 32,
+}
+
+
+@pytest.mark.parametrize("provider", sorted(PROVIDER_TOKENS))
+def test_provider_token_is_masked(provider: str) -> None:
+    token = PROVIDER_TOKENS[provider]
+    result = redact({"body": f"before {token} after"})
+    body = result["body"]
+    assert token not in body
+    assert "[Filtered]" in body
+    assert body.startswith("before ")
+    assert body.endswith(" after")
+
+
+@pytest.mark.parametrize("provider", sorted(PROVIDER_TOKENS))
+def test_provider_token_is_masked_in_nested_structures(provider: str) -> None:
+    token = PROVIDER_TOKENS[provider]
+    result = redact({"body": {"items": [{"note": token}]}})
+    assert token not in str(result["body"])
+
+
+def test_identifiers_and_benign_text_survive() -> None:
+    twilio_account_sid = "AC" + "a" * 32
+    result = redact(
+        {
+            "body": (
+                "secret_plan review; AC" + "a" * 32 + "; pypi-package; "
+                "TASK_list; 123456789:short"
+            )
+        }
+    )
+    body = result["body"]
+    assert twilio_account_sid in body
+    assert "secret_plan" in body
+    assert "pypi-package" in body
+    assert "TASK_list" in body
+    assert "123456789:short" in body
