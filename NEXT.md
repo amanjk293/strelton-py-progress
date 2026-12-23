@@ -41,3 +41,10 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
 - One gap per cycle: probe -> fix -> rerun `python3 -m benchmarks.arena.run <all sdks>` ->
   keep only if numbers improve and nothing else drops -> gate -> commit
   STATE.md/NEXT.md/DECISIONS.md.
+
+9. **Strelton init is ~130 ms of module loading** (48 dataclasses, 42 redaction regexes). Cold
+   `import strelton` is 15 ms because the facade loads in `init()`. Lazy imports only move the
+   cost to first capture, so the real option is cheaper compilation (fewer/simpler patterns,
+   `__slots__` classes). Section G shows bugsnag at 87 ms first event vs strelton 169 ms.
+10. **deps footprint**: strelton 7 distributions / 2.1 MB against otel 29 / 9.4 MB and ddtrace
+    29.5 MB own. Worth re-checking after any dependency change so the lead stays real.

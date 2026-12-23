@@ -255,3 +255,41 @@ After: unreachable exit 2.82 s → 1.08 s, arena `closed` 12.71 s → 0.99 s,
 11.53 s, `recover` unchanged (still delivers the event after two 500s). Spool still holds
 the event in every failing mode; section F `delivered` counts only accepted responses.
 New regression test: `test_unreachable_sink_does_not_burn_the_flush_deadline`.
+
+## D40 — Section G, and a shutdown cost that was hiding in plain sight
+New section G scores the cost of *having* an SDK: cold `import` of its entry module, process
+spawn → collector accepting the first POST for one planted ValueError, spawn → exit, and the
+installed footprint (own files plus what else had to come along, and how many distributions).
+`single` mode already existed, spawn_app already passes `ARENA_PLANT`, so this needed only a
+measurement path, not a new app mode. Numbers are medians of three spawns; footprints come
+from `importlib.metadata` file sizes (source tree for strelton, which is imported from
+`packages/`, with `__pycache__` excluded so it is comparable to a wheel).
+
+First result: strelton had the fastest cold import (15 ms vs bugsnag 60, sentry 157,
+ddtrace 209), a competitive first event (169 ms; bugsnag 87 is genuinely faster, everyone
+else is 170-320), but the *highest process time in the field* at 462 ms. That made no sense:
+its event was accepted at 169 ms. Traced `close()` in a spawned app: 245 ms, with an empty
+queue and nothing left to send.
+
+Cause: `close()` set the stop event and then joined threads that were parked in blocking
+polls - workers in `queue.get(timeout=0.1)` and `_batch_lock.acquire(timeout=0.1)`, the spool
+writer in `handoff.get(timeout=0.1)`. Setting an Event cannot wake a thread blocked in a queue
+read, so every shutdown paid one poll interval (measured 244 ms with two workers, 245 ms with
+four).
+
+Fix: stop is now signalled, not just flagged. `_wake_workers()` puts one `__stop__` sentinel
+per worker into the queue (the worker loop already understood that marker and returns), the
+spool handoff gets a `None` sentinel the writer consumes as "done", and `_drop_stop_sentinels`
+removes any sentinel a worker never picked up so a leftover cannot inflate `queued`/`pending`
+and quietly turn `lossless` false. `_drain_handoff_to_spool` skips `None` for the same reason.
+
+After: `close()` 245 ms → 0.7 ms, strelton process 462 ms → 240 ms, and section G now shows
+strelton second on process time behind bugsnag (191 vs 103 ms) and first on cold import and on
+footprint (1.3 MB own, 2.1 MB of dependencies, 7 distributions — against ddtrace 29.5 MB,
+otel 9.4 MB of dependencies and 29 distributions).
+
+Left alone deliberately: strelton's ~130 ms of module loading inside `init` (48 dataclasses and
+42 compiled redaction regexes). Moving them behind lazy imports would delay the cost past the
+first capture, not remove it, and the patterns are the redaction quality that section A and the
+leak tests measure. Recorded in NEXT.md as a possible separate change.
+New regression test: `test_close_does_not_wait_out_the_worker_poll` (close under 150 ms).

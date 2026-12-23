@@ -480,3 +480,21 @@ Tests: full suite 688 passed / 72 skipped / 2 failed (the two known env failures
 regression test `test_unreachable_sink_does_not_burn_the_flush_deadline` passes.
 Arena rerun after the change: section A unchanged (strelton 97/97, 35 KB), D31-D39 record
 the harness contract.
+
+## 2026-12-23 (10) — Section G, and shutdown was costing 245 ms per process
+Section G (setup cost) added: cold import, spawn → first accepted POST, spawn → exit, own/dep
+footprint, distribution count. Medians of three spawns. strelton: import 15 ms (field-best),
+first event 169 ms (bugsnag 87 faster), process 191 ms, 1.3 MB own + 2.1 MB deps, 7 dists.
+That section immediately found strelton's highest process time in the field, traced to
+`close()` taking 245 ms with an empty queue: threads were parked in `queue.get(0.1)` /
+`handoff.get(0.1)` polls that setting an Event cannot wake.
+
+Fix (D40): `__stop__` sentinel per worker on stop, `None` sentinel to the spool writer,
+`_drop_stop_sentinels()` after the join, `_drain_handoff_to_spool` skips `None`.
+close() 245 ms → 0.7 ms; process 462 ms → 240 ms. New test
+`test_close_does_not_wait_out_the_worker_poll`.
+
+Gates: full suite 689 passed / 72 skipped / 2 known env failures. Arena rerun wrote sections
+A-G; A unchanged (strelton 97/97, 35 KB), F unchanged from D39 (closed 0.99 s).
+Next candidates in NEXT.md: strelton's ~130 ms facade load inside init; whether to cap retries
+for a reachable collector that keeps returning 500/429.
