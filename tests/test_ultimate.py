@@ -311,9 +311,11 @@ def test_flush_and_close_are_bounded_with_a_slow_receiver() -> None:
     assert "timed_out" in closed
 
 
-def test_sigint_flushes_queued_event() -> None:
+def test_sigint_flushes_queued_event(tmp_path: Path) -> None:
     with _Server(delay=0.4) as server:
+        marker = tmp_path / "ready"
         script = """
+import pathlib
 import sys
 import time
 import strelton
@@ -326,19 +328,29 @@ strelton.init(
     wire_format="event",
 )
 strelton.capture_message("sigint flush")
+pathlib.Path(sys.argv[2]).write_text("ready")
 time.sleep(30)
 """
         process = subprocess.Popen(
-            [sys.executable, "-c", script, server.dsn],
+            [sys.executable, "-c", script, server.dsn, str(marker)],
             env=_environment(),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
         )
         try:
-            time.sleep(0.3)
+            deadline = time.monotonic() + 15.0
+            while not marker.exists() and time.monotonic() < deadline:
+                if process.poll() is not None:
+                    break
+                time.sleep(0.02)
+            if not marker.exists():
+                if process.poll() is None:
+                    process.kill()
+                _, stderr = process.communicate(timeout=5)
+                pytest.fail(f"child did not become ready: {stderr}")
             process.send_signal(signal.SIGINT)
-            process.communicate(timeout=10)
+            process.communicate(timeout=20)
         finally:
             if process.poll() is None:
                 process.kill()
