@@ -157,22 +157,32 @@ def decode_rollbar(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if not isinstance(data, dict):
             continue
         body = data.get("body") or {}
-        trace = body.get("trace") if isinstance(body, dict) else None
-        exc_type = None
-        message = None
-        frames: list[dict[str, Any]] = []
-        if isinstance(trace, dict):
-            exc = trace.get("exception") or {}
-            exc_type = exc.get("class")
-            message = exc.get("message")
-            frames = trace.get("frames") or []
+        traces: list[dict[str, Any]] = []
+        if isinstance(body, dict):
+            if isinstance(body.get("trace_chain"), list):
+                traces = [item for item in body["trace_chain"] if isinstance(item, dict)]
+            elif isinstance(body.get("trace"), dict):
+                traces = [body["trace"]]
+        primary_trace = traces[0] if traces else {}
+        exc = primary_trace.get("exception") or {}
+        exc_type = exc.get("class")
+        message = exc.get("message")
+        frames = primary_trace.get("frames") or []
+        chain = [
+            {
+                "type": (item.get("exception") or {}).get("class"),
+                "value": (item.get("exception") or {}).get("message"),
+                "frames": item.get("frames") or [],
+            }
+            for item in traces
+        ]
         events.append(
             {
                 "event_id": data.get("uuid"),
                 "type": exc_type,
                 "message": message,
-                "chain": [],
-                "chain_depth": 0,
+                "chain": chain,
+                "chain_depth": len(chain),
                 "frames": frames[:MAX_FRAMES],
                 "platform": data.get("platform"),
                 "level": data.get("level"),
@@ -215,7 +225,7 @@ def decode_bugsnag(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
             if not isinstance(event, dict):
                 continue
             exceptions = event.get("exceptions") or []
-            primary = exceptions[-1] if exceptions else {}
+            primary = exceptions[0] if exceptions else {}
             chain = [
                 {
                     "type": item.get("errorClass"),
