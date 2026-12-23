@@ -157,3 +157,6 @@ measurably improves and nothing gets worse.
 - TODO: fuzz redaction with random binary-ish blobs (crash/budget safety of
   _decode_blob), then measure capture overhead against sentry-sdk if it can be
   installed offline.
+- DONE: redaction hostile-input fuzz (e062d4be).
+- TODO: capture-overhead comparison against sentry-sdk (install into a scratch
+  venv; compare capture latency/throughput with a discarding transport).

@@ -215,3 +215,8 @@ python scorecard/run_scorecard.py
   +/) retry in _decode_blob. Double-encoded blobs already fall to the entropy
   path (verified, no extra depth needed). Full gate: 664 passed / 75 skipped;
   drills 123 PASS / 0 FAIL; bench p50 0.118 ms, p99 0.20 ms.
+- REDACTION FUZZ (e062d4be): ad-hoc 2000 hostile cases (unicode soup, random
+  binary base64, base64url runs, 40k truncation strings, sig/token params) all
+  crash-free and idempotent; worst double-pass 2 ms. Pinned a seeded 200-case
+  version as test_hostile_text_does_not_crash_and_is_idempotent. Full gate:
+  665 passed / 75 skipped; drills 123 PASS / 0 FAIL.
