@@ -77,3 +77,5 @@ python scorecard/run_scorecard.py
   (strelton) vs 4.55MB (sentry); tracemalloc peak 0.14MB vs 3.13MB. Added to
   docs/benchmarks/sentry-overhead-2026-12-23.md (1c16121c).
 - Full pytest round 3 running (/tmp/full_pytest3.log).
+- Full pytest round 3: 522 passed, 75 skipped, 1 failed = only the known
+  pre-existing test_sigint flake. No regression from redaction/docs work.

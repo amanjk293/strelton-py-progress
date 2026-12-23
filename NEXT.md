@@ -43,3 +43,5 @@ measurably improves and nothing gets worse.
   investigate the 10-worker message p99 tail (11ms) for lock/GC contention.
 - DONE: memory comparison recorded (1c16121c).
 - TODO: confirm round-3 full pytest; then investigate 10-worker message p99 tail.
+- TODO: investigate why strelton.__version__ reports 1.6.7 while repo is 1.6.8
+  (possible stale fallback); fix if it is a metadata bug, with a guard test.
