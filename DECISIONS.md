@@ -137,27 +137,32 @@ error recording must happen inside a `BackgroundTask` transaction — otherwise 
 is a silent no-op.
 
 ## D36 — What the full field (2026-12-23) says about Strelton
-All nine targets were scored in one run. Section A: strelton 97/97 events for 37,758
-wire bytes; sentry 171,935; bugsnag 609,275. Section B: strelton and sentry are the only
-two at 100% on every debug field. Section C: strelton is the only target that leaks none
-of the 11 planted secrets and it masks 10 events; every competitor leaks all 11.
-Section E: strelton p50 0.350 ms repeat / 0.240 ms unique, ahead of every competitor
-(ddtrace 0.413/0.167 and otel 0.405/0.165 are the closest, and rollbar's 50 ms is its
-own 50 ms request pacing, not a capture cost). Section H: strelton and sentry are the
-only two that carry url+method+headers+query on the exception event; rollbar, bugsnag,
-honeybadger, elastic, ddtrace and otel all report 0 events for a flask view raising
-because they need their own framework middleware/instrumentation to be active.
-Caveats, checked rather than assumed:
-- Every decoded target delivered 97 unique events. The sub-97 "captured" counts are the
-  coverage heuristic, not lost data. Rollbar and bugsnag sit at 87/97: 5 of their misses
-  are `warning/*` (they report only the warning category, e.g. `'UserWarning'`, so the
-  warning text is genuinely lost) and 5 are chained plants whose plant message is an
-  identifier token (`charge_card`), which the matcher now compares after turning `_`
-  and `/` into spaces. honeybadger/ddtrace/otel at 92/97 miss the 5 warnings only;
-  elastic at 91/97 adds one chained plant.
-- H is a wiring statement, not a production verdict. Only strelton and sentry run their
-  framework auto-instrumentation in this harness; the others are driven through their
-  manual capture API. `ddtrace.patch(flask=True)` was tried for H and still produced no
-  error payload in this scenario, which is the competitor's integration behaviour here,
-  and the report says so explicitly in its notes.
-- Rollbar's ~50 ms per capture in E is its own request pacing, not capture cost.
+All nine targets scored in one run, 97 swept plants. Section A: strelton 97/97 for
+36 KB of wire data, sentry 97/97 for 172 KB, rollbar 206 KB, bugsnag 609 KB, honeybadger
+300 KB, otel 110 KB, ddtrace 97 KB, elastic 19 KB. Section A2 (new) breaks coverage out
+by category, which is where the interesting differences live. Section B: strelton and
+sentry are the only two at 100% on type, stack, source lines, user, breadcrumbs, release
+and handled flag. Section C: strelton is the only target that leaks none of the 11
+planted secrets, and it masks 10 events; all seven competitors leak all 11. Section E
+p50 (repeat/unique): strelton 0.350/0.243 ms, ddtrace 0.408/0.165, otel 0.401/0.167,
+honeybadger 1.130/0.801, sentry 1.180/0.541, elastic 1.716/1.318, bugsnag 3.228/3.193,
+rollbar 49.995/48.015 (its own request pacing, not capture cost). Section H: strelton and
+sentry each send one event per failing flask request carrying url, method, headers and
+query; the other six send none because the harness drives them through their manual
+capture API.
+
+What A2 adds, and how it was verified rather than assumed:
+- `warning` is 6/6 for strelton and sentry and **0/6 for every competitor**. Their event
+  message is literally `'UserWarning'`: the category, with the warning text dropped. A
+  matcher that counted the category token as a match gave them a fake 1/6, so coverage now
+  refuses a message that is only the exception's type name. This is a real user-facing
+  loss — "a warning happened" without which one.
+- `chained` is 6/6 everywhere except rollbar and bugsnag (1/6). Their event message is the
+  outer exception's own text, and the plant token for chained cases is an identifier
+  (`charge_card`), so one of six happens to share the wording. Diagnosis: rollbar and
+  bugsnag do not ship the cause chain in a form the harness can attribute per exception.
+- Every decoded target delivered 97 unique events, so the sub-97 "captured" counts are
+  attribution, not lost data.
+- H is a wiring statement: only strelton and sentry run framework auto-instrumentation in
+  this harness. `ddtrace.patch(flask=True)` was added and still produced no error payload
+  for that scenario, and the report notes say so.
