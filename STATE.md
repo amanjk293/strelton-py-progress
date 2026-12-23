@@ -59,3 +59,7 @@ python scorecard/run_scorecard.py
   test_sigint_flushes_queued_event under full load (518 passed/75 skipped/1
   failed). It is pre-existing/environmental, independent of this branch.
   Branch equivalents: 520 passed (2 extra new tests) with the same lone flake.
+- Added Discord + Slack incoming-webhook URL redaction (host-anchored; path
+  tokens are credentials), with corpus secrets, a lookalike-URL false-positive
+  test, and drill coverage. Pushed 742e3e58. Gates: drill PASS, 49 tests, ruff,
+  conformance, secret-scan, claims all green.

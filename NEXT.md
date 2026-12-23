@@ -30,3 +30,7 @@ measurably improves and nothing gets worse.
 - TODO: confirm /tmp/mypy2.log clean and /tmp/base_full.log sigint outcome.
 - TODO next increment: redact Discord and Slack incoming-webhook URLs (path
   tokens are secrets not caught by userinfo/entropy rules), with tests + drill.
+- DONE: Discord + Slack webhook URLs (742e3e58).
+- TODO: audit redaction coverage against a common leak corpus; then add the
+  most distinctive remaining prefixed families (Shopify shpat_/shpss_, GitLab
+  glptt-, Linear lin_api_) OR pivot to the sentry-sdk benchmark comparison.
