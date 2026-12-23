@@ -179,6 +179,13 @@ _KEY_VALUE = re.compile(
     re.I,
 )
 _AZURE_ACCOUNT_KEY = re.compile(r"(?<=AccountKey=)[A-Za-z0-9+/]{40,}={0,2}")
+_JSON_SECRET_VALUE = re.compile(
+    r"(\"(?:[^\"]*?(?<![A-Za-z])(?:password|passwd|pwd|secret|token|api[_-]?key|"
+    r"apikey|access[_-]?key|private[_-]?key|client[_-]?secret|credential|"
+    r"authorization|cookie|session)s?(?![A-Za-z])[^\"]*)\"\s*:\s*)"
+    r"\"(?:[^\"\\]|\\.)*\"",
+    re.I,
+)
 _SENSITIVE_SOURCES = (
     "frames",
     "exception",
@@ -766,9 +773,14 @@ class Redactor:
                     "access",
                     "refresh",
                     "client",
+                    "session",
+                    "credential",
                 )
             ):
                 scan = _replace(scan, _KEY_VALUE, r"\1=[Filtered]", context)
+                scan = _replace(
+                    scan, _JSON_SECRET_VALUE, r'\1"[Filtered]"', context
+                )
         for pattern, replacement in self._patterns:
             scan = _replace(scan, pattern, replacement, context)
         if "://" in scan and "@" in scan:

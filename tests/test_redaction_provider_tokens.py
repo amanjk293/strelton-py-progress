@@ -79,3 +79,28 @@ def test_identifiers_and_benign_text_survive() -> None:
     assert "pypi-package" in body
     assert "TASK_list" in body
     assert "123456789:short" in body
+
+
+JSON_SECRET_PAYLOADS = {
+    '{"password": "hunter2"}': '"password": "[Filtered]"',
+    '{"secret":"abcdef1234567890"}': '"secret":"[Filtered]"',
+    '{"api_key": "abcdef1234567890", "ok": 1}': '"api_key": "[Filtered]"',
+    '{"credentials": "abcdef1234567890"}': '"credentials": "[Filtered]"',
+    '{"session_id": "abcdef1234567890"}': '"session_id": "[Filtered]"',
+    '{"auth": {"token": "abcdef1234567890"}}': '"token": "[Filtered]"',
+}
+
+
+@pytest.mark.parametrize("payload", sorted(JSON_SECRET_PAYLOADS))
+def test_json_payload_secret_values_are_masked(payload: str) -> None:
+    body = redact({"body": payload})["body"]
+    assert "abcdef1234567890" not in body
+    assert "hunter2" not in body
+    assert JSON_SECRET_PAYLOADS[payload] in body
+
+
+def test_json_benign_keys_survive() -> None:
+    payload = '{"tokenizer": "bert-base", "model": "gpt-4o", "ok": 1}'
+    body = redact({"body": payload})["body"]
+    assert "bert-base" in body
+    assert "gpt-4o" in body
