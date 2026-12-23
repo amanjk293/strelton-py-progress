@@ -19,10 +19,11 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
 6. ~~F reliability~~ DONE: section F scores recover/500/429/garbage/closed. Strelton is
    the only target that both delivers after a transient failure and never exits non-zero
    (ddtrace also recovers; honeybadger exits 1).
-7. **Strelton retry budget**: on a persistently failing collector strelton burns 12.7-13.6 s
-   and 15-34 POST attempts before exiting. Lossless but a long outage becomes a long
-   shutdown. Decide the budget: fewer attempts with jittered backoff, a max wall-clock
-   retry window, or defer to the spool earlier (the spool already survives restart).
+7. ~~Strelton retry budget~~ PARTLY DONE (D39): unreachable now exits in ~1 s (was 12.7 s)
+   and `close()` no longer double-spends the budget. Still open: a reachable collector
+   returning 500/429 keeps strelton retrying for the caller's whole flush budget (10 s in
+   the arena, 2.5 s at exit). Decide whether to cap it with a wall-clock retry window
+   separate from the flush deadline.
 8. **G setup cost**: time-to-first-event and install size per target are still unscored.
 9. **Wire-size shape**: strelton's 36 KB vs elastic's 19 KB for the same 97 events. Check
    whether the extra 15 KB is source-line pre/post context that users actually want, and

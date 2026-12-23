@@ -220,3 +220,38 @@ after 32 attempts and leaves `01798034974891022383-cf02a1f06186.item` on disk. S
 second process against a healthy collector drains it: the second run's collector received
 2 accepted events with the same message and the spool was empty afterwards. So a killed or
 restarted process does not lose already-captured errors.
+
+## D39 — Shutdown stops waiting for a collector that cannot answer
+Section F exposed a real strelton cost, and the fix is in the SDK rather than the harness.
+Measured before the change, with an unreachable collector: a plain script (`init`, capture
+one exception, exit) took 2.82 s, and the arena's `closed` row took 12.7 s. Traced with
+wrapped `flush_report` / `_deliver_batch` / `_drain_spool`: nearly all of it was the flush
+loop waiting out its deadline while retrying a connection that was refused every time, and
+then the at-exit `close(5.0)` spending a second budget on the same doomed attempt.
+
+Three changes in `observability/transport.py`:
+1. `_UNREACHABLE` (refused, reset, aborted, `RemoteDisconnected`, `BadStatusLine`) is
+   recorded as `_last_unreachable` on each request. These are failures where no HTTP
+   exchange happened at all.
+2. A bounded flush (`flush_report` with a deadline) stops early, instead of polling to the
+   deadline, when events are pending and either the last attempt was unreachable or the
+   server's rate-limit window outlives the deadline. Events already in the spool are not
+   affected: they stay on disk.
+3. `close()` skips its own flush when the flush that just ran left pending events and
+   delivered none (`_flush_stalled`), rather than spending the budget twice on the same
+   attempt. It reports `flush_skipped: "stalled"` so the state is visible.
+
+Deliberately *not* changed: a reachable collector returning 500s or 429s is still retried
+for the caller's whole budget, because that server may recover and the existing tests
+(`test_retryable_failure_preserves_events_and_recovers`,
+`test_sustained_ingestion_survives_intermittent_overload`,
+`test_connection_resets_and_503s_recover_without_loss`) encode exactly that contract. A
+first attempt at short-circuiting every connection error broke all three, which is how the
+line got drawn: give up early only when no HTTP exchange completed, keep retrying when the
+collector is talking but unhappy.
+
+After: unreachable exit 2.82 s → 1.08 s, arena `closed` 12.71 s → 0.99 s,
+`server_error` 12.78 s → 10.22 s (the arena's own flush budget), `rate_limit` 13.63 s →
+11.53 s, `recover` unchanged (still delivers the event after two 500s). Spool still holds
+the event in every failing mode; section F `delivered` counts only accepted responses.
+New regression test: `test_unreachable_sink_does_not_burn_the_flush_deadline`.

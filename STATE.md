@@ -456,3 +456,27 @@ Results (`.agent/SCORES.md` section F):
   events, spool drained). Zero-loss across restarts, verified.
 
 Decisions D31-D38 now cover the whole harness contract.
+
+## 2026-12-23 (9) — Shutdown no longer waits out a dead collector (SDK change)
+Found via section F. With an unreachable collector a plain script took 2.82 s to exit and
+the arena's `closed` row took 12.7 s, almost all inside the flush loop polling to its
+deadline plus at-exit `close()` spending a second budget.
+
+Changes in `packages/strelton/observability/transport.py`:
+- `_UNREACHABLE` tuples (refused/reset/aborted/RemoteDisconnected/BadStatusLine) recorded as
+  `_last_unreachable` per request.
+- Bounded `flush_report` breaks early when pending work cannot progress (unreachable, or the
+  rate-limit window outlives the deadline) instead of polling to the deadline.
+- `close()` skips a duplicate flush when the previous flush left pending events and delivered
+  none (`_flush_stalled`, reported as `flush_skipped: "stalled"`).
+- Kept retrying reachable-but-failing collectors (500/429) for the full budget: the three
+  existing recovery tests encode that contract and a broader short-circuit broke all three.
+
+Measured: unreachable exit 2.82 s → 1.08 s; arena `closed` 12.71 s → 0.99 s;
+`server_error` 12.78 s → 10.22 s (arena flush budget); `rate_limit` 13.63 s → 11.53 s;
+`recover` still delivers. Spool holds the event in every failing mode.
+
+Tests: full suite 688 passed / 72 skipped / 2 failed (the two known env failures). New
+regression test `test_unreachable_sink_does_not_burn_the_flush_deadline` passes.
+Arena rerun after the change: section A unchanged (strelton 97/97, 35 KB), D31-D39 record
+the harness contract.
