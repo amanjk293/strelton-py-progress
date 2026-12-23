@@ -319,3 +319,9 @@ Standing vs sentry-sdk 3.1.0 (`.agent/SCORES.md`):
 Fixes landed this cycle: source+locals+per-value mechanism by default; entropy plain-text guard (identifier paths); redaction value cache; linecache source fallback; gzip level 1.
 
 E tail — falsified causes so far (all still 17-21 ms p99): batch window, worker count (1/2/4), gzip level, spool fsync (spool off by default). Confirmed the tail is transport-side: `mode="dry_run"` gives p99 1.49 ms / max 4.7 ms, so capture+redaction is clean. Next probe: capture-thread attribution (queue.put wait vs finalize) and the flush/HTTP delivery path in `_worker`.
+
+## 2026-12-23 (3) — Privacy now a clear win
+Commit `2329aea4` (partial PEM masking). Gate green, secret-scan 0 findings.
+Arena privacy: strelton leaks none of 12 planted secrets, masks 10 events, keeps safe text 6/6.
+Sentry leaks 12 and masks nothing. Standing: A tie (97/97, 6.9x smaller wire), B tie (100% each field),
+C win (0 vs 12 leaks), E mixed (p50 3.2x faster, mean parity, p99 17.3 vs 2.2 ms).
