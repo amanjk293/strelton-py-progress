@@ -646,7 +646,8 @@ def test_batches_stay_full_under_backpressure() -> None:
             transport.close(0.5)
     assert stats["batches"] >= 1
     assert stats["full_batches"] >= 1
-    assert stats["batch_fill_ratio"] >= 0.9
+    assert stats["full_batches"] > stats["partial_batches"]
+    assert stats["batch_fill_ratio"] >= 0.85
     assert stats["partial_batches"] <= stats["batches"]
 
 

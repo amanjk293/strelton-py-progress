@@ -5,6 +5,7 @@ import contextlib
 import functools
 import sys
 import time
+import urllib.parse
 import uuid
 import weakref
 from collections.abc import Awaitable, Callable
@@ -86,6 +87,49 @@ def _request_user(request: Any) -> Optional[dict[str, Any]]:
     return None
 
 
+def _request_url(request: Any, path: str, query: Any) -> str:
+    if request is None:
+        return ""
+    url = getattr(request, "url", None)
+    if isinstance(url, str) and url:
+        return url
+    build = getattr(request, "build_absolute_uri", None)
+    if callable(build):
+        try:
+            built = build()
+        except Exception:
+            built = None
+        if isinstance(built, str) and built:
+            return built
+    base = getattr(request, "base_url", None)
+    if isinstance(base, str) and base:
+        return base.rstrip("/") + (path or "")
+    environ = getattr(request, "environ", None)
+    host = ""
+    scheme = "http"
+    if isinstance(environ, dict):
+        host = str(environ.get("HTTP_HOST") or environ.get("SERVER_NAME") or "")
+        scheme = str(environ.get("wsgi.url_scheme") or "http")
+    if host and path:
+        return f"{scheme}://{host}{path}"
+    return ""
+
+
+def _query_text(query: Any) -> str:
+    if isinstance(query, bytes):
+        return query.decode("utf-8", "replace")
+    if isinstance(query, str):
+        return query
+    if isinstance(query, dict):
+        return urllib.parse.urlencode(query)
+    if hasattr(query, "to_dict"):
+        try:
+            return urllib.parse.urlencode(query.to_dict())
+        except Exception:
+            return ""
+    return ""
+
+
 def _request_fields(
     request: Any = None,
     *,
@@ -100,8 +144,9 @@ def _request_fields(
     if selected_route and not selected_route.startswith("/"):
         selected_route = "/" + selected_route
     headers = _headers(request)
+    selected_query = _request_query(request)
     details = _request_details(
-        query=_request_query(request),
+        query=selected_query,
         headers=headers,
         client_ip=_request_client_ip(request, headers),
         body_length=getattr(request, "content_length", 0)
@@ -116,6 +161,13 @@ def _request_fields(
         "status": status,
         **details,
     }
+    query = details.get("query") or ""
+    url = _request_url(request, selected_path, selected_query)
+    if url:
+        head = url.partition("?")[0]
+        request_data["url"] = f"{head}?{query}" if query else head
+    if isinstance(query, str) and query:
+        request_data["query_string"] = query
     fields: dict[str, Any] = {
         "method": selected_method,
         "path": selected_path,

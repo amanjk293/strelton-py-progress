@@ -23,8 +23,8 @@ PINS = ARENA / "pins.txt"
 SCORES = Path("/workspace/project/.agent/SCORES.md")
 
 SDK_SPECS: dict[str, dict[str, Any]] = {
-    "strelton": {"pip": [], "local": True, "decoder": "strelton"},
-    "sentry": {"pip": ["sentry-sdk"], "local": False, "decoder": "sentry"},
+    "strelton": {"pip": ["flask"], "local": True, "decoder": "strelton"},
+    "sentry": {"pip": ["sentry-sdk", "flask"], "local": False, "decoder": "sentry"},
     "rollbar": {"pip": ["rollbar"], "local": False, "decoder": "rollbar"},
     "bugsnag": {"pip": ["bugsnag"], "local": False, "decoder": "bugsnag"},
     "honeybadger": {"pip": ["honeybadger"], "local": False, "decoder": "honeybadger"},
@@ -232,6 +232,35 @@ def run_sweep(sdk: str, pins: dict[str, str]) -> RunResult:
     return result
 
 
+def run_http(
+    sdk: str,
+    pins: dict[str, str],
+    plant_id: str = "unhandled/ValueError",
+) -> dict[str, Any]:
+    python = ensure_env(sdk, pins)
+    with arena_collector.collect() as collector:
+        code, stdout, stderr = spawn_app(
+            sdk, python, "http", collector, {"ARENA_PLANT": plant_id}
+        )
+        events = arena_decode.decode(collector.records(), SDK_SPECS[sdk]["decoder"])
+        emits = parse_emits(stdout)
+    status = next((item.get("http_status") for item in emits if "http_status" in item), None)
+    carried = [event for event in events if isinstance(event.get("request"), dict)]
+    request = carried[0]["request"] if carried else {}
+    tail = stderr.strip().splitlines()[-1] if stderr.strip() else "failed"
+    return {
+        "exit_code": code,
+        "error": "" if code == 0 else tail,
+        "events": len(events),
+        "http_status": status,
+        "request_events": len(carried),
+        "url": bool(request.get("url")),
+        "method": bool(request.get("method")),
+        "headers": bool(request.get("headers")),
+        "query_string": bool(request.get("query_string")),
+    }
+
+
 def _message_key(text: Any) -> str:
     raw = str(text or "")
     for strip in ("'", '"', "\n"):
@@ -420,7 +449,12 @@ def _rate(mean_ms: float) -> str:
     return f"{1000.0 / mean_ms:.0f}" if mean_ms else "0"
 
 
-def report(results: list[RunResult], perf: dict[str, dict[str, Any]], pins: dict[str, str]) -> str:
+def report(
+    results: list[RunResult],
+    perf: dict[str, dict[str, Any]],
+    pins: dict[str, str],
+    http: dict[str, dict[str, Any]],
+) -> str:
     lines: list[str] = []
     lines.append("# Arena scores")
     lines.append("")
@@ -492,6 +526,22 @@ def report(results: list[RunResult], perf: dict[str, dict[str, Any]], pins: dict
                 f"{stats['spread_p50'][0]:.3f}-{stats['spread_p50'][1]:.3f} |"
             )
     lines.append("")
+    lines.append("## H. http request context (flask view raising)")
+    lines.append("")
+    lines.append("| sdk | events | status | url | method | headers | query | error |")
+    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- |")
+    for sdk, info in http.items():
+        if not info:
+            lines.append(f"| {sdk} | 0 | n/a | n/a | n/a | n/a | n/a | n/a |")
+            continue
+        def mark(flag: Any) -> str:
+            return "yes" if flag else "no"
+        lines.append(
+            f"| {sdk} | {info['events']} | {info['http_status']} | {mark(info['url'])} | "
+            f"{mark(info['method'])} | {mark(info['headers'])} | {mark(info['query_string'])} | "
+            f"{info['error'] or 'none'} |"
+        )
+    lines.append("")
     lines.append("## notes")
     lines.append("")
     for result in results:
@@ -510,6 +560,7 @@ def main(argv: list[str]) -> int:
     pins = load_pins()
     results: list[RunResult] = []
     perf: dict[str, dict[str, Any]] = {}
+    http: dict[str, dict[str, Any]] = {}
     for sdk in requested:
         result = run_sdk(sdk, pins)
         results.append(result)
@@ -519,16 +570,21 @@ def main(argv: list[str]) -> int:
                 "repeat": run_perf(sdk, pins),
                 "unique": run_perf(sdk, pins, unique=True),
             }
+            try:
+                http[sdk] = run_http(sdk, pins)
+            except Exception as exc:
+                http[sdk] = {"error": f"{type(exc).__name__}: {exc}"}
         except Exception as exc:
             error = f"{type(exc).__name__}: {exc}"
             perf[sdk] = {"repeat": {"error": error}, "unique": {"error": error}}
+            http[sdk] = {"error": error}
         print(
             f"{sdk}: events={len(result.events)} records={result.records} exit={result.exit_code} "
             f"error={result.error[:120]}",
             flush=True,
         )
     SCORES.parent.mkdir(parents=True, exist_ok=True)
-    SCORES.write_text(report(results, perf, pins))
+    SCORES.write_text(report(results, perf, pins, http))
     print(f"wrote {SCORES}", flush=True)
     return 0
 

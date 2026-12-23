@@ -109,6 +109,27 @@ def perf(adapter: Any, iterations: int) -> None:
     )
 
 
+def http(adapter: Any, plant_id: str) -> None:
+    from flask import Flask
+
+    plant = workload.PLANT_BY_ID[plant_id]
+    app = Flask("arena")
+
+    @app.route("/orders/<order_id>")
+    def order(order_id: str) -> str:
+        adapter.set_tag("plant", plant.id)
+        workload.raise_plant(plant)
+        return "unreachable"
+
+    client = app.test_client()
+    response = client.get(
+        "/orders/48213?expand=items&currency=EUR",
+        headers={"X-Request-Id": "req-77"},
+    )
+    _emit({"http_status": response.status_code, "plant": plant.id})
+    adapter.flush()
+
+
 def main(argv: list[str]) -> int:
     sdk = os.environ["ARENA_SDK"]
     dsn = os.environ["ARENA_DSN"]
@@ -127,6 +148,8 @@ def main(argv: list[str]) -> int:
         single(adapter, os.environ["ARENA_PLANT"])
     elif mode == "unhandled":
         unhandled(adapter, os.environ["ARENA_PLANT"])
+    elif mode == "http":
+        http(adapter, os.environ["ARENA_PLANT"])
     elif mode == "perf":
         perf(adapter, int(os.environ.get("ARENA_ITERATIONS", "200")))
     else:

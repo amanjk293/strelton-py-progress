@@ -1257,7 +1257,10 @@ class Transport:
             except queue.Empty:
                 break
             try:
+                paused = time.monotonic()
                 _yield_interpreter()
+                if deadline:
+                    deadline += time.monotonic() - paused
                 following = self._decode_queue_payload(following_payload)
             except Exception:
                 self._queue.task_done()
