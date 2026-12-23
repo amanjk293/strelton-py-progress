@@ -26,6 +26,11 @@ DOPPLER_TOKEN = "dp.st." + "b" * 43
 POSTMAN_KEY = "PMAK-" + "c" * 24
 PLANETSCALE_TOKEN = "pscale_tkn_" + "d" * 32
 SUPABASE_KEY = "sbp_" + "e" * 40
+DIGITALOCEAN_TOKEN = "dop_v1_" + "1" * 64
+TERRAFORM_TOKEN = "atlasv1." + "z" * 60
+PULUMI_TOKEN = "pul-" + "2" * 40
+MAILGUN_KEY = "key-" + "3" * 32
+TWILIO_KEY = "SK" + "4" * 32
 PRIVATE_KEY = (
     "-----BEGIN " + "RSA PRIVATE KEY-----\n"
     "MIIEowIBAAKCAQEA\n"
@@ -59,6 +64,11 @@ SECRETS = [
     POSTMAN_KEY,
     PLANETSCALE_TOKEN,
     SUPABASE_KEY,
+    DIGITALOCEAN_TOKEN,
+    TERRAFORM_TOKEN,
+    PULUMI_TOKEN,
+    MAILGUN_KEY,
+    TWILIO_KEY,
     "Bearer abcdefghijklmnopqrstuvwxyz123456",
     PRIVATE_KEY,
     "postgres://user:hunter2@db.internal:5432/app",
@@ -152,6 +162,11 @@ def test_platform_tokens_redacted_in_text_and_nested() -> None:
         POSTMAN_KEY,
         PLANETSCALE_TOKEN,
         SUPABASE_KEY,
+        DIGITALOCEAN_TOKEN,
+        TERRAFORM_TOKEN,
+        PULUMI_TOKEN,
+        MAILGUN_KEY,
+        TWILIO_KEY,
     ]
     event = {
         "message": "keys " + " ".join(tokens),

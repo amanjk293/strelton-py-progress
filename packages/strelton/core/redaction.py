@@ -149,6 +149,11 @@ _PLATFORM_TOKENS = re.compile(
     r"|(?<![A-Za-z0-9])PMAK-[A-Za-z0-9]{20,}"
     r"|(?<![A-Za-z0-9])pscale_(?:tkn|pw|oauth)_[A-Za-z0-9_-]{20,}"
     r"|(?<![A-Za-z0-9])sbp_[0-9a-f]{40}"
+    r"|(?<![A-Za-z0-9])dop_v1_[0-9a-fA-F]{64}"
+    r"|(?<![A-Za-z0-9])atlasv1\.[A-Za-z0-9_-]{40,}"
+    r"|(?<![A-Za-z0-9])pul-[0-9a-f]{40}"
+    r"|(?<![A-Za-z0-9])key-[0-9a-f]{32}"
+    r"|(?<![A-Za-z0-9])SK[0-9a-fA-F]{32}(?![A-Za-z0-9])"
 )
 _TELEGRAM = re.compile(r"(?<![0-9A-Za-z])\d{8,10}:[A-Za-z0-9_-]{35}(?![0-9A-Za-z])")
 _WEBHOOKS = re.compile(
@@ -229,6 +234,11 @@ _STRUCTURAL_SECRET = re.compile(
     r"|(?<![A-Za-z0-9])PMAK-[A-Za-z0-9]{20,}"
     r"|(?<![A-Za-z0-9])pscale_(?:tkn|pw|oauth)_[A-Za-z0-9_-]{20,}"
     r"|(?<![A-Za-z0-9])sbp_[0-9a-f]{40}"
+    r"|(?<![A-Za-z0-9])dop_v1_[0-9a-fA-F]{64}"
+    r"|(?<![A-Za-z0-9])atlasv1\.[A-Za-z0-9_-]{40,}"
+    r"|(?<![A-Za-z0-9])pul-[0-9a-f]{40}"
+    r"|(?<![A-Za-z0-9])key-[0-9a-f]{32}"
+    r"|(?<![A-Za-z0-9])SK[0-9a-fA-F]{32}(?![A-Za-z0-9])"
     r"|(?:bearer|basic)[:=][A-Za-z0-9._~+/=-]{8,}",
     re.I,
 )
@@ -687,6 +697,11 @@ class Redactor:
             or "PMAK-" in scan
             or "pscale_" in scan
             or "sbp_" in scan
+            or "dop_v1_" in scan
+            or "atlasv1." in scan
+            or "pul-" in scan
+            or "key-" in scan
+            or "SK" in scan
         ):
             scan = _replace(scan, _PLATFORM_TOKENS, _MARKER, context)
         if ":" in scan:

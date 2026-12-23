@@ -47,6 +47,11 @@ def main() -> int:
     postman = "PMAK-" + "c" * 24
     planetscale = "pscale_tkn_" + "d" * 32
     supabase = "sbp_" + "e" * 40
+    digitalocean = "dop_v1_" + "1" * 64
+    terraform = "atlasv1." + "z" * 60
+    pulumi = "pul-" + "2" * 40
+    mailgun = "key-" + "3" * 32
+    twilio = "SK" + "4" * 32
     payload = {
         "github": github,
         "aws": aws,
@@ -82,6 +87,11 @@ def main() -> int:
         "postman": postman,
         "planetscale": planetscale,
         "supabase": supabase,
+        "digitalocean": digitalocean,
+        "terraform": terraform,
+        "pulumi": pulumi,
+        "mailgun": mailgun,
+        "twilio": twilio,
         "safe": "hello",
         "nested": {"token": github, "items": [github, "hello"]},
     }
@@ -122,6 +132,11 @@ def main() -> int:
         "postman": postman not in encoded,
         "planetscale": planetscale not in encoded,
         "supabase": supabase not in encoded,
+        "digitalocean": digitalocean not in encoded,
+        "terraform": terraform not in encoded,
+        "pulumi": pulumi not in encoded,
+        "mailgun": mailgun not in encoded,
+        "twilio": twilio not in encoded,
         "marker": "[Filtered]" in encoded,
         "build": output["build"] == build,
         "safe": output["safe"] == "hello",

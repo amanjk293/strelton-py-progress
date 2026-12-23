@@ -35,7 +35,10 @@ Entries are newest first and describe work landed in this repository.
   GitLab pipeline-trigger (`glptt-`) and Linear (`lin_api_`) tokens are covered
   by prefix. Vault (`hvs.`/`hvb.`/`hvr.`), Doppler (`dp.st.`/`dp.pt.`/`dp.ct.`),
   Postman (`PMAK-`), PlanetScale (`pscale_tkn_`/`pscale_pw_`/`pscale_oauth_`) and
-  Supabase (`sbp_`) tokens are covered by prefix as well.
+  Supabase (`sbp_`) tokens are covered by prefix as well. DigitalOcean
+  (`dop_v1_`), Terraform (`atlasv1.`), Pulumi (`pul-`), Mailgun (`key-`) and
+  Twilio (`SK` with 32 hex) keys are also matched, anchored so ordinary words
+  such as `monkey-` are unaffected.
 - Repeatable hostile-input loop in `tools/fuzz_loop.py`, plus a randomized
   public-boundary matrix test.
 - Real-library conformance tests for APScheduler, RQ, Dramatiq, Huey, ARQ,
