@@ -172,3 +172,6 @@ python scorecard/run_scorecard.py
 - AGENTS.md: documented the reproducible full drill sweep recipe (dedicated
   venv + extras) in 1e62d2b1; verified the command works (redaction PASS).
   conformance 429/0, secret-scan 0, claims ok.
+- CANONICAL GATE PASS at 1e62d2b1 (exit 0): conformance 429/0, ruff clean,
+  mypy clean, pytest 528 passed / 75 skipped, ultimate_loop 3 cycles; worktree
+  clean afterwards.

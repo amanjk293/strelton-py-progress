@@ -127,3 +127,6 @@ measurably improves and nothing gets worse.
 - DONE: drill-sweep recipe documented (1e62d2b1).
 - TODO: run canonical `bash tools/verify.sh` at 1e62d2b1 to confirm the tip is
   fully green after the drill/doc changes.
+- DONE: canonical verify.sh PASS at 1e62d2b1.
+- TODO: widen fuzzing (fuzz_loop --iterations 25) and a heavier bench_gate
+  (--events 3000) at the tip; file/fix anything found.
