@@ -307,7 +307,11 @@ def coverage(result: RunResult) -> dict[str, Any]:
             isinstance(event.get("tags"), dict) and event["tags"].get("plant") == plant.id
             for event in result.events
         )
-        matched = any(_matches(plant.message, event.get("message")) for event in result.events)
+        matched = any(
+            _matches(plant.message, event.get("message"))
+            and _message_key(event.get("message")) != _message_key(plant.exc_type)
+            for event in result.events
+        )
         found = tagged or matched
         if found:
             captured.append(plant.id)
@@ -491,6 +495,24 @@ def report(
             f"| {result.sdk} | {cov['captured']}/{cov['planted']} | {len(result.events)} | "
             f"{result.wire_bytes} | {result.exit_code} | {result.error[:80]} |"
         )
+    lines.append("")
+    categories = sorted(
+        {plant.category for plant in workload.PLANTS}
+        - {"crash_at_exit", "fork"},
+    )
+    lines.append("## A2. coverage by category (captured/planted)")
+    lines.append("")
+    lines.append("| sdk | " + " | ".join(categories) + " |")
+    lines.append("| --- | " + " | ".join("---" for _ in categories) + " |")
+    for result in results:
+        by_category = coverage(result)["by_category"]
+        cells = [
+            f"{by_category[category]['captured']}/{by_category[category]['total']}"
+            if category in by_category
+            else "n/a"
+            for category in categories
+        ]
+        lines.append(f"| {result.sdk} | " + " | ".join(cells) + " |")
     lines.append("")
     lines.append("## B. debug value (share of events carrying the field)")
     lines.append("")
