@@ -55,3 +55,7 @@ measurably improves and nothing gets worse.
 - DONE: ultimate_loop 3 cycles passed.
 - IN PROGRESS: add Vault (hvs./hvb./hvr.), Doppler (dp.st./pt./ct.), Postman
   (PMAK-), PlanetScale (pscale_tkn_/pw_/oauth_), Supabase (sbp_) families.
+- DONE: Vault/Doppler/Postman/PlanetScale/Supabase families (f910f398).
+- TODO: add a lookalike/truncated-prefix false-positive test for the new
+  families (e.g. 'sbp_short', 'PMAK', 'pscale_', 'hvs' without dot) and confirm
+  mypy4.

@@ -89,3 +89,7 @@ python scorecard/run_scorecard.py
   repo-wide ruff clean. ultimate_loop 3 cycles running (/tmp/ultimate3.log).
 - ultimate_loop passed 3 cycles (report /tmp/strelton-ultimate-loop.json); its
   improve step left the worktree clean. Full verify.sh gate set is green.
+- Added Vault (hvs./hvb./hvr.), Doppler (dp.st./pt./ct.), Postman (PMAK-),
+  PlanetScale (pscale_tkn_/pw_/oauth_) and Supabase (sbp_) redaction with
+  low-entropy corpus vectors and drill coverage. Pushed f910f398. Gates: drill
+  PASS, 49 tests, ruff, conformance, secret-scan, claims green.
