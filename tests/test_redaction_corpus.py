@@ -21,6 +21,11 @@ SLACK_WEBHOOK = "https://hooks.slack.com/services/T00000000/B00000000/" + "c" * 
 SHOPIFY_TOKEN = "shpat_" + "1" * 32
 GITLAB_TRIGGER = "glptt-" + "x" * 24
 LINEAR_KEY = "lin_api_" + "y" * 40
+VAULT_TOKEN = "hvs." + "A" * 40
+DOPPLER_TOKEN = "dp.st." + "b" * 43
+POSTMAN_KEY = "PMAK-" + "c" * 24
+PLANETSCALE_TOKEN = "pscale_tkn_" + "d" * 32
+SUPABASE_KEY = "sbp_" + "e" * 40
 PRIVATE_KEY = (
     "-----BEGIN " + "RSA PRIVATE KEY-----\n"
     "MIIEowIBAAKCAQEA\n"
@@ -49,6 +54,11 @@ SECRETS = [
     SHOPIFY_TOKEN,
     GITLAB_TRIGGER,
     LINEAR_KEY,
+    VAULT_TOKEN,
+    DOPPLER_TOKEN,
+    POSTMAN_KEY,
+    PLANETSCALE_TOKEN,
+    SUPABASE_KEY,
     "Bearer abcdefghijklmnopqrstuvwxyz123456",
     PRIVATE_KEY,
     "postgres://user:hunter2@db.internal:5432/app",
@@ -137,6 +147,11 @@ def test_platform_tokens_redacted_in_text_and_nested() -> None:
         SHOPIFY_TOKEN,
         GITLAB_TRIGGER,
         LINEAR_KEY,
+        VAULT_TOKEN,
+        DOPPLER_TOKEN,
+        POSTMAN_KEY,
+        PLANETSCALE_TOKEN,
+        SUPABASE_KEY,
     ]
     event = {
         "message": "keys " + " ".join(tokens),

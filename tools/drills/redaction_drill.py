@@ -42,6 +42,11 @@ def main() -> int:
     shopify = "shpat_" + "1" * 32
     gitlab_trigger = "glptt-" + "x" * 24
     linear = "lin_api_" + "y" * 40
+    vault = "hvs." + "A" * 40
+    doppler = "dp.st." + "b" * 43
+    postman = "PMAK-" + "c" * 24
+    planetscale = "pscale_tkn_" + "d" * 32
+    supabase = "sbp_" + "e" * 40
     payload = {
         "github": github,
         "aws": aws,
@@ -72,6 +77,11 @@ def main() -> int:
         "shopify": shopify,
         "gitlab_trigger": gitlab_trigger,
         "linear": linear,
+        "vault": vault,
+        "doppler": doppler,
+        "postman": postman,
+        "planetscale": planetscale,
+        "supabase": supabase,
         "safe": "hello",
         "nested": {"token": github, "items": [github, "hello"]},
     }
@@ -107,6 +117,11 @@ def main() -> int:
         "shopify": shopify not in encoded,
         "gitlab_trigger": gitlab_trigger not in encoded,
         "linear": linear not in encoded,
+        "vault": vault not in encoded,
+        "doppler": doppler not in encoded,
+        "postman": postman not in encoded,
+        "planetscale": planetscale not in encoded,
+        "supabase": supabase not in encoded,
         "marker": "[Filtered]" in encoded,
         "build": output["build"] == build,
         "safe": output["safe"] == "hello",
