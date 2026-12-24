@@ -15,7 +15,8 @@ from .safe_value import DEFAULT_POLICY, SafeValuePolicy, safe_text, sanitize
 
 # A frame's locals are shown as one-line values in an error report; walking a 100-item list of
 # primitives per frame buys nothing a debugger would show and costs ~35 us of capture time.
-_LOCALS_POLICY = SafeValuePolicy(max_items=25)
+_LOCALS_MAX_ITEMS = 25
+_LOCALS_POLICY = SafeValuePolicy(max_items=_LOCALS_MAX_ITEMS)
 
 DEFAULT_MAX_FRAMES = 50
 DEFAULT_MAX_CHAIN = 8
@@ -153,7 +154,7 @@ def _snapshot(
     max_notes: int,
 ) -> dict[str, Any]:
     type_name, message = _safe_type_and_message(exc, policy)
-    frames, frames_truncated = _frames(exc, roots, max_frames)
+    frames, frames_truncated = _frames(exc, roots, max_frames, policy)
     try:
         suppressed = bool(exc.__suppress_context__)
     except Exception:
@@ -330,6 +331,7 @@ def _frames(
     exc: BaseException,
     roots: tuple[str, ...],
     max_frames: int,
+    policy: SafeValuePolicy,
 ) -> tuple[list[dict[str, Any]], bool]:
     frames: list[dict[str, Any]] = []
     truncated = False
@@ -341,11 +343,16 @@ def _frames(
         if len(frames) >= max_frames:
             truncated = True
             break
-        frames.append(_frame_info(frame, lineno, roots))
+        frames.append(_frame_info(frame, lineno, roots, policy))
     return frames, truncated
 
 
-def _frame_info(frame: Any, lineno: int, roots: tuple[str, ...]) -> dict[str, Any]:
+def _frame_info(
+    frame: Any,
+    lineno: int,
+    roots: tuple[str, ...],
+    policy: SafeValuePolicy,
+) -> dict[str, Any]:
     code = frame.f_code
     filename = code.co_filename
     if not isinstance(filename, str):
@@ -377,7 +384,9 @@ def _frame_info(frame: Any, lineno: int, roots: tuple[str, ...]) -> dict[str, An
         raw = dict(frame.f_locals)
         if allowlist:
             raw = {key: raw[key] for key in allowlist if key in raw}
-        captured = sanitize(raw, _LOCALS_POLICY)
+        captured = sanitize(
+            raw, policy if policy.max_items <= _LOCALS_MAX_ITEMS else _LOCALS_POLICY
+        )
         if isinstance(captured, dict):
             result["locals"] = dict(list(captured.items())[:50])
     return result
