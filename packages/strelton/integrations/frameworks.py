@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import functools
+import inspect
 import re
 import sys
 import time
@@ -673,6 +674,33 @@ def install_pyramid(config_or_app: Any) -> None:
     _mark_instrumented("pyramid")
 
 
+def _cherrypy_route(request: Any, route: str) -> str:
+    """CherryPy dispatches over an object tree, not a rule table, so the template is rebuilt from
+    the handler: the segments it passed as call arguments become the parameter names."""
+    call, args = getattr(request, "_strelton_call", (None, ()))
+    if call is None or not args:
+        return route
+    try:
+        parameters = inspect.signature(call).parameters.values()
+    except (TypeError, ValueError):
+        return route
+    named = [
+        parameter.name
+        for parameter in parameters
+        if parameter.name != "self"
+        and parameter.kind
+        in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+    ]
+    if len(args) > len(named):
+        return route
+    segments = route.split("/")
+    tail = segments[len(segments) - len(args) :]
+    if [str(arg) for arg in args] != tail:
+        return route
+    segments[len(segments) - len(args) :] = ["{%s}" % name for name in named[: len(args)]]
+    return "/".join(segments)
+
+
 def install_cherrypy() -> None:
     if "cherrypy" in _INSTRUMENTED:
         return
@@ -681,13 +709,20 @@ def install_cherrypy() -> None:
     except ImportError:
         return
 
+    def _remember() -> None:
+        handler = getattr(cherrypy.serving.request, "handler", None)
+        cherrypy.serving.request._strelton_call = (
+            getattr(handler, "callable", None),
+            tuple(getattr(handler, "args", ()) or ()),
+        )
+
     def _hook() -> None:
         exc = sys.exc_info()[1]
         if exc is None or isinstance(exc, cherrypy.HTTPError):
             return
         request = cherrypy.serving.request
         script = str(getattr(request, "script_name", "") or "")
-        route = f"{script}{getattr(request, 'path_info', '')}"
+        route = _cherrypy_route(request, f"{script}{getattr(request, 'path_info', '')}")
         report_exception(
             exc,
             framework="cherrypy",
@@ -695,7 +730,8 @@ def install_cherrypy() -> None:
         )
 
     cherrypy.tools.strelton = cherrypy.Tool("before_error_response", _hook)
-    cherrypy.config.update({"tools.strelton.on": True})
+    cherrypy.tools.strelton_call = cherrypy.Tool("before_handler", _remember)
+    cherrypy.config.update({"tools.strelton.on": True, "tools.strelton_call.on": True})
     _mark_instrumented("cherrypy")
 
 

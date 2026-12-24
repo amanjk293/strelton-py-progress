@@ -856,8 +856,10 @@ NOTES: tuple[str, ...] = (
     "value left the process in clear.",
     "H2 `route` is what strelton puts in `request.route` / `transaction`. A template "
     "(`/orders/{order_id}`) means a parameter cannot explode grouping; `path` means the framework "
-    "gave the SDK no matched rule (cherrypy dispatches to `default(*args)`). tornado reports the "
-    "matched rule as regex text, which is the closest it gets.",
+    "gave the SDK no matched rule to report. tornado and cherrypy have no rule table at all: the "
+    "first reports the matched regex with its groups named after nothing, so the SDK names "
+    "positional groups `{arg}`/`{arg2}`; the second dispatches over an object tree, so the SDK "
+    "rebuilds the template from the handler it called and the segments it passed as arguments.",
     "E rollbar ~50 ms per capture is rollbar's own request pacing "
     "(api.request_timeout/50 ms interval), not capture CPU cost.",
     "G `import ms` is a cold `import` of the SDK entry module and `first event ms` is process "

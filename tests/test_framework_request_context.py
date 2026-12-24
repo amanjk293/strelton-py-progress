@@ -282,6 +282,34 @@ def test_tornado_route_recovers_template_from_matched_rule():
     assert _tornado_route(Handler()) == "/orders/{order_id}"
 
 
+def test_cherrypy_route_names_the_segments_it_passed_as_arguments():
+    from strelton.integrations.frameworks import _cherrypy_route
+
+    class Orders:
+        def default(self, order_id: str = "") -> None: ...
+
+        def show(self, order_id: str, slug: str) -> None: ...
+
+    orders = Orders()
+
+    class Request:
+        pass
+
+    def route(call, args, path):
+        request = Request()
+        request._strelton_call = (call, args)
+        return _cherrypy_route(request, path)
+
+    assert route(orders.default, ("48213",), "/orders/48213") == "/orders/{order_id}"
+    assert route(orders.show, ("7", "blue"), "/orders/show/7/blue") == (
+        "/orders/show/{order_id}/{slug}"
+    )
+    assert route(orders.show, ("7",), "/orders/show/7") == "/orders/show/{order_id}"
+    assert route(orders.default, ("1", "2"), "/orders/1/2") == "/orders/1/2"
+    assert route(None, ("1",), "/orders/1") == "/orders/1"
+    assert route(orders.default, (), "/orders") == "/orders"
+
+
 def test_tornado_route_names_positional_groups():
     import re
 
