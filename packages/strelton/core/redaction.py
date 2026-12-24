@@ -852,6 +852,13 @@ class Redactor:
             or "hooks.slack.com/" in scan
         ):
             scan = _replace(scan, _WEBHOOKS, _MARKER, context)
+        if lower is None and (
+            "select " in scan
+            or "SELECT " in scan
+            or "insert " in scan
+            or "INSERT " in scan
+        ):
+            lower = scan.lower()
         if "=" in scan or ":" in scan:
             if lower is None:
                 lower = scan.lower()
@@ -864,6 +871,8 @@ class Redactor:
                 scan = _replace(scan, _COOKIE_PAIR, r"\1[Filtered]", context)
             if "digest" in lower and "response" in lower:
                 scan = _replace(scan, _DIGEST_RESPONSE, r'\1[Filtered]\3', context)
+        if "'" in scan and _SQL_HINTS.search(scan):
+            scan = _redact_sql(scan, context)
         if "--" in scan and ("=" in scan or " " in scan):
             if lower is None:
                 lower = scan.lower()
@@ -985,6 +994,10 @@ _KEY_VALUE_HINTS = re.compile(
     r"|client|session|credential|sig=|signature"
 )
 
+_SQL_HINTS = re.compile(
+    r"\b(?:insert\s+into|update\s+\S+\s+set|delete\s+from|select\s.+\sfrom|execute\s*\(|values\s*\()",
+    re.I,
+)
 _CLI_FLAG_HINTS = re.compile(
     r"token|secret|password|passwd|pwd|apikey|api-key|sig|signature|auth|credential"
 )
@@ -1096,6 +1109,99 @@ def _deny_key_alternation(keys: Iterable[str]) -> str:
         segments = [re.escape(segment) for segment in re.split(r"[-_\s]+", key)]
         parts.append(r"[-_\s]?".join(segments))
     return "|".join(parts)
+
+
+_SQL_INSERT = re.compile(
+    r"(?is)\binsert\s+into\s+(?:[\w.\"\[\]`]+|\([^)]*\))\s*\(([^()]*)\)\s*values\s*\("
+)
+_SQL_VALUE_LITERAL = re.compile(r"([=,(\[]\s*)'([^']{2,})'")
+_SQL_STATEMENT = re.compile(
+    r"(?i)\b(?:select|insert|update|delete)\b.{0,60}\b(?:from|into|set|where)\b"
+)
+
+
+def _split_top_level(text: str, separator: str = ",") -> list[str]:
+    parts: list[str] = []
+    depth = 0
+    quote: str | None = None
+    current: list[str] = []
+    for character in text:
+        if quote is not None:
+            current.append(character)
+            if character == quote:
+                quote = None
+            continue
+        if character in "'\"":
+            quote = character
+            current.append(character)
+            continue
+        if character in "([{":
+            depth += 1
+        elif character in ")]}":
+            depth = max(0, depth - 1)
+        elif character == separator and depth == 0:
+            parts.append("".join(current))
+            current = []
+            continue
+        current.append(character)
+    parts.append("".join(current))
+    return parts
+
+
+def _redact_sql(text: str, context: _Context) -> str:
+    """Mask the values of a statement whose column names say they are sensitive.
+
+    `INSERT ... (columns) VALUES (...)` has no `key=value` shape, so the column list is matched to
+    the literals positionally. Once any part of the statement is known to be sensitive, the remaining
+    value-position literals are masked too: they are the bind parameters of that same statement.
+    """
+    if "values" in text.lower():
+        for match in list(_SQL_INSERT.finditer(text))[:4]:
+            columns = [column.strip().strip('"`[]') for column in _split_top_level(match.group(1))]
+            values_start = match.end()
+            values_end = text.find(")", values_start)
+            if values_end == -1:
+                continue
+            values = _split_top_level(text[values_start:values_end])
+            for index, column in enumerate(columns):
+                if index >= len(values) or not _sensitive_name(column):
+                    continue
+                literal = values[index].strip()
+                if len(literal) < 4 or literal[0] not in "'\"":
+                    continue
+                content = literal[1:-1] if literal[-1] == literal[0] else literal[1:]
+                if len(content) < 2 or _MARKER in content:
+                    continue
+                values[index] = values[index].replace(content, _MARKER)
+            text = text[:values_start] + ",".join(values) + text[values_end:]
+    if _MARKER not in text:
+        return text
+    pieces: list[str] = []
+    last = 0
+    changed = 0
+    for match in _SQL_VALUE_LITERAL.finditer(text):
+        content = match.group(2)
+        if _MARKER in content or _SQL_STATEMENT.search(content):
+            continue
+        pieces.append(text[last : match.start()])
+        pieces.append(f"{match.group(1)}'{_MARKER}'")
+        last = match.end()
+        changed += 1
+    if not changed:
+        return text
+    pieces.append(text[last:])
+    context.stats["patterns"] += changed
+    return "".join(pieces)
+
+
+def _sensitive_name(name: str) -> bool:
+    normalized = _normalize_key(name)
+    if normalized in _DEFAULT_DENY_KEYS:
+        return True
+    tokens = {token for token in _KEY_SEPARATOR.split(name.lower()) if token}
+    return any(token in _SENSITIVE_HINTS for token in tokens) or any(
+        hint in normalized for hint in _STRONG_SENSITIVE_HINTS
+    )
 
 
 def _redact_base64_wrapped(

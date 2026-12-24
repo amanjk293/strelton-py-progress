@@ -151,3 +151,34 @@ def test_harmless_value_shapes_survive(text):
         assert "lang=en" in cleaned
     else:
         assert cleaned == text
+
+
+SQL_SECRET = (
+    f"INSERT INTO users (email, password_hash) VALUES ('ann@b.co', '{VALUE}')",
+    f"INSERT INTO users (name, api_token) VALUES ('ann', '{VALUE}')",
+    f"SELECT * FROM t WHERE api_token = '{VALUE}'",
+    f"SELECT * FROM t WHERE api_token = 'aa' AND name = '{VALUE}'",
+    f"SELECT * FROM t WHERE token = $1 -- params: ['{VALUE}']",
+    f"cur.execute('SELECT * FROM t WHERE secret = %s', ('{VALUE}',))",
+)
+
+
+@pytest.mark.parametrize("sql", SQL_SECRET)
+def test_sql_bind_values_are_masked(sql):
+    cleaned = str(redact(sql, RedactionPolicy()))
+    assert VALUE not in cleaned
+    if sql.startswith("cur.execute"):
+        assert "cur.execute('SELECT * FROM t WHERE secret" in cleaned
+
+
+@pytest.mark.parametrize(
+    "sql",
+    (
+        "INSERT INTO orders (sku, qty) VALUES ('A-1', 3)",
+        "SELECT id, name FROM users WHERE id = 7",
+        "SELECT id FROM t WHERE kind = 'signup' ORDER BY id",
+        "UPDATE accounts SET last_login = '2024-01-01' WHERE id = 7",
+    ),
+)
+def test_harmless_sql_survives(sql):
+    assert str(redact(sql, RedactionPolicy())) == sql
