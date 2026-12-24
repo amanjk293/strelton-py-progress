@@ -1,10 +1,10 @@
 
 ## state of this table
 
-Two consecutive full nine-target runs on `redaction/platform-tokens` (`bfc16ea8`, one delivery
-worker by default) at 2026-12-24 13:59 and 14:14 agree to the digit on D, A and G (D 0.85 MB,
-peak 0.77, gc 7/3; A 27.1x at 21332-21341 bytes; G 5 / 137 / 156 ms), so these rows are
-reproducible rather than lucky samples.
+Three consecutive full nine-target runs on `redaction/platform-tokens` (`191a3f14`, one delivery
+worker by default) at 2026-12-24 13:59, 14:14 and 14:35 agree to the digit on D, A and G (D 0.84-0.85
+MB, peak 0.77, gc 7/3; A 27.1x at 21332-21341 bytes; G 5 / 137 / 156 ms) and E to 0.002 ms, so
+these rows are reproducible rather than lucky samples.
 
 Where strelton stands, per section:
 - D memory: **43% of the gap closed this cycle, column still lost**. rss delta 0.85 MB against
@@ -37,7 +37,9 @@ Where strelton stands, per section:
   carry all four fields, rollbar drops query, otel drops headers, elastic no context,
   bugsnag/honeybadger/ddtrace nothing.
 - H2: all fourteen auto-instrumented frameworks give one ValueError with full request context, a
-  route template except cherrypy (path only) and tornado (regex text), and no leaked token.
+  route template except cherrypy, and no leaked token. Tornado's positional rules now render as
+  templates too (`/orders/{arg}` instead of `([^/]+)`); cherrypy dispatches on an object tree rather
+  than a rule table, so its route stays the concrete path.
 
 Editorial block: kept in `.agent/state_block.md` and re-spliced after a full run (a run rewrites
 this file from `.agent/SCORES.json.gz`); `--render-only` re-renders the tables without measuring
