@@ -1,10 +1,10 @@
 
 ## state of this table
 
-Five consecutive full nine-target runs on `redaction/platform-tokens` (`e2de9120`, one delivery
-worker by default) at 2026-12-24 13:59, 14:14, 14:35, 15:59 and 16:19 agree on D, A and G (D
-0.84-0.88 MB, peak 0.75-0.77, gc 7/3; A 27.1x at 21332-21341 bytes; G 5-6 / 136-138 / 154-156 ms) and
-E to 0.006 ms, so these rows are reproducible rather than lucky samples.
+Six full nine-target runs on `redaction/platform-tokens` (`fb54d900`, one delivery worker by default)
+at 2026-12-24 13:59, 14:14, 14:35, 15:59, 16:19 and 16:50 agree on D, A and G (D 0.84-0.89 MB, peak
+0.75-0.78, gc 7/3; A 27.0-27.1x at 21332-21370 bytes; G 5-6 / 136-138 / 154-156 ms) and E to 0.008 ms,
+so these rows are reproducible rather than lucky samples.
 
 Where strelton stands, per section:
 - D memory: **43% of the gap closed this cycle, column still lost**. rss delta 0.85 MB against
@@ -16,16 +16,16 @@ Where strelton stands, per section:
   What is left is bounded and tracks the batch: batch 16 measures 0.46 MB, but each halving doubles
   the POST count and A's ratio falls with it (64 -> 27.1x, 32 -> 25.3x, 24 -> 23.7x, 16 -> 20.1x,
   elastic sits at 19.2x), so the defaults keep the ratio.
-- E performance: **first in both scenarios, best numbers in the field**. repeat 0.191-0.194 ms /
-  4791-4919 ev/s, unique 0.123-0.124 ms / 7646-7663 ev/s; the next best are otel 0.409 and ddtrace
-  0.164, sentry 1.2 / 0.56. p99 leads too (0.394-0.410, 0.217-0.232).
-- A capture: 97/97 at 21332 bytes / 27.1x, best ratio in the field (elastic 19.2x at 91/97, sentry
-  3.6x at 172 kB, the rest 1.0x). The ratio is a POST-count effect: 3 POSTs for 97 events.
+- E performance: **first in both scenarios, best numbers in the field**. repeat 0.189-0.197 ms /
+  4453-5044 ev/s, unique 0.123-0.128 ms / 7460-7721 ev/s; the next best are otel 0.407-0.409 and
+  ddtrace 0.406, sentry 1.16-1.17 / 0.54-0.56. p99 leads too (0.393-0.414, 0.217-0.234).
+- A capture: 97/97 at 21332-21370 bytes / 27.0-27.1x, best ratio in the field (elastic 19.2x at 91/97,
+  sentry 3.6x at 172 kB, the rest 1.0x). The ratio is a POST-count effect: 3 POSTs for 97 events.
 - A2 coverage: 13/13 categories complete; only sentry matches. The other six miss `warning`.
 - B debug value: complete on every field except `request`, where the field is not delivered at all
   (see the notes).
-- C privacy: no secrets leaked, 12 events masked, 6/6 safe text kept; every competitor leaks all
-  12 planted secret kinds.
+- C privacy: no secrets leaked, 10 events carry a `[Filtered]` mask, 6/6 safe text kept; sentry
+  leaks all 12 planted secret kinds, the other six leak most of them.
 - F reliability: recovers and delivers where sentry does not (3 attempts, 1 delivered, 0.32-0.33 s
   vs 3 attempts, 0 delivered) and survives all five collector failure modes with exit 0. One
   worker cost nothing here: 0.29-0.33 s, against 0.36 with four.

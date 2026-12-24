@@ -1169,3 +1169,17 @@ ResourceWarning promoted to an error exits 0 with no warning: the persistent con
 `unhandled` exits 1 by design (the planted exception is meant to kill the process). Re-run this after
 touching the transport or the source-context cache.
 
+D75. Redaction key coverage, swept instead of guessed (`fb54d900`). C plants twelve secret *values*,
+so nothing in the suite asked whether a secret stored under an odd *name* is masked. A sweep of 61
+key spellings through eight containers found twelve names whose values leaked: `bearer`,
+`signature`, `X-Signature`, `X-Hub-Signature-256`, `x-amz-signature`, `hmac`, `encryption-key`,
+`mfa`, `totp`, `csrf`, `xsrf`, `conn_str`. Denylist entries are compared exactly after lowercasing
+and stripping separators, so multi-word spellings go in normalized (`connstr`, `encryptionkey`,
+`xapikey`-style); the ones that arrive with vendor prefixes (`X-Hub-Signature-256`) are covered by
+adding `bearer`/`signature`/`hmac` to the *token* hints, which split on separators and so match the
+`signature` token without matching `designature`. Precision is pinned by a 75-case matrix: names
+like `designature`, `signal`, `signatures_verified` and `user` still deliver their value. The arena C
+row is unchanged (none leaked, 10 events masked, 6/6 safe text); E and A are inside their bands
+across the 16:37 and 16:50 runs. Known over-mask: `tokenizer` is masked because `token` is a strong
+hint; left alone rather than weakening `token`.
+
