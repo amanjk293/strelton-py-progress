@@ -128,7 +128,11 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
     queued as dicts while a batch forms. Serializing at enqueue would shrink it (`queue_encoding`
     already does that above `queue_compact_after`) but moves JSON cost into the capture path, and
     E is the strongest column — do not trade E for D without checking both. Quick loop:
-    `tests/_retention_probe.py` prints retained count in ~1 s.
+    `tests/_retention_probe.py` prints retained count in ~1 s. D69 landed the free half of it
+    (workers 4 -> 1, D 2.57 -> 0.85). What remains is the live batch: 32 -> 1.4 MB, 16 -> 0.5,
+    and A pays for it (25.3x, 20.1x). Shrinking further means making a queued dict cheaper —
+    build the batch from the compacted queue bytes and decode only at finalize — and it has to
+    leave A and E untouched; measure both before believing it.
     (Original lead kept for context: 4.27 MB vs sentry 0.62.)
     Measured 2026-12-24, not a leak (six rounds of 200 captures plateau at 38.0 MB) and not
     tracemalloc overhead (4.35 MB with tracemalloc off). So ~14 kB of arena growth per event.
