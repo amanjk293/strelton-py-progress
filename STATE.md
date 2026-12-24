@@ -579,3 +579,14 @@ for a reachable collector that keeps returning 500/429.
 - Negative control `benchmarks/arena/leak_control.py` reinstates the pre-D46 redaction and
   proves the detector flips to LEAKED; unit-tested so the control cannot become a no-op.
 - Full suite: 725 passed, 56 skipped, 0 failed.
+
+## Session update — D48 (celery propagation + late tasks)
+- `_install_propagation()` merges `capture_trace_context().to_headers()` into
+  `Task.apply_async` and `Celery.send_task` headers; worker `continue_trace` now has something
+  to continue. Verified on celery's memory broker: traceparent carries the producer span id.
+- `instrument_celery(app)` used to wrap only tasks that already existed; tasks declared after
+  the call produced no telemetry. It now connects `task_prerun`/`task_postrun` filtered on
+  `sender.app is app`, so declaration order no longer matters.
+- Owner map (`_OWNER`) dedupes when the auto `Task.__call__` wrapper and an app-scoped
+  instrumentation both see a task: one task, one event.
+- New tests: tests/test_celery_propagation.py (2, no mocks, real memory broker).

@@ -528,3 +528,32 @@ base64s, hashes or splits across fields would pass. That is a deliberate trade �
 mode being defended against is "stringified a dict", not a crafted exfiltration.
 
 Full suite 725 passed / 56 skipped / 0 failed.
+
+## D48 — Celery: no producer-side propagation, and tasks registered later were invisible
+Two defects, both silent.
+
+**Propagation.** `CeleryInstrumentation.before` already called `continue_trace(headers)` on the
+worker side, so a worker *could* join a trace — but nothing ever put a trace context on the
+message. `Task.apply_async` and `Celery.send_task` were untouched, so `request.headers` in the
+worker held only celery's own keys and every task started a brand new trace. Sentry propagates
+`sentry-trace`/`baggage` across this boundary; we did not propagate anything. Fixed with
+`_install_propagation`, which wraps both entry points and merges
+`capture_trace_context().to_headers()` (traceparent, b3, tracestate, baggage) into `headers=`.
+It is installed by both `install_celery` and `instrument_celery`, so auto and explicit setups
+behave the same.
+
+**Late tasks.** `instrument_celery(app)` walked `app.tasks` once and wrapped each `task.run`.
+Any task registered after the call — the normal order in a real project, where instrumentation
+runs at import time and tasks are declared below — was never wrapped and produced nothing.
+The probe proved it: a task defined after `instrument_celery` emitted zero events. The app-scoped
+instrumentation is now driven by `task_prerun`/`task_postrun` signals filtered on
+`sender.app is app`, which covers tasks declared at any time and does not depend on call order.
+
+Because signals and the auto `Task.__call__` wrapper can both see the same task, `before()` now
+claims the task id in a module-level owner map and returns `None` when someone else owns it;
+callers skip their reporting in that case. One task, one event, regardless of how many layers
+are installed. That is also what makes `install_celery()` + `instrument_celery()` safe together.
+
+Tests (`tests/test_celery_propagation.py`) run against celery's real memory broker: publishing
+inside a producer span must put `00-<trace>-<span>-01` on the message, and a worker holding
+those headers must continue the same trace with the producer span as parent. No mocks.

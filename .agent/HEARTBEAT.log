@@ -9,3 +9,4 @@ setup: OH_CLOUD_KEY / OH_SESSION_KEY / AGENT_SERVER_URL absent in this sandbox =
 setup: worker liveness marker = /tmp/agent-alive-worker (touched on PostToolUse when role is known).
 setup: stale threshold in waker is 3600s; heartbeat wakes worker by sending "HEARTBEAT for the <role>: continue your work now."
 status: worker alive (idle 0s), 0 commits so far, product code being scaffolded.
+2026-12-24T06:02:45Z worker resumed after interruption; pipeline restarted; resuming celery propagation work (D48 pending)

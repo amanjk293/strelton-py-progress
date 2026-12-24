@@ -1,0 +1,19 @@
+ssssss.................................................................. [  9%]
+........................................................................ [ 18%]
+...................................sss.........sssssssssssssssss.s...... [ 27%]
+....................................sssssss.sss.ssss.................... [ 37%]
+..............................sss....................................... [ 46%]
+........................................................................ [ 55%]
+........................................................................ [ 65%]
+........................................................................ [ 74%]
+........................................................................ [ 83%]
+........................................................................ [ 93%]
+............s................................s.......                    [100%]
+=============================== warnings summary ===============================
+tests/test_framework_error_conformance.py::test_sanic_exception_handler
+tests/test_framework_error_conformance.py::test_sanic_auto_hook
+  /workspace/project/.venv/lib/python3.13/site-packages/sanic/logging/deprecation.py:33: DeprecationWarning: [DEPRECATION v26.6] Passing the loop argument to listeners is deprecated. Your listener 'SanicTestClient._run_request' should only accept the app argument.
+    warn(version_info + message, DeprecationWarning)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+727 passed, 56 skipped, 2 warnings in 238.14s (0:03:58)

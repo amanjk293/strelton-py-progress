@@ -1,6 +1,7 @@
 import json
 import os
 import time
+import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
@@ -74,6 +75,12 @@ def main():
         f"max_minutes={MAX_MINUTES} stop_file={STOP_FILE}"
     )
     last_sent = {}
+    backoff = {}
+    # STARTING means a sandbox is provisioning; send-message returns 409 until it is RUNNING.
+    # MISSING means the platform collected it (idle TTL) and needs a fresh message to rebuild.
+    start_grace = int(os.getenv("PIPELINE_START_GRACE_SECONDS", "300"))
+    missing_backoff = int(os.getenv("PIPELINE_MISSING_BACKOFF_SECONDS", "600"))
+    conflict_backoff = int(os.getenv("PIPELINE_CONFLICT_BACKOFF_SECONDS", "300"))
     started = time.time()
     while True:
         if os.path.exists(STOP_FILE):
@@ -92,8 +99,25 @@ def main():
                 execution = conversation.get("execution_status")
                 log(f"{role} {conversation_id}: sandbox={sandbox} exec={execution}")
                 if sandbox == "MISSING":
-                    log(f"{role}: sandbox MISSING")
+                    now = time.time()
+                    if now - last_sent.get(role, 0) < missing_backoff:
+                        continue
+                    try:
+                        send(conversation_id, role)
+                        last_sent[role] = now
+                        log(f"{role}: sandbox MISSING; asked platform to rebuild it")
+                    except Exception as error:
+                        log(f"{role}: rebuild failed: {type(error).__name__}: {error}")
                     continue
+                if sandbox == "STARTING":
+                    now = time.time()
+                    seen = backoff.setdefault(f"start:{role}", now)
+                    if now - seen < start_grace:
+                        continue
+                    log(f"{role}: STARTING for {int(now - seen)}s; still not running")
+                    backoff[f"start:{role}"] = now
+                    continue
+                backoff.pop(f"start:{role}", None)
                 if sandbox == "PAUSED":
                     sandbox_id = conversation.get("sandbox_id")
                     if sandbox_id:
@@ -108,7 +132,14 @@ def main():
                 now = time.time()
                 if now - last_sent.get(role, 0) < COOLDOWN:
                     continue
-                send(conversation_id, role)
+                try:
+                    send(conversation_id, role)
+                except urllib.error.HTTPError as error:
+                    if error.code != 409:
+                        raise
+                    last_sent[role] = now + conflict_backoff
+                    log(f"{role}: 409 conflict while sending; backing off {conflict_backoff}s")
+                    continue
                 last_sent[role] = now
                 log(f"{role}: was {execution}; woke it")
             except Exception as error:
