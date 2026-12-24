@@ -282,6 +282,7 @@ class RunResult:
     capture_ms: list[float] = field(default_factory=list)
     perf: dict[str, Any] = field(default_factory=dict)
     wire_bytes: int = 0
+    raw_bytes: int = 0
     wall_seconds: float = 0.0
     error: str = ""
 
@@ -298,6 +299,7 @@ def run_sweep(sdk: str, pins: dict[str, str]) -> RunResult:
         records = collector.records()
         result.records = len(records)
         result.wire_bytes = sum(record["wire_bytes"] for record in records)
+        result.raw_bytes = sum(record.get("json_bytes", 0) for record in records)
         result.events = arena_decode.decode(
             records, SDK_SPECS[sdk]["decoder"], python
         )
@@ -810,13 +812,21 @@ def report(
     lines.append("")
     lines.append("## A. capture (planted failures)")
     lines.append("")
-    lines.append("| sdk | captured | unique events | wire bytes | exit | error |")
-    lines.append("| --- | --- | --- | --- | --- | --- |")
+    lines.append(
+        "| sdk | captured | unique events | wire bytes (compressed) | json bytes | ratio | exit | error |"
+    )
+    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- |")
     for result in results:
         cov = coverage(result)
+        ratio = (
+            f"{result.raw_bytes / result.wire_bytes:.1f}x"
+            if result.wire_bytes
+            else "n/a"
+        )
         lines.append(
             f"| {result.sdk} | {cov['captured']}/{cov['planted']} | {len(result.events)} | "
-            f"{result.wire_bytes} | {result.exit_code} | {result.error[:80]} |"
+            f"{result.wire_bytes} | {result.raw_bytes} | {ratio} | "
+            f"{result.exit_code} | {result.error[:80]} |"
         )
     lines.append("")
     categories = sorted(

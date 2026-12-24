@@ -44,6 +44,7 @@ class Record:
             "headers": self.headers,
             "content_encoding": encoding,
             "wire_bytes": len(self.body),
+            "json_bytes": len(body),
             "body_b64": base64.b64encode(body).decode("ascii"),
         }
 

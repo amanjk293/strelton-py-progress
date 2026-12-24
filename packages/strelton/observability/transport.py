@@ -44,6 +44,15 @@ _ENVELOPE_TYPE = "application/x-strelton-envelope"
 _FINALIZED_KEY = "__strelton_finalized__"
 
 
+_GZIP_LEVEL_SMALL = 9
+_GZIP_LEVEL_LARGE = 6
+_GZIP_LARGE_BYTES = 1 << 20
+
+
+def _gzip_level(size: int) -> int:
+    return _GZIP_LEVEL_SMALL if size <= _GZIP_LARGE_BYTES else _GZIP_LEVEL_LARGE
+
+
 class Priority(IntEnum):
     CRITICAL = 0
     ERROR = 1
@@ -1815,7 +1824,7 @@ class Transport:
         if self._config.key:
             headers["X-Strelton-Key"] = self._config.key
         if compressed:
-            payload = gzip.compress(payload, compresslevel=1)
+            payload = gzip.compress(payload, compresslevel=_gzip_level(len(payload)))
             headers["Content-Encoding"] = "gzip"
         headers.update(self._config.headers)
         result = self._request(
