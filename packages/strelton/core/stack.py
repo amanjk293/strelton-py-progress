@@ -13,6 +13,10 @@ from typing import Any, Optional
 
 from .safe_value import DEFAULT_POLICY, SafeValuePolicy, safe_text, sanitize
 
+# A frame's locals are shown as one-line values in an error report; walking a 100-item list of
+# primitives per frame buys nothing a debugger would show and costs ~35 us of capture time.
+_LOCALS_POLICY = SafeValuePolicy(max_items=25)
+
 DEFAULT_MAX_FRAMES = 50
 DEFAULT_MAX_CHAIN = 8
 DEFAULT_MAX_GROUP_CHILDREN = 10
@@ -373,7 +377,7 @@ def _frame_info(frame: Any, lineno: int, roots: tuple[str, ...]) -> dict[str, An
         raw = dict(frame.f_locals)
         if allowlist:
             raw = {key: raw[key] for key in allowlist if key in raw}
-        captured = sanitize(raw)
+        captured = sanitize(raw, _LOCALS_POLICY)
         if isinstance(captured, dict):
             result["locals"] = dict(list(captured.items())[:50])
     return result
