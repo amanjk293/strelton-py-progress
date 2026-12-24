@@ -33,6 +33,7 @@ class DBSpan:
         statement: Optional[str] = None,
         target: Optional[str] = None,
         attributes: Optional[Mapping[str, Any]] = None,
+        error: Optional[str] = None,
     ) -> None:
         self.system = str(system)
         self.statement = (
@@ -41,10 +42,11 @@ class DBSpan:
         self.operation = operation or _operation(statement) or "unknown"
         self.target = target
         self.attributes = dict(attributes or {})
+        self.error = error
         self.span: Optional[Any] = None
 
     def __enter__(self) -> DBSpan:
-        name = f"{self.operation} {self.target}".strip()
+        name = " ".join(part for part in (self.operation, self.target) if part)
         values: dict[str, Any] = {
             "db.system": self.system,
             "db.operation": self.operation,
@@ -56,6 +58,8 @@ class DBSpan:
             values["db.statement.fingerprint"] = statement_fingerprint(
                 self.statement
             )
+        if self.error:
+            values["db.error_type"] = self.error
         values.update(self.attributes)
         self.span = start_span(name or "db", op="db", attributes=values)
         self.span.__enter__()
@@ -65,6 +69,8 @@ class DBSpan:
         if self.span is not None:
             if exc is not None:
                 self.span.set_status("error", type(exc).__name__)
+            elif self.error:
+                self.span.set_status("error", self.error)
             else:
                 self.span.set_status("ok")
             self.span.finish()
@@ -76,6 +82,7 @@ def db_span(
     statement: Optional[str] = None,
     target: Optional[str] = None,
     attributes: Optional[Mapping[str, Any]] = None,
+    error: Optional[str] = None,
 ) -> DBSpan:
     return DBSpan(
         system,
@@ -83,6 +90,7 @@ def db_span(
         statement=statement,
         target=target,
         attributes=attributes,
+        error=error,
     )
 
 
@@ -121,6 +129,7 @@ def emit_db_span(
     target: Optional[str] = None,
     duration: float = 0.0,
     attributes: Optional[Mapping[str, Any]] = None,
+    error: Optional[str] = None,
 ) -> None:
     with db_span(
         system,
@@ -128,6 +137,7 @@ def emit_db_span(
         statement=statement,
         target=target,
         attributes=attributes,
+        error=error,
     ) as span:
         if span.span is not None and duration > 0:
             span.span.start_time = time.time() - duration
@@ -349,13 +359,26 @@ def instrument_asyncpg(
     return AsyncConnectionProxy(connection, "postgresql", target)
 
 
-def instrument_sqlalchemy(engine: Any, target: Optional[str] = None) -> None:
-    event = importlib.import_module("sqlalchemy").event
-    if getattr(type(engine), "_strelton_auto", False):
-        return
+def _sqlalchemy_system(engine: Any) -> str:
+    dialect = getattr(engine, "dialect", None)
+    name = getattr(dialect, "name", None)
+    return str(name) if name else "sqlalchemy"
 
-    started: dict[int, tuple[float, str]] = {}
 
+def _sqlalchemy_target(engine: Any, target: Optional[str]) -> Optional[str]:
+    if target:
+        return target
+    url = getattr(engine, "url", None)
+    database = getattr(url, "database", None)
+    if database:
+        return str(database)
+    dialect = getattr(getattr(engine, "dialect", None), "name", None)
+    return str(dialect) if dialect else None
+
+
+def _sqlalchemy_listeners(
+    target: Optional[str],
+) -> tuple[Callable[..., None], Callable[..., None], Callable[..., None]]:
     def before(
         conn: Any,
         cursor: Any,
@@ -364,7 +387,7 @@ def instrument_sqlalchemy(engine: Any, target: Optional[str] = None) -> None:
         context: Any,
         executemany: bool,
     ) -> None:
-        started[id(context)] = (time.perf_counter(), statement)
+        context._strelton_started = (time.perf_counter(), statement, executemany)
 
     def after(
         conn: Any,
@@ -374,18 +397,51 @@ def instrument_sqlalchemy(engine: Any, target: Optional[str] = None) -> None:
         context: Any,
         executemany: bool,
     ) -> None:
-        entry = started.pop(id(context), None)
-        duration = time.perf_counter() - (entry[0] if entry else time.perf_counter())
+        entry = getattr(context, "_strelton_started", None)
+        context._strelton_started = None
+        began = entry[0] if entry else time.perf_counter()
+        engine = getattr(conn, "engine", None)
         emit_db_span(
-            "sqlalchemy",
+            _sqlalchemy_system(engine),
             "executemany" if executemany else _operation(statement),
             statement,
-            target=target,
-            duration=duration,
+            target=_sqlalchemy_target(engine, target),
+            duration=time.perf_counter() - began,
         )
 
+    def handle_error(exception_context: Any) -> None:
+        context = getattr(exception_context, "execution_context", None)
+        entry = getattr(context, "_strelton_started", None) if context else None
+        if context is not None:
+            context._strelton_started = None
+        if entry is None:
+            return
+        original = getattr(exception_context, "original_exception", None)
+        engine = getattr(exception_context, "engine", None) or getattr(
+            exception_context, "connection", None
+        )
+        emit_db_span(
+            _sqlalchemy_system(engine),
+            "executemany" if entry[2] else _operation(entry[1]),
+            entry[1],
+            target=_sqlalchemy_target(engine, target),
+            duration=time.perf_counter() - entry[0],
+            error=type(original).__name__ if original is not None else "DBAPIError",
+        )
+
+    return before, after, handle_error
+
+
+def instrument_sqlalchemy(engine: Any, target: Optional[str] = None) -> None:
+    event = importlib.import_module("sqlalchemy").event
+    if getattr(type(engine), "_strelton_auto", False):
+        return
+    before, after, handle_error = _sqlalchemy_listeners(
+        _sqlalchemy_target(engine, target)
+    )
     event.listen(engine, "before_cursor_execute", before)
     event.listen(engine, "after_cursor_execute", after)
+    event.listen(engine, "handle_error", handle_error)
 
 
 def install_sqlalchemy() -> None:
@@ -394,37 +450,10 @@ def install_sqlalchemy() -> None:
 
     if getattr(Engine, "_strelton_auto", False):
         return
-    started: dict[int, tuple[float, str]] = {}
-
-    def before(
-        conn: Any,
-        cursor: Any,
-        statement: str,
-        parameters: Any,
-        context: Any,
-        executemany: bool,
-    ) -> None:
-        started[id(context)] = (time.perf_counter(), statement)
-
-    def after(
-        conn: Any,
-        cursor: Any,
-        statement: str,
-        parameters: Any,
-        context: Any,
-        executemany: bool,
-    ) -> None:
-        entry = started.pop(id(context), None)
-        duration = time.perf_counter() - (entry[0] if entry else time.perf_counter())
-        emit_db_span(
-            "sqlalchemy",
-            "executemany" if executemany else _operation(statement),
-            statement,
-            duration=duration,
-        )
-
+    before, after, handle_error = _sqlalchemy_listeners(None)
     event.listen(Engine, "before_cursor_execute", before)
     event.listen(Engine, "after_cursor_execute", after)
+    event.listen(Engine, "handle_error", handle_error)
     Engine._strelton_auto = True
     from .registry import mark_integration
 

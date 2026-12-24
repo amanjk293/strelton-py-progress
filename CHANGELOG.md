@@ -10,6 +10,10 @@ Entries are newest first and describe work landed in this repository.
 
 ### Fixed
 
+- SQLAlchemy spans name the dialect (`SELECT sqlite`) instead of `SELECT None`, report
+  `db.system` as the database dialect rather than the client library, and emit an error
+  span when a statement fails (failed queries used to produce no span at all).
+- DB span timing no longer accumulates in a shared dict on failing statements.
 - celery tasks now carry the producer's trace context (`traceparent`, b3, tracestate,
   baggage) on `apply_async`/`send_task`, so a worker joins the request's trace instead of
   starting a new one.

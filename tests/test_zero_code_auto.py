@@ -171,7 +171,7 @@ def test_sqlalchemy_zero_code():
         "for event in events if event.get('type') == 'span']))\n"
     )
     events = _run(code)
-    assert any(event["db_system"] == "sqlalchemy" for event in events)
+    assert any(event["db_system"] == "sqlite" for event in events)
 
 
 def test_requests_zero_code():
