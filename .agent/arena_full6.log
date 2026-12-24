@@ -1,0 +1,10 @@
+strelton: events=97 records=5 exit=0 error=
+sentry: events=97 records=97 exit=0 error=
+rollbar: events=97 records=97 exit=0 error=
+bugsnag: events=97 records=97 exit=0 error=
+honeybadger: events=97 records=97 exit=0 error=
+elastic: events=97 records=2 exit=0 error=
+ddtrace: events=97 records=2 exit=0 error=
+otel: events=97 records=1 exit=0 error=
+newrelic: skipped
+wrote /workspace/project/.agent/SCORES.md
