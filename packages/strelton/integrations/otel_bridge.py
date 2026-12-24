@@ -19,6 +19,19 @@ _KINDS = {
     "consumer": "SPAN_KIND_CONSUMER",
     "internal": "SPAN_KIND_INTERNAL",
 }
+_KIND_BY_OP = {
+    "http.server": "SPAN_KIND_SERVER",
+    "websocket.server": "SPAN_KIND_SERVER",
+    "rpc.server": "SPAN_KIND_SERVER",
+    "http.client": "SPAN_KIND_CLIENT",
+    "rpc.client": "SPAN_KIND_CLIENT",
+    "db": "SPAN_KIND_CLIENT",
+    "db.vector": "SPAN_KIND_CLIENT",
+    "scrapy": "SPAN_KIND_CLIENT",
+    "queue.publish": "SPAN_KIND_PRODUCER",
+    "queue.consume": "SPAN_KIND_CONSUMER",
+    "queue.process": "SPAN_KIND_CONSUMER",
+}
 
 
 class OTelError(ValueError):
@@ -131,7 +144,7 @@ def to_otel_span(
         "span_id": span_id,
         "parent_span_id": parent_span_id,
         "name": str(data.get("name", "")),
-        "kind": _KINDS.get(str(data.get("op", "")).lower(), "SPAN_KIND_INTERNAL"),
+        "kind": _span_kind(data.get("op")),
         "start_time_unix_nano": start,
         "end_time_unix_nano": end,
         "attributes": dict(data.get("attributes") or {}),
@@ -144,6 +157,19 @@ def to_otel_span(
     if resource:
         payload["resource"] = dict(resource)
     return payload
+
+
+def _span_kind(op: Any) -> str:
+    text = str(op or "").lower()
+    if text in _KIND_BY_OP:
+        return _KIND_BY_OP[text]
+    if text in _KINDS:
+        return _KINDS[text]
+    if text.endswith(".server"):
+        return "SPAN_KIND_SERVER"
+    if text.endswith(".client"):
+        return "SPAN_KIND_CLIENT"
+    return "SPAN_KIND_INTERNAL"
 
 
 def export_to_otel(payload: dict[str, Any], tracer: Any) -> Any:
@@ -186,13 +212,59 @@ def export_to_otel(payload: dict[str, Any], tracer: Any) -> Any:
     }
     span = tracer.start_span(
         str(payload.get("name", "")),
+        context=_trace_context(module, payload),
         kind=kind,
         attributes=attributes,
         links=links,
+        start_time=_nanoseconds(payload.get("start_time_unix_nano")),
     )
     span.set_status(status_type(status_code, str(status.get("message", ""))))
-    span.end()
+    span.end(end_time=_nanoseconds(payload.get("end_time_unix_nano")))
     return span
+
+
+def _trace_context(module: Any, payload: Mapping[str, Any]) -> Any:
+    """Park the bridge span inside the recorded trace.
+
+    The OTel API has no way to pin an exact span id, so the bridged span is
+    parented on the span it mirrors: the trace id survives and the original
+    span id still shows up in the tree.
+    """
+    trace_id = str(payload.get("trace_id") or "")
+    span_id = str(payload.get("parent_span_id") or payload.get("span_id") or "")
+    try:
+        span_context = module.SpanContext(
+            trace_id=int(trace_id, 16),
+            span_id=int(span_id, 16),
+            is_remote=True,
+            trace_flags=_sampled(module),
+        )
+    except (TypeError, ValueError):
+        return None
+    return module.set_span_in_context(module.NonRecordingSpan(span_context))
+
+
+def _sampled(module: Any) -> Any:
+    """Build a sampled TraceFlags value.
+
+    Without it the SDK's parent-based sampler reads an unsampled parent and
+    drops the bridged span, so nothing reaches the exporter at all.
+    """
+    flags = getattr(module, "TraceFlags", None)
+    if flags is None:
+        return None
+    try:
+        return flags(flags.SAMPLED)
+    except Exception:
+        return None
+
+
+def _nanoseconds(value: Any) -> Optional[int]:
+    try:
+        nanoseconds = int(value)
+    except (TypeError, ValueError):
+        return None
+    return nanoseconds or None
 
 
 def _identifier(value: Any, length: int, field_name: str) -> str:

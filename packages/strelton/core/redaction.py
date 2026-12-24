@@ -6,6 +6,7 @@ import hashlib
 import ipaddress
 import math
 import re
+import threading
 import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
@@ -297,6 +298,30 @@ _STRUCTURAL_SECRET_SOURCE = (
 # Only consulted for values that already look like an ID under a sensitive key, so it is
 # compiled on first use: this alternation alone is 12 ms of the module's import time.
 _STRUCTURAL_SECRET: Optional[re.Pattern[str]] = None
+
+
+_WARM_LOCK = threading.Lock()
+_WARMED = False
+
+
+def warm_structural_secret() -> None:
+    """Compile the structural-secret pattern on a daemon thread.
+
+    The compile costs a couple of milliseconds of GIL, which init used to pay up
+    front. Deferring it pushed the cost into the first delivery, where it stalls
+    whichever capture is running at the time, so init warms it instead and the
+    compile overlaps with the rest of initialisation.
+    """
+    global _WARMED
+    with _WARM_LOCK:
+        if _WARMED:
+            return
+        _WARMED = True
+    threading.Thread(
+        target=_structural_secret,
+        name="strelton-redaction-warm",
+        daemon=True,
+    ).start()
 
 
 def _structural_secret() -> re.Pattern[str]:

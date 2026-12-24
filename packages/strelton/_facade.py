@@ -2491,6 +2491,12 @@ def init(
     _validate_init_options(validation, strict=False)
     _validate_init_options(validation, strict=True)
     try:
+        from .core.redaction import warm_structural_secret
+
+        warm_structural_secret()
+    except Exception:
+        pass
+    try:
         initialized = _init_impl(
             dsn,
             environment=environment,

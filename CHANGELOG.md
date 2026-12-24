@@ -10,6 +10,12 @@ Entries are newest first and describe work landed in this repository.
 
 ### Fixed
 
+- Capture p99 no longer spikes to ~10 ms: `init()` warms the structural-secret regex on a
+  daemon thread instead of letting the first delivery compile it under the GIL. Bench gate
+  p99 9.9 ms -> 0.21 ms on its default workload.
+- `export_to_otel` keeps span timing (nanoseconds instead of the wall clock), maps the real
+  operation names to OTel span kinds, and parents the bridged span on the span it mirrors so
+  the trace id survives. Spans used to arrive with zero duration in a fresh trace.
 - Envelopes are gzipped at level 6 instead of 9: same size on real payloads (the arena's
   wire total actually dropped from 22150 B to 21327 B), half the CPU, and ~15% lower capture
   latency because the worker thread holds the GIL while compressing.

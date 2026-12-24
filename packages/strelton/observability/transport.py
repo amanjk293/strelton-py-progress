@@ -2388,7 +2388,9 @@ def _encode_envelope(
     }
     chunks = [_json.dumps_bytes(header)]
     items = prepared if prepared is not None else [_prepare_event(event) for event in events]
-    for item in items:
+    for index, item in enumerate(items):
+        if index and not index % 16:
+            _yield_interpreter()
         item_header = {"type": item.item_type, "length": len(item.body)}
         chunks.append(_json.dumps_bytes(item_header))
         chunks.append(item.body)
