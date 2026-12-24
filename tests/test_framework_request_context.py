@@ -282,6 +282,30 @@ def test_tornado_route_recovers_template_from_matched_rule():
     assert _tornado_route(Handler()) == "/orders/{order_id}"
 
 
+def test_tornado_route_names_positional_groups():
+    import re
+
+    from strelton.integrations.frameworks import _tornado_route
+
+    class Request:
+        path = "/orders/48213"
+
+    class Matcher:
+        regex = re.compile("/orders/([^/]+)$")
+
+    class Rule:
+        matcher = Matcher()
+
+    class Router:
+        rules = [Rule()]
+
+    class Handler:
+        request = Request()
+        application = type("App", (), {"wildcard_router": Router()})()
+
+    assert _tornado_route(Handler()) == "/orders/{arg}"
+
+
 def test_route_from_scope_prefers_path_template():
     from strelton.integrations.web import _route_from_scope
 

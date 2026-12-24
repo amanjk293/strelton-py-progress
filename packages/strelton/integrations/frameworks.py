@@ -469,6 +469,64 @@ def install_litestar(app: Any) -> None:
     _mark_instrumented("litestar")
 
 
+def _replace_plain_groups(template: str) -> str:
+    """Turn a route regex into a template: named groups keep their name, positional ones become
+    `{arg}`, `{arg2}`, ... so a `/orders/([^/]+)` rule groups like `/orders/{order_id}` does."""
+    parts: list[str] = []
+    index = 0
+    counter = 0
+    length = len(template)
+    while index < length:
+        char = template[index]
+        if char == "\\" and index + 1 < length:
+            parts.append(template[index : index + 2])
+            index += 2
+            continue
+        if char != "(":
+            parts.append(char)
+            index += 1
+            continue
+        if template.startswith("(?P<", index):
+            end = _group_end(template, index)
+            if end > 0:
+                parts.append("{" + template[index + 4 : template.index(">", index)] + "}")
+                index = end + 1
+                continue
+        if template.startswith("(?", index):
+            parts.append(char)
+            index += 1
+            continue
+        end = _group_end(template, index)
+        if end < 0:
+            parts.append(char)
+            index += 1
+            continue
+        counter += 1
+        parts.append("{arg}" if counter == 1 else "{arg%d}" % counter)
+        index = end + 1
+        while index < length and template[index] in "+*?":
+            index += 1
+    return "".join(parts)
+
+
+def _group_end(template: str, start: int) -> int:
+    depth = 0
+    index = start
+    while index < len(template):
+        char = template[index]
+        if char == "\\":
+            index += 2
+            continue
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                return index
+        index += 1
+    return -1
+
+
 def _tornado_route(handler: Any) -> str:
     path = str(getattr(getattr(handler, "request", None), "path", "") or "")
     router = getattr(getattr(handler, "application", None), "wildcard_router", None)
@@ -482,8 +540,7 @@ def _tornado_route(handler: Any) -> str:
                 continue
         except re.error:
             continue
-        template = pattern.rstrip("$")
-        return re.sub(r"\(\?P<([^>]+)>[^)]*\)", r"{\1}", template)
+        return _replace_plain_groups(pattern.rstrip("$").lstrip("^"))
     return path
 
 
