@@ -703,6 +703,9 @@ Repo: `/workspace/strelton-py`, branch `redaction/platform-tokens`. Two commits,
    Full suite: 774 passed, 55 skipped. Three consecutive full runs (13:59 / 14:14 / 14:35) reproduce
    D 0.84-0.85, A 27.1x, G 5 / 137 / 156 ms. D70 (`191a3f14`): tornado positional route rules now
    render as `{arg}` templates; 775 tests pass and the 14:35 run is the recorded table.
+   D71 (`246d107e`): `http.client`/`ssl` off the init path (tracing off defers the patch to the
+   import hook, `tracing._lock` became reentrant, `ops/__init__` lazy). Init 121 -> ~110 ms cold;
+   no arena column moved (G 136 ms is delivery-bound). 777 tests pass; 15:59 run is the table.
    The editorial state block lives in `.agent/state_block.md` and is re-spliced after each full run
    (a run rewrites `SCORES.md` from the sidecar); `--render-only` is byte-stable over it.
 

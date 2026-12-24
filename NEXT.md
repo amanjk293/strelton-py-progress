@@ -142,6 +142,14 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
     three-run rerun before any claim; try cherrypy route templates only if a rule table turns out to
     be reachable; revisit G only with a design that makes init lazy *and* proves the first event is
     not slower.
+31. D71 closed the G startup question: `http.client` + `ssl` no longer load at init (the import hook
+    patches them when they arrive), `ops/__init__` is lazy, and the arena G row did not move (136 ms)
+    because first-event includes the POST. The remaining 136 is ~20 ms interpreter + 5 import +
+    ~90 ms of capture-side modules + ~24-31 ms of stdlib for the request. Anything further means
+    making redaction/breadcrumb compilation lazy, which the first capture then pays — do not chase
+    it without a design that keeps E at 0.19 ms. Next increments worth trying, in order: cherrypy
+    route templates if the dispatcher exposes anything rule-shaped; a cheaper queued dict for D;
+    more H2 frameworks.
     (Original lead kept for context: 4.27 MB vs sentry 0.62.)
     Measured 2026-12-24, not a leak (six rounds of 200 captures plateau at 38.0 MB) and not
     tracemalloc overhead (4.35 MB with tracemalloc off). So ~14 kB of arena growth per event.

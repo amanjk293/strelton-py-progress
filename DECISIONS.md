@@ -1124,3 +1124,20 @@ escapes are skipped. Route grouping is what the field exists for, so this is a c
 cosmetics. Cherrypy stays on the concrete path: it dispatches over an object tree, not a rule
 table, so there is no pattern to recover, and inventing one from the path would mis-group.
 775 tests pass; the arena H2 row now reads `/orders/{arg}`.
+
+D71. `http.client` and `ssl` are not imported at init any more (`246d107e`). `instrument_http` used
+to patch `http.client` eagerly, which imported it — and `http.client` imports `ssl` — for ~31 ms of
+every startup, to instrument a module a plain app may never touch, and to monkey-patch that module
+even with tracing off. Now: tracing off at init skips the eager import and relies on the import
+hook, which patches `http.client` the moment it arrives (registered callback, so coverage is the
+same for apps that import it later); tracing on still patches eagerly, so an alias taken before
+init is instrumented exactly as before; the public `strelton.instrument_http()` forces eager too.
+Three things had to be right. The callback has to resolve the module through `sys.modules`, because
+at notify time the parent package has not bound the `client` attribute yet and `http.client` raises
+"cannot access submodule ... circular import". `tracing._lock` had to become an `RLock`: patching
+imports `http.client`, the callback patches again on the same thread, and the second acquire
+deadlocked the whole suite. And `ops/__init__` became lazy (PEP 562) because init imports
+`kube_health` for its own import hook and the eager re-exports dragged the notifier stack (and
+`urllib.request`) in with it. Measured: init 121 -> 104-117 ms cold; arena G unchanged at 136 ms
+because the first event needs a POST and the worker still imports `http.client` + `urllib.request`
+before it can send — the win is for processes that never deliver, not for first-event latency.
