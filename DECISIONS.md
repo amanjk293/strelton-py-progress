@@ -1183,3 +1183,17 @@ row is unchanged (none leaked, 10 events masked, 6/6 safe text); E and A are ins
 across the 16:37 and 16:50 runs. Known over-mask: `tokenizer` is masked because `token` is a strong
 hint; left alone rather than weakening `token`.
 
+D76. Value shapes, swept after the key names (`f293bb78`). The same idea applied to twenty-two shapes
+the C scenario does not plant: four leaked. `DB_PASSWORD=...`/`MYSQL_PWD=...` because `_KEY_VALUE`
+anchored the key on `\b` and an identifier prefix has no word boundary before `PASSWORD`; a cookie
+header's *second* pair (`Cookie: theme=dark; sid=...`), because the header rule masks the first pair
+as a unit and stops at the `;`; CLI flags (`--token ...`), because nothing looked at argv-shaped text;
+and a Digest `response="<md5>"`. Fixes: allow `word_`/`word-`/`word.` prefixes on the key rule, add
+`_COOKIE_PAIR` (masks pairs whose name hints at a session, keeps `lang=en`), `_CLI_FLAG` and
+`_DIGEST_RESPONSE` (hex only, gated on `digest`), each behind a cheap `in` gate so E stays put.
+Already covered before this change, so documented as such: presigned S3/GCS/Azure-SAS URLs,
+connection strings (`;Password=`), `jdbc:...password=`, userinfo URLs, form bodies, YAML/env dumps and
+private key blocks. Known cosmetic over-mask: a cookie header's first pair becomes `Cookie=[Filtered]`
+(the pre-existing header rule), so its *name* is lost; the value is what matters and the trailing
+pairs stay readable. 868 tests pass; arena A/D/E/G inside their seven-run bands.
+

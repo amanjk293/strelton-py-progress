@@ -156,10 +156,12 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
     smaller batches trade A linearly. Do not reopen without a batch design that beats
     64 x dict. D74 ran the arena app under `-X dev -W error::ResourceWarning` in sweep, memory and
     http modes: exit 0, no warnings, so the transport's socket and the source-context reader are
-34. D75 swept the redaction *key names* (C only plants values) and closed 12 leaking spellings, with a
-    75-case matrix pinning both directions. Next increments worth trying, in order: the same sweep for
-    value shapes C does not plant (signed URLs, SAS tokens, connection strings with `;Password=`);
-    more H2 frameworks; an E probe that exercises the inline path as well as the background worker.
+35. D76 did the value-shape sweep: prefixed keys, later cookie pairs, CLI flags and Digest responses
+    were leaking and now are not; presigned URLs, SAS tokens, connection strings and userinfo URLs were
+    already covered. Both sweeps are pinned in `tests/test_redaction_key_names.py` (89 cases). Next
+    increments worth trying, in order: the same sweep for *containers* (log records, sql parameters,
+    http client breadcrumbs) rather than bare strings; more H2 frameworks; an E probe that exercises
+    the inline path as well as the background worker.
     Harness note: the 16:37 H2 bottle row failed with `ChildProcessError: [Errno 10]` and passed on
     the 16:50 rerun; treat a single n/a row as a harness flake, not a regression, but rerun before
     claiming the table.
