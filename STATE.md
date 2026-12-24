@@ -653,6 +653,10 @@ Repo: `/workspace/strelton-py`, branch `redaction/platform-tokens`. Two commits,
    `bd43b350` after an A/B on arena section G (5 runs each): first event 140.4 ms eager vs
    146.7 ms lazy, i.e. +6 ms on the competitive metric for -14 ms on the gate's init p50.
    See D65. init is back to 112.28 ms p50, capture p50 0.0938, throughput 44844/s.
+   Also audited the three remaining init ideas from NEXT item 21 (runtime.process, dataclasses,
+   transport's urllib fallback): each is either needed before the first event or worth <1 ms, so
+   init is at its structural floor and item 21 is parked pending a product decision (slim
+   capture-only facade / async instrumentation).
 
 Not done / next: init is ~112 ms of module loading (NEXT.md item 21) — the parallel pre-import
 experiment made it *worse* (120 -> 124 ms) and was reverted. The unique-capture gap is closed

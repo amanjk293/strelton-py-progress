@@ -103,6 +103,19 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
          (config, scopes) to plain classes with explicit `__init__`.
       3. redaction's compiles (6.5 ms) — only if the table can be made cheaper (fewer
          alternations, cheaper flags) rather than moved.
+
+    Investigated 2026-12-24 and all three are dead ends at the sizes involved:
+      - `runtime.process` is 111 lines of cheap stdlib, imported by `core.config` for
+        `process_identity`; config needs it before the first event, so it cannot move.
+      - `dataclasses` on the init path is only 10 classes and its 6.3 ms is almost entirely
+        `inspect` (5.5 ms), which `tracing` imports directly anyway. Removing dataclasses buys
+        ~0.8 ms for rewriting 10 frozen/field classes.
+      - `transport`'s `urllib.request` is the `reuse_connections=False` / proxy fallback, so it
+        is needed at import; it also only costs ~1.4 ms once `http.client` is already imported.
+    Conclusion: **init is at its structural floor (~112 ms)**. Beating bugsnag's 83 ms needs a
+    product decision, not a micro-optimisation: e.g. `init()` returning before instrumentation
+    finishes, or a slim "capture-only" facade that defers tracing/diskqueue (10 ms combined)
+    until those features are actually used. Parked pending that call.
 22. cherrypy's route is still the concrete path: `default(self, order_id)` dispatch has no
     template to report. If cherrypy grouping matters, that needs a dispatch-rule scrape.
 
