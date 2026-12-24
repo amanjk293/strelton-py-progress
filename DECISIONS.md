@@ -1197,3 +1197,16 @@ private key blocks. Known cosmetic over-mask: a cookie header's first pair becom
 (the pre-existing header rule), so its *name* is lost; the value is what matters and the trailing
 pairs stay readable. 868 tests pass; arena A/D/E/G inside their seven-run bands.
 
+D77. SQL breadcrumbs, the container the sweeps had not looked at (`cfe08811`). Three leaks, all shapes
+the C scenario never plants: an `INSERT ... (columns) VALUES (...)` where the sensitive column is not
+the first (nothing links a column list to its literals), a placeholder statement whose bound values
+follow as `-- params: [...]` or a tuple, and psycopg's `execute('...', ('value',))`. The fix is
+positional for the column list (split both sides at top level, compare column names through the same
+sensitivity test the dict path uses) plus a doctrine for the rest: once any part of a statement is
+known to be sensitive, every remaining value-position literal in that statement is masked, because
+they are that statement's bind parameters. The statement text itself stays readable, which is what B
+needs. Statements with no sensitive column are byte-identical (`SELECT id FROM t WHERE kind = 'signup'`
+and `INSERT INTO orders (sku, qty) VALUES ('A-1', 3)` are pinned by tests). 878 tests pass; E stayed at
+0.190 / 0.123 ms because the pass is gated on a quote plus a SQL keyword, and the arena C row is
+unchanged.
+

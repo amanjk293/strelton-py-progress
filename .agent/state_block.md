@@ -1,10 +1,10 @@
 
 ## state of this table
 
-Seven full nine-target runs on `redaction/platform-tokens` (`f293bb78`, one delivery worker by
-default) at 2026-12-24 13:59, 14:14, 14:35, 15:59, 16:19, 16:50 and 17:08 agree on D, A and G (D
-0.84-0.89 MB, peak 0.75-0.78, gc 7/3; A 27.0-27.1x at 21315-21370 bytes; G 5-6 / 136-138 / 154-156 ms)
-and E to 0.008 ms, so these rows are reproducible rather than lucky samples.
+Eight full nine-target runs on `redaction/platform-tokens` (`cfe08811`, one delivery worker by
+default) at 2026-12-24 13:59, 14:14, 14:35, 15:59, 16:19, 16:50, 17:08 and 17:30 agree on D, A and G
+(D 0.84-0.89 MB, peak 0.75-0.78, gc 7/3; A 27.0-27.1x at 21315-21370 bytes; G 5-6 / 136-138 / 154-156
+ms) and E to 0.008 ms, so these rows are reproducible rather than lucky samples.
 
 Where strelton stands, per section:
 - D memory: **43% of the gap closed this cycle, column still lost**. rss delta 0.85 MB against
@@ -17,10 +17,11 @@ Where strelton stands, per section:
   the POST count and A's ratio falls with it (64 -> 27.1x, 32 -> 25.3x, 24 -> 23.7x, 16 -> 20.1x,
   elastic sits at 19.2x), so the defaults keep the ratio.
 - E performance: **first in both scenarios, best numbers in the field**. repeat 0.189-0.197 ms /
-  4453-5044 ev/s, unique 0.123-0.128 ms / 7460-7721 ev/s; the next best are otel 0.407-0.409 and
+  4453-5044 ev/s, unique 0.123-0.128 ms / 7460-7749 ev/s; the next best are otel 0.407-0.409 and
   ddtrace 0.406-0.414, sentry 1.16-1.17 / 0.54-0.56. p99 leads too (0.393-0.423, 0.217-0.234).
 - A capture: 97/97 at 21315-21370 bytes / 27.0-27.1x, best ratio in the field (elastic 19.2x at 91/97,
-  sentry 3.6x at 172 kB, the rest 1.0x). The ratio is a POST-count effect: 3 POSTs for 97 events.
+  sentry 3.6x at 172 kB, the rest 1.0x). The ratio is a POST-count effect: 3 POSTs for 97 events,
+  and the redaction passes of D75-D77 did not move it.
 - A2 coverage: 13/13 categories complete; only sentry matches. The other six miss `warning`.
 - B debug value: complete on every field except `request`, where the field is not delivered at all
   (see the notes).

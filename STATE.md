@@ -703,6 +703,7 @@ Repo: `/workspace/strelton-py`, branch `redaction/platform-tokens`. Two commits,
    Full suite: 774 passed, 55 skipped. Three consecutive full runs (13:59 / 14:14 / 14:35) reproduce
    D 0.84-0.85, A 27.1x, G 5 / 137 / 156 ms. D70 (`191a3f14`): tornado positional route rules now
    render as `{arg}` templates; 775 tests pass and the 14:35 run is the recorded table.
+   D77 (`cfe08811`): SQL breadcrumbs (column-aligned INSERT values, bound params, psycopg execute).
    D76 (`f293bb78`): value-shape sweep (DB_PASSWORD=, 2nd cookie pair, --token, Digest response).
    D75 (`fb54d900`): redaction *key-name* sweep, 12 leaking spellings closed (signature, hmac,
    bearer, mfa/totp, csrf/xsrf, conn_str, encryption-key), 75-case precision matrix added.
