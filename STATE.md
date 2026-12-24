@@ -658,6 +658,14 @@ Repo: `/workspace/strelton-py`, branch `redaction/platform-tokens`. Two commits,
    init is at its structural floor and item 21 is parked pending a product decision (slim
    capture-only facade / async instrumentation).
 
+6. Full nine-target arena rerun at `d748998a` (2026-12-24 11:32) to replace an older table
+   that a partial run had restored. One consistent run: E repeat 0.203 ms / 4568 ev/s, unique
+   0.125 / 7484 (otel 0.409 / 0.164, ddtrace 0.401 / 0.164); A 97/97 at 21339 B / 27.1x; A2
+   13/13; B 100% on every field but `request`; C no leaks, 10 masked, 6/6 safe; F recovers and
+   delivers where sentry does not; G import 6 / first event 139 / process 157 / 1.3 MB / 7 dists;
+   H only strelton and sentry produce an event; H2 8/8 frameworks with full context.
+   Also documented that B's honeybadger `request` 100% is an empty stub, not captured context.
+
 Not done / next: init is ~112 ms of module loading (NEXT.md item 21) — the parallel pre-import
 experiment made it *worse* (120 -> 124 ms) and was reverted. The unique-capture gap is closed
 (D64); the E scenarios now lead the field, so the next target is section G's `first event`

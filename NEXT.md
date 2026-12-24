@@ -132,8 +132,9 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
   keep only if numbers improve and nothing else drops -> gate -> commit
   STATE.md/NEXT.md/DECISIONS.md.
 - Careful: the arena rewrites `.agent/SCORES.md` from whatever targets it ran, so a
-  strelton-only run wipes the competitor table. After a partial run, `git checkout
-  .agent/SCORES.md` and merge only that SDK's rows, or rerun all nine before committing.
+  strelton-only run wipes the competitor table *and* the hand-written state section. After a
+  partial run, `git checkout .agent/SCORES.md` and merge only that SDK's rows; after a full run,
+  re-add the state section (it is not generated). Both were done at 11:32 on 2026-12-24.
 
 10. **Strelton init is ~112 ms of module loading** (36 dataclasses, 125 regex compiles). Cold
    `import strelton` is now 5 ms (D59) because the facade loads in `init()`. Lazy imports only
