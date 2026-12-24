@@ -597,3 +597,17 @@ for a reachable collector that keeps returning 500/429.
   timing dict that only grew on failures is gone (state lives on the execution context).
 - New tests: tests/test_db_sqlalchemy_spans.py (4).
 - Full suite: 732 passed, 55 skipped, 0 failed. CLAIMS.md refreshed (2026-12-24).
+
+## Session update — D50/D51/D52 (wire size, mcp, retry window)
+- **D50 wire size**: gzip level 1 -> 9 (6 above 1 MB). 97 events: 34.3 KB -> ~21 KB compressed,
+  against sentry 171.8 KB (3.6x, per-event envelopes) and elastic 18.7 KB (19.2x, 91/97).
+  Arena section A now prints compressed bytes, json bytes and the ratio.
+- **D51 mcp**: `MCPServerInstrumentation` wrapped async tools in a sync wrapper — async tools
+  stopped being coroutine functions, reported `ok` in 0.01 ms and swallowed their errors.
+  Now delegates to `instrument_mcp_call`. New tests: tests/test_mcp_server_tools.py.
+- **D52 retry window**: `TransportConfig.retry_window` (2 s) stops a flush from burning the
+  caller's timeout on a refusing collector. F: server_error 10.18 -> 2.78 s, rate_limit
+  11.49 -> 3.22 s, recover still 0.33 s with delivery (ddtrace 3.36 s, otel 5.2/7.0 s,
+  sentry 0.35 s but never delivers on recover).
+- Full suite: 743 passed, 55 skipped, 0 failed. Full nine-SDK arena rerun: SCORES.md current.
+- Commits: 3ffebb18 (sqlalchemy), 366e66c5 (gzip), 183c2903 (retry window + mcp).

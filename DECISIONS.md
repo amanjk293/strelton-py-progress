@@ -584,3 +584,79 @@ Tests (`tests/test_db_sqlalchemy_spans.py`) run against a real in-memory sqlite 
 dialect naming, literal scrubbing (`secret = 'hunter2'` → `secret = ?`), error span with
 parent linkage, and an assertion that listeners share no dict and leave no state on the
 execution context.
+
+## D50 — 34 KB was self-inflicted: gzip level 1 against sentry's level 9
+Backlog item 9 said strelton's payload was 36 KB against elastic's 19 KB "for the same 97
+events" and asked whether source context was the problem. Measured it instead.
+
+First correction to the measurement itself: the arena's `wire_bytes` is the body **as
+received**, i.e. compressed, and it was the only column, so nobody could tell how much of the
+gap was compression and how much was data. Section A now prints both: `wire bytes
+(compressed)`, `json bytes`, and the ratio.
+
+Then the payload: 577,909 JSON bytes for 97 events, of which 27.6% is source pre/context lines
+and 14.4% is frame locals. Elastic sends neither, so some gap is data we deliberately carry.
+But we compressed that 578 KB to 34 KB with `gzip.compress(..., compresslevel=1)` while
+sentry-sdk 3.1.0 defaults to `compresslevel=9` (transport.py: `self._compression_level = 9`).
+We were losing 40% of the wire size to a setting, not to a feature.
+
+Level 1 -> 9, measured on the same payload: 35,165 -> 20,777 bytes, 1.31 ms -> 3.72 ms of CPU
+per flush. The CPU is spent on the transport thread, off the capture path (E p50 stays
+0.34 ms), so the trade is one-sided. Above 1 MB the level drops back to 6 to bound the worst
+case (a multi-megabyte flush at level 9 costs ~1 s of sender time and buys ~3% bytes).
+
+Result: strelton 20,775 bytes against sentry's 171,792 for the same 97 events. Sentry's
+3.6x ratio is what per-event envelopes cost you — 97 separate gzip streams, each with its own
+header and dictionary reset. Our 27.8x comes from batching plus the level. Elastic remains
+smaller (18,653) but ships no source context and no locals; 11% more bytes for both is a
+position to defend, not to apologize for.
+
+## D51 — MCP server tools: the decorator broke async tools and lied about them
+`mcp` is on the unprobed list (item 18) and nothing in the suite touched
+`MCPServerInstrumentation`. Reading it first: `_wrap` built a **sync** `wrapper` that called
+`instrument_mcp_call(lambda: func(*args, **kwargs), ...)`. For an async tool the lambda is not
+a coroutine function, so the sync path ran, the lambda returned a coroutine object, and the
+span closed around the *creation* of the coroutine rather than its execution.
+
+Probed it with a real async tool: `inspect.iscoroutinefunction(decorated)` came back `False`
+(frameworks use exactly that check to decide whether to await a tool handler, so an async tool
+would be handed back to the MCP server as an un-awaited coroutine), the emitted event said
+`status: ok` with `duration_ms: 0.014` for a tool that raised after 50 ms, and the exception
+never reached the handler. Three failures from one line of indirection.
+
+`_wrap` now passes `func` straight to `instrument_mcp_call`, which already branches on
+`iscoroutinefunction` and has the async wrapper with error status and correct timing. After:
+`iscoroutinefunction: True`, `duration_ms: 50.3`, `status: error`, `error_type: RuntimeError`.
+
+Tests (`tests/test_mcp_server_tools.py`) cover the coroutine-function shape, a real awaited
+error with duration, the sync path, and the resource decorator (same `_wrap`). No MCP SDK
+needed — the public decorator is what broke.
+
+## D52 — flush() spent the caller's whole timeout on a collector that was refusing us
+Section F had strelton at 10.18 s and 11.49 s to give up on a collector answering 500 and 429,
+against ddtrace's 3.36 s and sentry's 0.35 s. Our exit code was right (0) and we were the only
+SDK besides ddtrace that delivered after a transient failure — we just got there by burning the
+caller's `flush(timeout=10.0)` in full. The timeout is a ceiling, not a target.
+
+Where the time went: the flush wait loop only exits on `_idle`, and `_idle` is never set while
+events are pending. With the breaker open (5 consecutive failures, 5 s reset) or a `Retry-After`
+in force, the worker is sleeping rather than sending, so the loop kept waiting until the
+deadline. Two 5 s breaker cycles plus backoff is the 10 s.
+
+`TransportConfig.retry_window` (default 2.0 s, 0 disables) now bounds how long a flush waits on
+a transport that is refusing: `_refusing_for_too_long` returns true once the window has elapsed
+*and* the breaker is open, a rate limit is in force, or the spool has stalled, and the wait loop
+breaks. The spool retry path got the same treatment (`_spool_stalled`, plus `_maybe_idle`
+treating a stalled spool as idle) so a batch that fails twice is not re-attempted every 0.5 s
+for the rest of the shutdown.
+
+Nothing is lost by giving up: the events are already spooled and stay there for the next
+process. `retry_window=0` restores the old wait-until-deadline behaviour for anyone who wants
+it, and a healthy collector is still awaited to completion (tested).
+
+Section F after: server_error 10.18 s -> 3.08 s, rate_limit 11.49 s -> 3.21 s, recover still
+0.38 s with delivery, garbage 0.18 s, closed 0.58 s. We are now the fastest of the eight to
+abandon a refusing collector while remaining the only one that also recovers.
+
+Tests: four in `tests/test_transport_reliability.py` against real local HTTP servers (500, 429
+with `Retry-After: 1`, healthy 200, and the zero-window control).

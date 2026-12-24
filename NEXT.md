@@ -21,16 +21,15 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
 6. ~~F reliability~~ DONE: section F scores recover/500/429/garbage/closed. Strelton is
    the only target that both delivers after a transient failure and never exits non-zero
    (ddtrace also recovers; honeybadger exits 1).
-7. ~~Strelton retry budget~~ PARTLY DONE (D39): unreachable now exits in ~1 s (was 12.7 s)
-   and `close()` no longer double-spends the budget. Still open: a reachable collector
-   returning 500/429 keeps strelton retrying for the caller's whole flush budget (10 s in
-   the arena, 2.5 s at exit). Decide whether to cap it with a wall-clock retry window
-   separate from the flush deadline.
+7. ~~Strelton retry budget~~ DONE (D52): `retry_window` (2 s) bounds how long a flush waits on
+   a refusing collector. F: server_error 10.18 s -> 3.08 s, rate_limit 11.49 s -> 3.21 s, and
+   we are still the only target that both recovers and exits 0.
 8. ~~G setup cost~~ DONE (D40): section G scores cold import, spawn→first event, spawn→exit,
    own MB, deps MB and dist count. Strelton first on import and footprint, second on process.
-9. **Wire-size shape**: strelton's 36 KB vs elastic's 19 KB for the same 97 events. Check
-   whether the extra 15 KB is source-line pre/post context that users actually want, and
-   whether compression level is the better trade than dropping data.
+9. ~~Wire-size shape~~ DONE (D50): it was gzip level 1 against sentry's 9. 34.3 KB -> 20.8 KB
+   for the same 97 events; section A now separates compressed bytes from json bytes. The
+   remaining gap to elastic (18.7 KB, 91/97 captured) is source context + locals, which
+   elastic does not send at all.
 
 10. ~~bottle/cherrypy/falcon/pyramid parity~~ DONE (D42): installed all four, H2 covers eight
     frameworks, and the probe found a bigger defect than expected — `exception.values` was
@@ -57,10 +56,10 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
 17. ~~sqlalchemy spans~~ DONE (D49): dialect naming (no more "SELECT None"), failed queries
     now emit error spans, timing moved off the shared dict onto the execution context.
 18. **NEW: still unprobed** hug, robyn, reflex (registered installers in
-    `integrations/frameworks_auto.py` that nothing exercises), and the non-web side: celery,
-    sqlalchemy, mcp, data_apps, verify, otel_bridge. hug is unmaintained and may not install
-    on 3.13; robyn pulls a rust toolchain. reflex needs next/npm, so the non-web side
-    (celery beats as spans, sqlalchemy query spans) is the cheaper next target.
+    `integrations/frameworks_auto.py` that nothing exercises), and the non-web side:
+    data_apps, verify, otel_bridge. hug is unmaintained and may not install on 3.13; robyn
+    pulls a rust toolchain; reflex needs next/npm. celery (D48), sqlalchemy (D49) and mcp
+    (D51) are now covered.
 19. cherrypy's route is still the concrete path: `default(self, order_id)` dispatch has no
     template to report. If cherrypy grouping matters, that needs a dispatch-rule scrape.
 
