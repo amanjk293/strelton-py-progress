@@ -1,4 +1,5 @@
 import gzip
+import time
 
 from strelton.observability.transport import (
     _GZIP_LARGE_BYTES,
@@ -6,22 +7,37 @@ from strelton.observability.transport import (
 )
 
 
-def test_level_matches_the_sentry_default_for_normal_flushes():
-    assert _gzip_level(0) == 9
-    assert _gzip_level(_GZIP_LARGE_BYTES) == 9
-
-
-def test_multi_megabyte_flushes_drop_to_a_cheaper_level():
-    assert _gzip_level(_GZIP_LARGE_BYTES + 1) == 6
-
-
-def test_level_nine_is_worth_its_cpu_on_a_real_envelope():
-    body = (
+def _envelope(repeat: int = 200) -> bytes:
+    return (
         b'{"event_id":"abc","exception":{"values":[{"type":"ValueError",'
         b'"stacktrace":{"frames":[{"filename":"app.py","lineno":42,'
         b'"context_line":"raise ValueError(\\"boom\\")"}]}}]}}\n'
-    ) * 200
-    small = len(gzip.compress(body, compresslevel=1))
-    full = len(gzip.compress(body, compresslevel=9))
-    assert full < small * 0.75, (small, full)
-    assert gzip.decompress(gzip.compress(body, compresslevel=9)) == body
+    ) * repeat
+
+
+def test_every_flush_size_uses_the_same_level():
+    assert _gzip_level(0) == 6
+    assert _gzip_level(_GZIP_LARGE_BYTES) == 6
+    assert _gzip_level(_GZIP_LARGE_BYTES * 4) == 6
+
+
+def test_level_six_keeps_the_ratio_level_nine_buys():
+    body = _envelope()
+    six = gzip.compress(body, compresslevel=6)
+    nine = gzip.compress(body, compresslevel=9)
+    assert len(six) <= len(nine) * 1.01, (len(six), len(nine))
+    assert gzip.decompress(six) == body
+
+
+def test_level_six_is_faster_than_nine_on_a_batch():
+    body = _envelope(2000)
+
+    def best_of(level: int) -> float:
+        samples = []
+        for _ in range(5):
+            started = time.perf_counter()
+            gzip.compress(body, compresslevel=level)
+            samples.append(time.perf_counter() - started)
+        return min(samples)
+
+    assert best_of(6) < best_of(9)

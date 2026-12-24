@@ -440,6 +440,7 @@ def _module_from_path(filename: str) -> str:
     return base
 
 
+@lru_cache(maxsize=2048)
 def _owners_for(abs_path: str, roots: tuple[str, ...]) -> tuple[str, ...]:
     for root in roots:
         if not _is_under(abs_path, root):
@@ -485,6 +486,7 @@ def _owners_rules(root: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
 
 
 @lru_cache(maxsize=2048)
+@lru_cache(maxsize=4096)
 def _is_in_app(abs_path: str, roots: tuple[str, ...]) -> bool:
     if not any(_is_under(abs_path, root) for root in roots):
         return False
@@ -505,10 +507,10 @@ def _normalize_filename(abs_path: str, roots: tuple[str, ...], in_app: bool) -> 
 def _is_under(path: str, base: str) -> bool:
     if not base:
         return False
-    try:
-        return os.path.commonpath([path, base]) == base
-    except ValueError:
-        return False
+    if base == os.sep:
+        return path.startswith(os.sep)
+    base = base.rstrip(os.sep)
+    return path == base or path.startswith(base + os.sep)
 
 
 def _get_exception_attr(exc: BaseException, name: str) -> Optional[BaseException]:
