@@ -116,6 +116,15 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
     product decision, not a micro-optimisation: e.g. `init()` returning before instrumentation
     finishes, or a slim "capture-only" facade that defers tracing/diskqueue (10 ms combined)
     until those features are actually used. Parked pending that call.
+22b. **D: cut strelton's per-event allocation (4.27 MB rss delta for 300 events vs sentry 0.62).**
+    Measured 2026-12-24, not a leak (six rounds of 200 captures plateau at 38.0 MB) and not
+    tracemalloc overhead (4.35 MB with tracemalloc off). So ~14 kB of arena growth per event.
+    Leads, in the order worth checking: (1) the source-context window — we keep five lines before
+    and after each frame, sliced from a `splitlines()` copy of the whole file, which allocates a
+    full list of strings per frame; caching the split lines per filename or reading only the window
+    would cut it; (2) `locals` capture copies up to 50 entries per frame per event; (3) redaction
+    builds new strings for every value it walks. Measure with `run.py --render-only` only for
+    rendering; the D number needs a real run.
 22a. **H: bugsnag, honeybadger and ddtrace emit nothing for a flask-handled 500** even with
     their own integration installed. Probed 2026-12-24 (collector record count, wire bytes and
     decoded event count per SDK):

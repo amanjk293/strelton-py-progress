@@ -677,6 +677,13 @@ Repo: `/workspace/strelton-py`, branch `redaction/platform-tokens`. Two commits,
    spans but was reverted — tuning one competitor's config per section would invalidate its A/E/F
    rows, so the arena stays at defaults and the finding is written down instead.
 
+8. D67: added section D (memory, 300 unique captures) and killed the SCORES regeneration
+   footgun — notes now live in `run.NOTES`, every run writes `.agent/SCORES.json.gz`, and
+   `run.py --render-only` re-renders the table byte-identically (verified) while preserving the
+   editorial state block. D result: strelton rss delta 4.27 MB vs sentry 0.62 (loss, not a leak —
+   six rounds plateau, and a no-tracemalloc run reproduces it); peak 0.84 MB ties sentry. Full
+   run 12:23: E 0.203/4607 and 0.126/7446 (first), A 97/97 at 27.1x, H unchanged.
+
 Not done / next: init is ~112 ms of module loading (NEXT.md item 21) — the parallel pre-import
 experiment made it *worse* (120 -> 124 ms) and was reverted. The unique-capture gap is closed
 (D64); the E scenarios now lead the field, so the next target is section G's `first event`

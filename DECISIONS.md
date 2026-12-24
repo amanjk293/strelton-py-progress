@@ -1021,3 +1021,47 @@ That last configuration was tried and **reverted**: enabling partial flush only 
 better would have changed ddtrace's A/E/F numbers away from the run recorded in SCORES.md, and an
 arena that tunes a competitor's config per section is as unfair as one that never enables their
 integration. The finding is recorded in NEXT 22a instead.
+
+## D67 — Added a memory section, and killed the SCORES regeneration footgun
+
+**Why a new section.** Every axis the arena measured was either about what an SDK reports (A, A2, B,
+C, H, H2) or about speed and footprint at setup (E, F, G). Nothing measured what a capture does to
+the *process doing the capturing* — and that is the axis where an SDK gets removed from a service
+with a memory limit. `D` fills the letter that was missing from the report.
+
+**How it measures.** `cli_app.memory()` warms up with 30 unique captures, flushes, `gc.collect()`,
+records RSS from `/proc/self/statm` and the GC collection counters, then captures 300 unique errors
+under `tracemalloc`, flushes again, collects, and records RSS and peak. Two runs per target, best
+peak wins.
+
+**What it says (2026-12-24 12:23 run).**
+
+| sdk | rss delta MB | peak MB | peak kB/event | gc collections |
+| --- | --- | --- | --- | --- |
+| strelton | 4.27 | 0.84 | 3 | 7 |
+| sentry | 0.62 | 0.92 | 3 | 3 |
+| elastic | 0.54 | 0.67 | 2 | 2 |
+| rollbar | 0.00 | 0.10 | 0 | 1 |
+| honeybadger | 0.04 | 0.10 | 0 | 1 |
+| ddtrace | 0.00 | 0.04 | 0 | 1 |
+| otel | 0.00 | 0.05 | 0 | 1 |
+| bugsnag | 43.39 | 0.98 | 3 | 24 |
+
+strelton ties sentry on peak and loses the rss column to everyone except bugsnag. That is a real
+loss and it is now on the board instead of absent from it. The four 0.00 rows are not wins: those
+SDKs build no event in this scenario, so their column is a floor. It is also not a leak — six
+rounds of 200 captures plateau at 38.0 MB, and a run with tracemalloc off reproduces the delta
+(4.35 MB strelton, 0.97 sentry), so the number is allocation volume per event, ~14 kB of arena
+growth for 300 events. NEXT has the lead to cut it.
+
+**The footgun.** Writing the editorial state section by hand into `SCORES.md` has now been destroyed
+twice by a regeneration, and the notes for D66 were silently reverted the same way because they
+lived in the markdown instead of in the generator. Three changes:
+- the notes are a module-level `NOTES` tuple in `run.py`, so the generator owns them;
+- every run writes `.agent/SCORES.json.gz` (0.16 MB) with all section data plus the run timestamp;
+- `python -m benchmarks.arena.run --render-only` re-renders `SCORES.md` from that sidecar without
+  measuring anything, preserving the editorial state block and the original timestamp.
+
+Verified byte-identical: render-only on an unchanged sidecar reproduces `SCORES.md` exactly, and a
+bugsnag round trip (write, hand-insert state, re-render) keeps the state block. Formatting and note
+edits no longer cost a fourteen-minute run, and the state section can no longer be lost by one.
