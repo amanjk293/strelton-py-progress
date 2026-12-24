@@ -116,15 +116,23 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
     product decision, not a micro-optimisation: e.g. `init()` returning before instrumentation
     finishes, or a slim "capture-only" facade that defers tracing/diskqueue (10 ms combined)
     until those features are actually used. Parked pending that call.
-22a. **H: why do bugsnag, honeybadger and ddtrace emit nothing for a flask-handled 500** even
-    with their own integration installed (`bugsnag.flask.handle_exceptions`,
-    `honeybadger.contrib.flask.FlaskHoneybadger`, `ddtrace.patch(flask=True)`)? All three exit 0
-    and the response is a 500, so the request reached the handler. Check in order: (1) does the
-    integration only report on an *unhandled* exception, i.e. does flask's errorhandler swallow it
-    before the integration sees it; (2) does the payload arrive at the collector at all (compare
-    collector record count to decoded event count — elastic needed CAPTURE_BODY to produce one);
-    (3) for ddtrace, whether the span is marked error when the view raises. Fixed wiring would
-    change the H table, so re-run all nine and update D66's table if it moves.
+22a. **H: bugsnag, honeybadger and ddtrace emit nothing for a flask-handled 500** even with
+    their own integration installed. Probed 2026-12-24 (collector record count, wire bytes and
+    decoded event count per SDK):
+      - bugsnag: 1 record, 356 bytes — and it is a `sessionCounts` payload, not an error. Its
+        flask handler does not report a handled `ValueError` at all, so the 0 is bugsnag's own
+        behaviour, not a decoder gap. Would need `PROPAGATE_EXCEPTIONS`/`app.debug` experiments to
+        see whether any configuration makes it report; not obviously worth it.
+      - honeybadger: 0 records. `FlaskHoneybadger(app, report_exceptions=True)` with
+        `force_sync=True` still sends nothing.
+      - ddtrace: 1 record, 0 wire bytes, and at exit it logs "Shutting down tracer with 11 spans.
+        These spans will not be sent": the flask request span never finishes, so the trace is
+        never exported. Setting `DD_TRACE_PARTIAL_FLUSH_ENABLED=true` +
+        `DD_TRACE_PARTIAL_FLUSH_MIN_SPANS=1` makes it export 3 spans (and the decoder then needs
+        ddtrace's `http.*` meta mapped into `request`, which `decode_ddtrace` does not do).
+        **Reverted and left at defaults** so ddtrace's A/E/F numbers stay comparable to the run in
+        SCORES.md; if a future session enables partial flush, all nine must be re-run and D66's
+        table updated.
 22. cherrypy's route is still the concrete path: `default(self, order_id)` dispatch has no
     template to report. If cherrypy grouping matters, that needs a dispatch-rule scrape.
 

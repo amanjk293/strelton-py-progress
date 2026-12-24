@@ -1010,7 +1010,14 @@ error and otel reports most of the context. The honest claim is now "ties sentry
 (query missing), otel (headers missing) and elastic (no context); bugsnag, honeybadger and ddtrace
 emit nothing through their own flask integration".
 
-**Left open.** Why bugsnag (`handle_exceptions`), honeybadger (`FlaskHoneybadger`) and ddtrace
-(`patch(flask=True)`) produce no decodable event for a flask-handled 500. Each is a decoding or
-flush-timing question in the arena, not an SDK defect, and it belongs in NEXT.md rather than being
-guessed at here.
+**Left open, then probed the same hour.** The three zeros are not one problem:
+- bugsnag sends one 356-byte record and it is a `sessionCounts` payload — its flask handler never
+  reports the handled `ValueError`, so the zero is its behaviour rather than a decoder gap.
+- honeybadger sends nothing at all, with `report_exceptions=True` and `force_sync=True`.
+- ddtrace leaves the flask request span unfinished and drops 11 spans at shutdown ("will not be
+  sent"). With `DD_TRACE_PARTIAL_FLUSH_ENABLED=true` it exports 3 spans, and then the decoder would
+  need ddtrace's `http.*` meta mapped into `request`.
+That last configuration was tried and **reverted**: enabling partial flush only to make H look
+better would have changed ddtrace's A/E/F numbers away from the run recorded in SCORES.md, and an
+arena that tunes a competitor's config per section is as unfair as one that never enables their
+integration. The finding is recorded in NEXT 22a instead.

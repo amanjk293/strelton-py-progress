@@ -671,6 +671,11 @@ Repo: `/workspace/strelton-py`, branch `redaction/platform-tokens`. Two commits,
    nine at 2026-12-24 11:51: strelton and sentry tie at url/method/headers/query yes; rollbar
    (no query), otel (no headers) and elastic (no context) now report; bugsnag, honeybadger and
    ddtrace still emit nothing. E unchanged (0.202 / 4622, 0.126 / 7366), A 97/97 at 25.4x.
+   Probed those three zeros (NEXT 22a): bugsnag sends only a `sessionCounts` payload and never
+   reports the handled error; honeybadger sends nothing; ddtrace leaves the flask span unfinished
+   and drops 11 spans at shutdown. `DD_TRACE_PARTIAL_FLUSH_ENABLED=true` made ddtrace export 3
+   spans but was reverted — tuning one competitor's config per section would invalidate its A/E/F
+   rows, so the arena stays at defaults and the finding is written down instead.
 
 Not done / next: init is ~112 ms of module loading (NEXT.md item 21) — the parallel pre-import
 experiment made it *worse* (120 -> 124 ms) and was reverted. The unique-capture gap is closed
