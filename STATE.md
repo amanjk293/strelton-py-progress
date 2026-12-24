@@ -689,6 +689,12 @@ Repo: `/workspace/strelton-py`, branch `redaction/platform-tokens`. Two commits,
    0.125 (non-overlapping spreads), memory unchanged. 773 tests pass. Full rerun at 12:41: repeat
    0.195 / 4756, unique 0.123 / 7520, A 23.9x with 4 POSTs (range 23.9-27.1x is batching).
 
+10. Transport batch retention fixed (`d18363c4`): idle workers pinned the last batch they sent, so
+   a quiet SDK held `workers x batch_size` events (235 events / ~1.7 MB after 300 captures). D rss
+   delta 4.28 -> 2.57 MB, retained event dicts 235 -> 4, peak and gc unchanged, 773 tests pass.
+   13:11 full run: D 2.57 MB, E repeat 0.199 / unique 0.122 (first), A 27.1x, G import 6 ms.
+   Remaining D gap is bounded, feature-insensitive allocator high-water (NEXT 22b).
+
 Not done / next: init is ~112 ms of module loading (NEXT.md item 21) — the parallel pre-import
 experiment made it *worse* (120 -> 124 ms) and was reverted. The unique-capture gap is closed
 (D64); the E scenarios now lead the field, so the next target is section G's `first event`

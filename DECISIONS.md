@@ -1065,3 +1065,32 @@ lived in the markdown instead of in the generator. Three changes:
 Verified byte-identical: render-only on an unchanged sidecar reproduces `SCORES.md` exactly, and a
 bugsnag round trip (write, hand-insert state, re-render) keeps the state block. Formatting and note
 edits no longer cost a fourteen-minute run, and the state section can no longer be lost by one.
+
+## D68 — The idle worker was holding the last batch it sent
+
+Chasing why strelton's D rss delta was 6x sentry's, the heap walk said 235 event dicts were still
+alive after `flush()` and could not be reached from the transport, its queues, the facade state,
+any module global or any frame — with `batch_size=1` the count collapsed to 4, which pointed at
+batching, and with four workers the count was four batches. Cause: `Transport._worker` binds
+`batch, stopped = collected`, delivers, does the bookkeeping, then blocks in the lock acquire for
+the next batch, so each idle worker pins its final batch. An idle SDK therefore held
+`workers x batch_size` events of user data — 235 events, ~1.7 MB — indefinitely. Not a
+`queue.Queue` leak (all queues read 0), not fragmentation (`malloc_trim` recovered 0.5 MB of 4.3),
+not the spool (disabling it changed nothing).
+
+The fix is a rebind after the bookkeeping ("the worker blocks between batches"). Effect, 300
+captures, four runs: rss delta **4.28 -> 2.55 MB**, retained event dicts **235 -> 4**, peak
+unchanged 0.86 MB, gc unchanged 7. The arena row went 4.28 -> 2.57 MB.
+
+Two side findings worth keeping:
+- The earlier feature attribution ("source context 1.7 MB, locals 1.85 MB") was wrong. With the
+  retention gone, turning off source context, locals or breadcrumbs moves the delta only
+  2.26-2.65 MB, i.e. not at all. Those numbers were measuring how the retention shifted with the
+  number of batches in flight, not the cost of the features.
+- `gc.get_referrers` is useless here without care: it inserts its own containers, and the
+  `{id: [ids]}` dict that looked like a smoking gun is created by the call itself. What worked was
+  a graph search that descends `__dict__` of every object (and a strict predicate — `"event_id" in
+  dict` matched the redactor's key cache).
+
+Still open: the remaining ~2.5 MB of high-water is bounded and feature-insensitive. NEXT 22b has
+the lead to cut it, but the column is now within 4x of sentry instead of 7x.

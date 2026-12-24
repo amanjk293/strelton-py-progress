@@ -116,7 +116,14 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
     product decision, not a micro-optimisation: e.g. `init()` returning before instrumentation
     finishes, or a slim "capture-only" facade that defers tracing/diskqueue (10 ms combined)
     until those features are actually used. Parked pending that call.
-22b. **D: cut strelton's per-event allocation (4.27 MB rss delta for 300 events vs sentry 0.62).**
+22b. **D: cut the remaining allocator high-water (2.57 MB rss delta per 300 events vs sentry 0.62).**
+    Done already: idle workers no longer pin their last sent batch (4.28 -> 2.57 MB, D68). What is
+    left is feature-insensitive — source context, locals and breadcrumbs each move it by <0.3 MB —
+    so the next suspects are the JSON encode of ~2.3 kB per event (64 per batch, 150 kB strings)
+    and the traceback/dict building itself. Method that worked: count retained event dicts with a
+    strict predicate over `gc.get_objects()`, then bisect with an init option (batch_size=1 is what
+    exposed the worker retention). Do not trust `gc.get_referrers` alone; it pollutes the heap.
+    (Original lead kept for context: 4.27 MB vs sentry 0.62.)
     Measured 2026-12-24, not a leak (six rounds of 200 captures plateau at 38.0 MB) and not
     tracemalloc overhead (4.35 MB with tracemalloc off). So ~14 kB of arena growth per event.
     Leads, in the order worth checking: (1) the source-context window — we keep five lines before
