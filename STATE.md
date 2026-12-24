@@ -696,7 +696,11 @@ Repo: `/workspace/strelton-py`, branch `redaction/platform-tokens`. Two commits,
    Remaining D gap is bounded, feature-insensitive allocator high-water (NEXT 22b).
    Guarded by `tests/test_batching_and_burst.py::test_idle_workers_do_not_retain_delivered_events`
    (`16738506`), which runs `tests/_retention_probe.py` in a subprocess and reports 235 without the
-   fix, 4 with it. Full suite: 774 passed, 55 skipped.
+   fix, 4 with it. Then D69 (`0a20ff32`): section D is `workers x batch_size` events in flight, so
+   the default worker count went 4 -> 1, which took the column to **0.85 MB / peak 0.77** with A
+   still 27.1x, E 0.191, recovery 0.33 s (full nine-target run at 13:59, note and scores committed
+   `bfc16ea8`). D is still a loss against sentry 0.62 and elastic 0.53, but the gap is 1.4x, not 7x.
+   Full suite: 774 passed, 55 skipped.
 
 Not done / next: init is ~112 ms of module loading (NEXT.md item 21) — the parallel pre-import
 experiment made it *worse* (120 -> 124 ms) and was reverted. The unique-capture gap is closed

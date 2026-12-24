@@ -1104,3 +1104,14 @@ alone but fails in the full suite, because earlier tests leave django/flask inte
 configured and capture then raises `ImproperlyConfigured`. The probe therefore runs in a
 subprocess it starts itself. `tests/_retention_probe.py` is also the fastest way to re-measure
 retention after a transport change — far faster than the arena's section D.
+
+D69. Section D measures events in flight, so the delivery worker count is a memory knob
+(`0a20ff32`). D68 removed the retention after delivery; what was left was up to `workers x
+batch_size` event dicts held while batches are built and sent, and that scales linearly with both:
+300 captures cost 3.51 MB at 4x64, 1.76 at 2x64, 0.84 at 1x64, 0.54 at 2x32, 0.46 at 4x16. Only
+the worker count is free to cut: POST count depends on the batch size, so A's ratio is untouched
+at 1x64 (27.1x, three POSTs) while every halving of the batch costs ratio points (32 -> 25.3x,
+24 -> 23.7x, 16 -> 20.1x, and elastic sits at 19.2x). So the default is one worker, batch 64.
+Nothing else moved: E went 0.191/0.124 (best yet), recovery 0.29-0.33 s against 0.36, all five
+failure modes still exit 0, 774 tests pass. One background thread is what sentry-sdk ships; an
+error SDK's volumes do not need more, and `workers=` still scales up for anyone who does.
