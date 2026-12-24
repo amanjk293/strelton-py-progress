@@ -31,7 +31,11 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
    remaining gap to elastic (18.7 KB, 91/97 captured) is source context + locals, which
    elastic does not send at all.
 
-10. ~~bottle/cherrypy/falcon/pyramid parity~~ DONE (D42): installed all four, H2 covers eight
+10. ~~capture p99 tail~~ DONE (D56): `tools/bench_gate` was red on its own baseline (p99 9.9 ms).
+    The spike was the lazily-compiled structural-secret regex compiling inside a worker while the
+    app captured. `init()` now warms it on a daemon thread; gate is green (p99 0.213, p99.9 0.241).
+
+11. ~~bottle/cherrypy/falcon/pyramid parity~~ DONE (D42): installed all four, H2 covers eight
     frameworks, and the probe found a bigger defect than expected — `exception.values` was
     ordered main-first, the reverse of Sentry's contract, so every Sentry-compatible consumer
     showed the *cause* as the primary error. Fixed, plus cherrypy's mount-relative path/url.
@@ -55,12 +59,51 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
     map stops double reporting. Tests use celery's memory broker, no mocks.
 17. ~~sqlalchemy spans~~ DONE (D49): dialect naming (no more "SELECT None"), failed queries
     now emit error spans, timing moved off the shared dict onto the execution context.
-18. **NEW: still unprobed** hug, robyn, reflex (registered installers in
-    `integrations/frameworks_auto.py` that nothing exercises), and the non-web side:
-    data_apps, verify, otel_bridge. hug is unmaintained and may not install on 3.13; robyn
-    pulls a rust toolchain; reflex needs next/npm. celery (D48), sqlalchemy (D49) and mcp
-    (D51) are now covered.
-19. cherrypy's route is still the concrete path: `default(self, order_id)` dispatch has no
+18. **Partly done (D55)**:
+    - ~~otel_bridge~~ DONE: probing it against opentelemetry-sdk found four defects in the
+      tracer hand-off (timing, kind, trace id, and a silent total drop). Fixed, 18 tests in
+      `tests/test_otel_bridge_export.py`.
+    - ~~data_apps~~ decorators covered by `tests/test_data_apps_decorators.py` (sync/async,
+      error, spans). None of streamlit/gradio/dash/panel is installed here, so a live probe
+      still needs those four packages.
+    - STILL UNPROBED: hug, robyn, reflex (registered installers in
+      `integrations/frameworks_auto.py` that nothing exercises), `verify`, and a live
+      streamlit/gradio/dash/panel run. hug is unmaintained and may not install on 3.13; robyn
+      pulls a rust toolchain; reflex needs next/npm.
+19. ~~capture CPU: redaction walk, safe_value probes, exception message~~ DONE (D57, D58):
+    redaction collected sensitive values with a full extra traversal before every walk, and
+    `safe_value` probed eleven base classes per dict/list/unknown node. Both ran on the capture
+    thread (the snapshot sanitises every frame's `f_locals` because the default profile allows
+    locals), which is what section E's unique scenario measures. Gate capture p50 0.130 -> 0.091,
+    p99 0.213 -> 0.154; arena repeat 0.305 -> 0.277 ms, unique 0.218 -> 0.199 ms. Remaining
+    unique gap to otel/ddtrace (0.199 vs 0.164) is locals + source context, which they do not send.
+20. ~~import cost~~ DONE (D59): `import strelton` 11.8 -> 5.1 ms by dropping pathlib from
+    `__init__`/release detection and making `ops.remote_config` type-only in `_facade`.
+    Confirmed in the arena at 9a9e8a58: section G `import ms` 13 -> 6, `first event ms`
+    142 -> 136, `process ms` 161 -> 154, with E and A unchanged. Init itself did not move
+    (D60: pre-importing the heavy subtrees on a thread is *slower* — do not retry it).
+20b. ~~unique-scenario gap~~ DONE (D63, D64): it was never the SDK's bookkeeping — it was
+    walking the captured frames' own containers (a 100-item list costs ~35 us). Captured locals
+    now cap containers at 25 items with a truncation marker. Arena: repeat 0.277 -> 0.202 ms
+    (4628 ev/s), unique 0.200 -> 0.127 ms (7231 ev/s). Both scenarios now lead the field
+    (otel/ddtrace 0.408 / 0.164). Remaining E work would be chasing p99 tails, not p50.
+21. **Init is ~112 ms and is now the biggest number in section G** (first event 138 ms vs
+    bugsnag 83). It is all module loading: transport 26 (http.client 13), breadcrumbs 22
+    (redaction 19 with ~6.5 ms of regex compiles), config 10, logging 9, dataclasses 6,
+    inspect 5.5, runtime.process 5.
+
+    D65 killed the last relocation idea: moving the HTTP stack to the worker thread improved the
+    gate's init p50 by 14 ms but *cost* 6 ms on section G's first event (A/B medians 140.4 eager
+    vs 146.7 lazy, 5 runs each), because the arena captures immediately after init and the
+    background import then only competes for the GIL. Thread warm-ups of init's imports are dead
+    ends (D60, D65) — the remaining work is subtraction from the import graph:
+      1. `runtime.process` (5 ms) — what does init actually need from it, and can the facts be
+         gathered once and cached while the module loads lazily?
+      2. `dataclasses` (6 ms import plus ~48 decorations) — convert the init-path classes
+         (config, scopes) to plain classes with explicit `__init__`.
+      3. redaction's compiles (6.5 ms) — only if the table can be made cheaper (fewer
+         alternations, cheaper flags) rather than moved.
+22. cherrypy's route is still the concrete path: `default(self, order_id)` dispatch has no
     template to report. If cherrypy grouping matters, that needs a dispatch-rule scrape.
 
 ## Parked / needs a decision
@@ -75,10 +118,13 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
 - One gap per cycle: probe -> fix -> rerun `python3 -m benchmarks.arena.run <all sdks>` ->
   keep only if numbers improve and nothing else drops -> gate -> commit
   STATE.md/NEXT.md/DECISIONS.md.
+- Careful: the arena rewrites `.agent/SCORES.md` from whatever targets it ran, so a
+  strelton-only run wipes the competitor table. After a partial run, `git checkout
+  .agent/SCORES.md` and merge only that SDK's rows, or rerun all nine before committing.
 
-10. **Strelton init is ~130 ms of module loading** (48 dataclasses, 42 redaction regexes). Cold
-   `import strelton` is 15 ms because the facade loads in `init()`. Lazy imports only move the
-   cost to first capture, so the real option is cheaper compilation (fewer/simpler patterns,
-   `__slots__` classes). Section G shows bugsnag at 87 ms first event vs strelton 169 ms.
+10. **Strelton init is ~112 ms of module loading** (36 dataclasses, 125 regex compiles). Cold
+   `import strelton` is now 5 ms (D59) because the facade loads in `init()`. Lazy imports only
+   move the cost to first capture, so the real options are warming the compiles on a thread
+   (D56) or cheaper patterns. Section G: bugsnag 82 ms first event vs strelton 142 ms.
 20. **deps footprint**: strelton 7 distributions / 2.1 MB against otel 29 / 9.4 MB and ddtrace
     29.5 MB own. Worth re-checking after any dependency change so the lead stays real.

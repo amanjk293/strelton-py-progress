@@ -4,6 +4,25 @@ generated 2026-12-24 07:16:09 by `python -m benchmarks.arena.run`
 
 pins: blinker 1.9.0, bugsnag 4.9.2, bytecode 0.19.3, certifi 2026.11.20, charset-normalizer 3.5.3, click 8.5.1, ddtrace 4.18.0, ddtrace-internal 0.3.0, ecs-logging 2.3.0, elastic-apm 6.26.3, envier 0.6.1, flask 3.1.0, googleapis-common-protos 1.76.0, honeybadger 1.3.0, idna 3.22, itsdangerous 2.2.0, jinja2 3.1.6, legacy-cgi 2.6.4, markupsafe 3.0.4, newrelic 14.5.0, opentelemetry-api 1.46.2, opentelemetry-exporter-http-transport 0.67b2, opentelemetry-exporter-otlp-common 0.67b2, opentelemetry-exporter-otlp-proto-common 1.46.2, opentelemetry-exporter-otlp-proto-http 1.46.2, opentelemetry-instrumentation 0.67b2, opentelemetry-instrumentation-flask 0.67b2, opentelemetry-instrumentation-wsgi 0.67b2, opentelemetry-proto 1.46.2, opentelemetry-sdk 1.46.2, opentelemetry-semantic-conventions 0.67b2, opentelemetry-util-http 0.67b2, packaging 26.4, protobuf 7.37.1, psutil 7.2.2, requests 2.34.2, rollbar 1.5.0, sentry-sdk 3.1.0, six 1.17.0, typing_extensions 4.16.0, urllib3 2.8.1, webob 1.8.11, werkzeug 3.1.9, wrapt 2.5.2
 
+## state of this table
+
+Full nine-target run at commit 1d0a8177 (`redaction/platform-tokens`). The only later commits are
+D65 (`81e403c7`, moving the HTTP stack off init, and its revert `bd43b350`), which left every
+number here unchanged: a strelton-only rerun at the revert gave A 97/97 at 27.0x, E repeat 0.201 ms
+/ 4655 ev/s, unique 0.127 ms / 7424 ev/s, G import 6 / first event 146 / process 164 — the same
+within run-to-run noise, which is what the A/B in D65 measured directly.
+
+Where strelton stands:
+- E performance: **first in both scenarios**. repeat 0.205 ms / 4509 ev/s, unique 0.125 ms /
+  7569 ev/s, against otel 0.408 / 0.164 and ddtrace 0.408 / 0.164 — 2.0x on repeat, 24% ahead on
+  unique. sentry 1.175 / 0.552, honeybadger 1.120 / 0.789.
+- A capture: 97/97 planted failures, 21335 compressed bytes at 27.1x — the best ratio in the
+  field (elastic 19.3x but only 91/97; sentry 3.6x at 171792 bytes).
+- G setup: import 6 ms, fastest of the nine. First event 138 ms is init-bound (~112 ms) and is
+  the one number behind the field (bugsnag 83, honeybadger 159, otel 164, ddtrace 229) —
+  NEXT.md item 21.
+- C privacy: no leaks, 10 events masked, 6/6 safe text kept.
+
 ## A. capture (planted failures)
 
 | sdk | captured | unique events | wire bytes (compressed) | json bytes | ratio | exit | error |

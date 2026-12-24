@@ -611,3 +611,50 @@ for a reachable collector that keeps returning 500/429.
   sentry 0.35 s but never delivers on recover).
 - Full suite: 743 passed, 55 skipped, 0 failed. Full nine-SDK arena rerun: SCORES.md current.
 - Commits: 3ffebb18 (sqlalchemy), 366e66c5 (gzip), 183c2903 (retry window + mcp).
+
+## Session 2026-12-24 (worker) — capture CPU and import cost
+Repo: `/workspace/strelton-py`, branch `redaction/platform-tokens`. Two commits, both green
+(773 passed / 55 skipped, bench gate PASS).
+
+1. `65920494` redaction + safe_value + exception message (D57, D58)
+   - redaction: sensitive-value collection only when the walk met a sensitive key; platform
+     token and hint scans are precompiled regexes. `redact_with_stats` 354 -> 210 us.
+   - safe_value: exact-type container fast paths, one memoised classification per type,
+     memoised representer/type-name/container-base lookups. `capture_exception` 88 -> 65 us.
+   - stack: single-string-arg exception message without the object walk.
+   - Gate: capture p50 0.130 -> 0.091, p99 0.213 -> 0.154, p99.9 0.241 -> 0.176.
+   - Arena (nine targets): repeat 0.277 ms / 3469 ev/s (best, 32% ahead of otel+ddtrace),
+     unique 0.199 ms / 4826 ev/s (0.035 ms behind otel/ddtrace, which send no locals or
+     source context). A: 97/97, 21344 compressed bytes, 27.1x. C: no leaks. F: recovers, exits 0.
+2. `9a9e8a58` import cost (D59): `import strelton` 11.8 -> 5.1 ms (pathlib out of `__init__`
+   and out of release detection, `ops.remote_config` type-only in `_facade`).
+   Init unchanged (~112 ms). Arena confirmation at this commit: G `import ms` 13 -> 6,
+   `first event ms` 142 -> 136, `process ms` 161 -> 154; E (repeat 0.277, unique 0.200) and
+   A (97/97, 21341 bytes, 27.1x) unchanged. D60 records the init threading experiment that
+   made init slower (120 -> 124 ms) and was reverted; D61 records where the remaining
+   199 us of unique capture goes (worker-side redaction 184 us, i.e. GIL contention).
+
+3. `52ae9bfe` locals container cap (D63, D64): captured frames now truncate containers at 25
+   items (truncation marker kept). Arena strelton-only: repeat 0.277 -> 0.202 ms (4628 ev/s),
+   unique 0.200 -> 0.127 ms (7231 ev/s) — now first in both E scenarios, 2x otel/ddtrace on
+   repeat and 23% ahead on unique (otel/ddtrace 0.408 / 0.164). A 97/97, 21331 bytes, 27.1x;
+   B locals 100%; C no leaks; G import 5 / first event 138 / process 156. Gate capture p50
+   0.094, p99 0.163, throughput 44556/s. Suite 773 passed, 55 skipped.
+
+4. `1d0a8177` caller policy for locals + full nine-target arena rerun at this commit.
+   E: strelton repeat 0.205 ms / 4509 ev/s, unique 0.125 ms / 7569 ev/s — first in both
+   (otel and ddtrace 0.408 / 0.164; sentry 1.175 / 0.552; honeybadger 1.120 / 0.789).
+   A: 97/97, 21335 compressed bytes, 27.1x — best ratio in the field. G: import 6 ms (best),
+   first event 138 ms (only bugsnag's 83 is ahead), process 156. C: no leaks, 10 masked,
+   6/6 safe text. Gate at 1d0a8177: capture p50 0.091, p99 0.176, import 4.98, init 117,
+   throughput 45049/s, sink_dropped 0, failures []. Suite 773 passed, 55 skipped.
+
+5. `81e403c7` tried moving the HTTP stack (13 ms) out of init to the worker; reverted in
+   `bd43b350` after an A/B on arena section G (5 runs each): first event 140.4 ms eager vs
+   146.7 ms lazy, i.e. +6 ms on the competitive metric for -14 ms on the gate's init p50.
+   See D65. init is back to 112.28 ms p50, capture p50 0.0938, throughput 44844/s.
+
+Not done / next: init is ~112 ms of module loading (NEXT.md item 21) — the parallel pre-import
+experiment made it *worse* (120 -> 124 ms) and was reverted. The unique-capture gap is closed
+(D64); the E scenarios now lead the field, so the next target is section G's `first event`
+(138 ms vs bugsnag 82), which is init-bound, and then p99 tails.

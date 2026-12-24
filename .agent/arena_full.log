@@ -1,4 +1,4 @@
-strelton: events=97 records=4 exit=0 error=
+strelton: events=97 records=3 exit=0 error=
 sentry: events=97 records=97 exit=0 error=
 rollbar: events=97 records=97 exit=0 error=
 bugsnag: events=97 records=97 exit=0 error=

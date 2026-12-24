@@ -1,14 +1,284 @@
-ssssss.................................................................. [  9%]
-........................................................................ [ 18%]
-.......................................sss.........sssssssssssssssss.s.. [ 27%]
-........................................sssssss.sss.ssss................ [ 36%]
-......................................sss............................... [ 45%]
-........................................................................ [ 54%]
-........................................................................ [ 63%]
-........................................................................ [ 73%]
-........................................................................ [ 82%]
-........................................................................ [ 91%]
-...........................s........................................     [100%]
+ssssss.................................................................. [  8%]
+........................................................................ [ 17%]
+.............................................sss.........sssssssssssssss [ 26%]
+ss.s.....................F....................sssssss.sss.ssss.......... [ 35%]
+............................................sss......................... [ 44%]
+........................................................................ [ 52%]
+........................................................................ [ 61%]
+........................................................................ [ 70%]
+........................................................................ [ 79%]
+........................................................................ [ 88%]
+.......................................................s................ [ 97%]
+........................                                                 [100%]
+=================================== FAILURES ===================================
+________________ test_public_boundaries_contain_hostile_values _________________
+
+    def test_public_boundaries_contain_hostile_values():
+        events: list[dict[str, Any]] = []
+        assert strelton.init(
+            dsn=_DSN,
+            dry_run=True,
+            handler=events.append,
+            environment="test",
+            release="tests",
+        )
+        hostile = Unreadable()
+        string = RaisingStr("hostile")
+        sequence = UnusableSequence()
+        exception = UnusableError()
+    
+        def scope_methods() -> None:
+            scope = strelton.Scope({})
+            scope.set_tag(hostile, hostile)
+            scope.set_tags(hostile)
+            scope.set_context(hostile, hostile)
+            scope.set_extra(hostile, hostile)
+            scope.set_user(hostile)
+            scope.set_level(hostile)
+            scope.set_attribute(hostile, hostile)
+            scope.set_attributes(hostile)
+            scope.remove_attribute(hostile)
+            scope.set_transaction_name(hostile, hostile)
+            scope.add_attachment(hostile)
+            scope.set_fingerprint(hostile)
+            scope.apply_to_event({})
+    
+        def span_methods() -> None:
+            span = strelton.Span(string, string, string, string, string, False)
+            span.set_attribute(hostile, hostile)
+            span.set_attributes(hostile)
+            span.set_status(hostile, hostile)
+            span.add_link(hostile, hostile, hostile)
+            span.finish(hostile)
+            span.to_dict()
+    
+        calls = {
+            "configure_scope": lambda: strelton.configure_scope(
+                lambda scope: scope.set_tag(hostile, hostile)
+            ),
+            "consent_scope": lambda: _use_context(strelton.consent_scope(hostile)),
+            "new_scope": lambda: _use_context(strelton.new_scope(tags=hostile)),
+            "capture_session": lambda: strelton.capture_session(
+                hostile,
+                hostile,
+                duration=hostile,
+                errors=hostile,
+                attributes=hostile,
+            ),
+            "capture_check_in": lambda: strelton.capture_check_in(
+                hostile,
+                hostile,
+                monitor_slug=hostile,
+                monitor_config=hostile,
+                duration=hostile,
+                schedule=hostile,
+                environment=hostile,
+                data=hostile,
+                error=exception,
+            ),
+            "capture_exception": lambda: strelton.capture_exception(exception),
+            "capture_log_sampler": lambda: strelton.capture_log("m", sampler=hostile),
+            "capture_log_values": lambda: strelton.capture_log(
+                "m", attributes={"key": hostile}
+            ),
+            "metrics_counter": lambda: strelton.metrics.counter(
+                hostile, hostile, unit=hostile, tags=hostile, guard=hostile
+            ),
+            "metrics_timer": lambda: strelton.metrics.timer(
+                hostile, unit=hostile, tags=hostile, guard=hostile
+            ).record(hostile),
+            "start_span": lambda: strelton.start_span(
+                hostile,
+                hostile,
+                attributes=hostile,
+                links=sequence,
+                sampled=hostile,
+                start_timestamp=hostile,
+                parent_span=hostile,
+                trace_context=hostile,
+            ),
+            "start_transaction": lambda: strelton.start_transaction(
+                hostile,
+                hostile,
+                attributes=hostile,
+                links=sequence,
+                sampled=hostile,
+                start_timestamp=hostile,
+                parent_span=hostile,
+                trace_context=hostile,
+            ),
+            "continue_trace": lambda: strelton.continue_trace(
+                {"traceparent": hostile, "tracestate": hostile, "baggage": hostile}
+            ),
+            "capture_replay": lambda: strelton.capture_replay(
+                {"event": hostile}, replay_id=hostile, segment_id=hostile, scope=hostile
+            ),
+            "add_attachment": lambda: strelton.add_attachment(
+                b"data", filename=hostile, path=hostile, content_type=hostile
+            ),
+            "redact_value": lambda: strelton.redact(hostile),
+            "redact_policy": lambda: strelton.redact("value", hostile),
+            "redactor_policy": lambda: strelton.Redactor(hostile).redact("value"),
+            "apply_remote_config": lambda: strelton.apply_remote_config(hostile),
+            "scope_methods": scope_methods,
+            "span_methods": span_methods,
+        }
+        try:
+            for name, call in calls.items():
+                try:
+>                   call()
+
+tests/test_fuzz_robustness.py:311: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_fuzz_robustness.py:261: in <lambda>
+    "capture_exception": lambda: strelton.capture_exception(exception),
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+packages/strelton/__init__.py:112: in capture_exception
+    return impl(exc, **extra)
+           ^^^^^^^^^^^^^^^^^^
+packages/strelton/_facade.py:1075: in capture_exception
+    event = exception_snapshot(exc)
+            ^^^^^^^^^^^^^^^^^^^^^^^
+packages/strelton/core/stack.py:119: in capture_exception
+    return _snapshot(
+packages/strelton/core/stack.py:151: in _snapshot
+    type_name, message = _safe_type_and_message(exc, policy)
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+packages/strelton/core/stack.py:244: in _safe_type_and_message
+    args = getattr(exc, "args", None)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <[RuntimeError('unprintable') raised in repr()] UnusableError object at 0x76d2445c07c0>
+
+    @property
+    def args(self):
+>       raise RuntimeError("unreadable")
+E       RuntimeError: unreadable
+
+tests/test_fuzz_robustness.py:109: RuntimeError
+
+The above exception was the direct cause of the following exception:
+
+    def test_public_boundaries_contain_hostile_values():
+        events: list[dict[str, Any]] = []
+        assert strelton.init(
+            dsn=_DSN,
+            dry_run=True,
+            handler=events.append,
+            environment="test",
+            release="tests",
+        )
+        hostile = Unreadable()
+        string = RaisingStr("hostile")
+        sequence = UnusableSequence()
+        exception = UnusableError()
+    
+        def scope_methods() -> None:
+            scope = strelton.Scope({})
+            scope.set_tag(hostile, hostile)
+            scope.set_tags(hostile)
+            scope.set_context(hostile, hostile)
+            scope.set_extra(hostile, hostile)
+            scope.set_user(hostile)
+            scope.set_level(hostile)
+            scope.set_attribute(hostile, hostile)
+            scope.set_attributes(hostile)
+            scope.remove_attribute(hostile)
+            scope.set_transaction_name(hostile, hostile)
+            scope.add_attachment(hostile)
+            scope.set_fingerprint(hostile)
+            scope.apply_to_event({})
+    
+        def span_methods() -> None:
+            span = strelton.Span(string, string, string, string, string, False)
+            span.set_attribute(hostile, hostile)
+            span.set_attributes(hostile)
+            span.set_status(hostile, hostile)
+            span.add_link(hostile, hostile, hostile)
+            span.finish(hostile)
+            span.to_dict()
+    
+        calls = {
+            "configure_scope": lambda: strelton.configure_scope(
+                lambda scope: scope.set_tag(hostile, hostile)
+            ),
+            "consent_scope": lambda: _use_context(strelton.consent_scope(hostile)),
+            "new_scope": lambda: _use_context(strelton.new_scope(tags=hostile)),
+            "capture_session": lambda: strelton.capture_session(
+                hostile,
+                hostile,
+                duration=hostile,
+                errors=hostile,
+                attributes=hostile,
+            ),
+            "capture_check_in": lambda: strelton.capture_check_in(
+                hostile,
+                hostile,
+                monitor_slug=hostile,
+                monitor_config=hostile,
+                duration=hostile,
+                schedule=hostile,
+                environment=hostile,
+                data=hostile,
+                error=exception,
+            ),
+            "capture_exception": lambda: strelton.capture_exception(exception),
+            "capture_log_sampler": lambda: strelton.capture_log("m", sampler=hostile),
+            "capture_log_values": lambda: strelton.capture_log(
+                "m", attributes={"key": hostile}
+            ),
+            "metrics_counter": lambda: strelton.metrics.counter(
+                hostile, hostile, unit=hostile, tags=hostile, guard=hostile
+            ),
+            "metrics_timer": lambda: strelton.metrics.timer(
+                hostile, unit=hostile, tags=hostile, guard=hostile
+            ).record(hostile),
+            "start_span": lambda: strelton.start_span(
+                hostile,
+                hostile,
+                attributes=hostile,
+                links=sequence,
+                sampled=hostile,
+                start_timestamp=hostile,
+                parent_span=hostile,
+                trace_context=hostile,
+            ),
+            "start_transaction": lambda: strelton.start_transaction(
+                hostile,
+                hostile,
+                attributes=hostile,
+                links=sequence,
+                sampled=hostile,
+                start_timestamp=hostile,
+                parent_span=hostile,
+                trace_context=hostile,
+            ),
+            "continue_trace": lambda: strelton.continue_trace(
+                {"traceparent": hostile, "tracestate": hostile, "baggage": hostile}
+            ),
+            "capture_replay": lambda: strelton.capture_replay(
+                {"event": hostile}, replay_id=hostile, segment_id=hostile, scope=hostile
+            ),
+            "add_attachment": lambda: strelton.add_attachment(
+                b"data", filename=hostile, path=hostile, content_type=hostile
+            ),
+            "redact_value": lambda: strelton.redact(hostile),
+            "redact_policy": lambda: strelton.redact("value", hostile),
+            "redactor_policy": lambda: strelton.Redactor(hostile).redact("value"),
+            "apply_remote_config": lambda: strelton.apply_remote_config(hostile),
+            "scope_methods": scope_methods,
+            "span_methods": span_methods,
+        }
+        try:
+            for name, call in calls.items():
+                try:
+                    call()
+                except Exception as exc:
+>                   raise AssertionError(f"{name} leaked {type(exc).__name__}: {exc}") from exc
+E                   AssertionError: capture_exception leaked RuntimeError: unreadable
+
+tests/test_fuzz_robustness.py:313: AssertionError
 =============================== warnings summary ===============================
 tests/test_framework_error_conformance.py::test_sanic_exception_handler
 tests/test_framework_error_conformance.py::test_sanic_auto_hook
@@ -16,4 +286,6 @@ tests/test_framework_error_conformance.py::test_sanic_auto_hook
     warn(version_info + message, DeprecationWarning)
 
 -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-743 passed, 55 skipped, 2 warnings in 244.56s (0:04:04)
+=========================== short test summary info ============================
+FAILED tests/test_fuzz_robustness.py::test_public_boundaries_contain_hostile_values
+1 failed, 770 passed, 55 skipped, 2 warnings in 243.06s (0:04:03)

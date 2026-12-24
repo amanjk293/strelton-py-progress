@@ -1,0 +1,368 @@
+ssssss.................................................................. [  8%]
+........................................................................ [ 17%]
+...............................................sss.........sssssssssssss [ 26%]
+ssss.s.....................F..F.................sssssss.sss.ssss........ [ 35%]
+..............................................sss....................... [ 44%]
+........................................................................ [ 52%]
+........................................................................ [ 61%]
+........................................................................ [ 70%]
+.......................................................F................ [ 79%]
+........................................................................ [ 88%]
+.........................................................s.............. [ 96%]
+..........................                                               [100%]
+=================================== FAILURES ===================================
+________________ test_public_boundaries_contain_hostile_values _________________
+
+    def test_public_boundaries_contain_hostile_values():
+        events: list[dict[str, Any]] = []
+        assert strelton.init(
+            dsn=_DSN,
+            dry_run=True,
+            handler=events.append,
+            environment="test",
+            release="tests",
+        )
+        hostile = Unreadable()
+        string = RaisingStr("hostile")
+        sequence = UnusableSequence()
+        exception = UnusableError()
+    
+        def scope_methods() -> None:
+            scope = strelton.Scope({})
+            scope.set_tag(hostile, hostile)
+            scope.set_tags(hostile)
+            scope.set_context(hostile, hostile)
+            scope.set_extra(hostile, hostile)
+            scope.set_user(hostile)
+            scope.set_level(hostile)
+            scope.set_attribute(hostile, hostile)
+            scope.set_attributes(hostile)
+            scope.remove_attribute(hostile)
+            scope.set_transaction_name(hostile, hostile)
+            scope.add_attachment(hostile)
+            scope.set_fingerprint(hostile)
+            scope.apply_to_event({})
+    
+        def span_methods() -> None:
+            span = strelton.Span(string, string, string, string, string, False)
+            span.set_attribute(hostile, hostile)
+            span.set_attributes(hostile)
+            span.set_status(hostile, hostile)
+            span.add_link(hostile, hostile, hostile)
+            span.finish(hostile)
+            span.to_dict()
+    
+        calls = {
+            "configure_scope": lambda: strelton.configure_scope(
+                lambda scope: scope.set_tag(hostile, hostile)
+            ),
+            "consent_scope": lambda: _use_context(strelton.consent_scope(hostile)),
+            "new_scope": lambda: _use_context(strelton.new_scope(tags=hostile)),
+            "capture_session": lambda: strelton.capture_session(
+                hostile,
+                hostile,
+                duration=hostile,
+                errors=hostile,
+                attributes=hostile,
+            ),
+            "capture_check_in": lambda: strelton.capture_check_in(
+                hostile,
+                hostile,
+                monitor_slug=hostile,
+                monitor_config=hostile,
+                duration=hostile,
+                schedule=hostile,
+                environment=hostile,
+                data=hostile,
+                error=exception,
+            ),
+            "capture_exception": lambda: strelton.capture_exception(exception),
+            "capture_log_sampler": lambda: strelton.capture_log("m", sampler=hostile),
+            "capture_log_values": lambda: strelton.capture_log(
+                "m", attributes={"key": hostile}
+            ),
+            "metrics_counter": lambda: strelton.metrics.counter(
+                hostile, hostile, unit=hostile, tags=hostile, guard=hostile
+            ),
+            "metrics_timer": lambda: strelton.metrics.timer(
+                hostile, unit=hostile, tags=hostile, guard=hostile
+            ).record(hostile),
+            "start_span": lambda: strelton.start_span(
+                hostile,
+                hostile,
+                attributes=hostile,
+                links=sequence,
+                sampled=hostile,
+                start_timestamp=hostile,
+                parent_span=hostile,
+                trace_context=hostile,
+            ),
+            "start_transaction": lambda: strelton.start_transaction(
+                hostile,
+                hostile,
+                attributes=hostile,
+                links=sequence,
+                sampled=hostile,
+                start_timestamp=hostile,
+                parent_span=hostile,
+                trace_context=hostile,
+            ),
+            "continue_trace": lambda: strelton.continue_trace(
+                {"traceparent": hostile, "tracestate": hostile, "baggage": hostile}
+            ),
+            "capture_replay": lambda: strelton.capture_replay(
+                {"event": hostile}, replay_id=hostile, segment_id=hostile, scope=hostile
+            ),
+            "add_attachment": lambda: strelton.add_attachment(
+                b"data", filename=hostile, path=hostile, content_type=hostile
+            ),
+            "redact_value": lambda: strelton.redact(hostile),
+            "redact_policy": lambda: strelton.redact("value", hostile),
+            "redactor_policy": lambda: strelton.Redactor(hostile).redact("value"),
+            "apply_remote_config": lambda: strelton.apply_remote_config(hostile),
+            "scope_methods": scope_methods,
+            "span_methods": span_methods,
+        }
+        try:
+            for name, call in calls.items():
+                try:
+>                   call()
+
+tests/test_fuzz_robustness.py:311: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_fuzz_robustness.py:304: in <lambda>
+    "apply_remote_config": lambda: strelton.apply_remote_config(hostile),
+                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+packages/strelton/__init__.py:124: in apply_remote_config
+    return _apply_remote_config(remote)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+remote = <test_fuzz_robustness.Unreadable object at 0x7e61aa4182f0>
+
+    def apply_remote_config(remote: RemoteConfig) -> bool:
+        state = _state
+>       if state is None or not isinstance(remote, RemoteConfig):
+                                                   ^^^^^^^^^^^^
+E       NameError: name 'RemoteConfig' is not defined
+
+packages/strelton/_facade.py:1794: NameError
+
+The above exception was the direct cause of the following exception:
+
+    def test_public_boundaries_contain_hostile_values():
+        events: list[dict[str, Any]] = []
+        assert strelton.init(
+            dsn=_DSN,
+            dry_run=True,
+            handler=events.append,
+            environment="test",
+            release="tests",
+        )
+        hostile = Unreadable()
+        string = RaisingStr("hostile")
+        sequence = UnusableSequence()
+        exception = UnusableError()
+    
+        def scope_methods() -> None:
+            scope = strelton.Scope({})
+            scope.set_tag(hostile, hostile)
+            scope.set_tags(hostile)
+            scope.set_context(hostile, hostile)
+            scope.set_extra(hostile, hostile)
+            scope.set_user(hostile)
+            scope.set_level(hostile)
+            scope.set_attribute(hostile, hostile)
+            scope.set_attributes(hostile)
+            scope.remove_attribute(hostile)
+            scope.set_transaction_name(hostile, hostile)
+            scope.add_attachment(hostile)
+            scope.set_fingerprint(hostile)
+            scope.apply_to_event({})
+    
+        def span_methods() -> None:
+            span = strelton.Span(string, string, string, string, string, False)
+            span.set_attribute(hostile, hostile)
+            span.set_attributes(hostile)
+            span.set_status(hostile, hostile)
+            span.add_link(hostile, hostile, hostile)
+            span.finish(hostile)
+            span.to_dict()
+    
+        calls = {
+            "configure_scope": lambda: strelton.configure_scope(
+                lambda scope: scope.set_tag(hostile, hostile)
+            ),
+            "consent_scope": lambda: _use_context(strelton.consent_scope(hostile)),
+            "new_scope": lambda: _use_context(strelton.new_scope(tags=hostile)),
+            "capture_session": lambda: strelton.capture_session(
+                hostile,
+                hostile,
+                duration=hostile,
+                errors=hostile,
+                attributes=hostile,
+            ),
+            "capture_check_in": lambda: strelton.capture_check_in(
+                hostile,
+                hostile,
+                monitor_slug=hostile,
+                monitor_config=hostile,
+                duration=hostile,
+                schedule=hostile,
+                environment=hostile,
+                data=hostile,
+                error=exception,
+            ),
+            "capture_exception": lambda: strelton.capture_exception(exception),
+            "capture_log_sampler": lambda: strelton.capture_log("m", sampler=hostile),
+            "capture_log_values": lambda: strelton.capture_log(
+                "m", attributes={"key": hostile}
+            ),
+            "metrics_counter": lambda: strelton.metrics.counter(
+                hostile, hostile, unit=hostile, tags=hostile, guard=hostile
+            ),
+            "metrics_timer": lambda: strelton.metrics.timer(
+                hostile, unit=hostile, tags=hostile, guard=hostile
+            ).record(hostile),
+            "start_span": lambda: strelton.start_span(
+                hostile,
+                hostile,
+                attributes=hostile,
+                links=sequence,
+                sampled=hostile,
+                start_timestamp=hostile,
+                parent_span=hostile,
+                trace_context=hostile,
+            ),
+            "start_transaction": lambda: strelton.start_transaction(
+                hostile,
+                hostile,
+                attributes=hostile,
+                links=sequence,
+                sampled=hostile,
+                start_timestamp=hostile,
+                parent_span=hostile,
+                trace_context=hostile,
+            ),
+            "continue_trace": lambda: strelton.continue_trace(
+                {"traceparent": hostile, "tracestate": hostile, "baggage": hostile}
+            ),
+            "capture_replay": lambda: strelton.capture_replay(
+                {"event": hostile}, replay_id=hostile, segment_id=hostile, scope=hostile
+            ),
+            "add_attachment": lambda: strelton.add_attachment(
+                b"data", filename=hostile, path=hostile, content_type=hostile
+            ),
+            "redact_value": lambda: strelton.redact(hostile),
+            "redact_policy": lambda: strelton.redact("value", hostile),
+            "redactor_policy": lambda: strelton.Redactor(hostile).redact("value"),
+            "apply_remote_config": lambda: strelton.apply_remote_config(hostile),
+            "scope_methods": scope_methods,
+            "span_methods": span_methods,
+        }
+        try:
+            for name, call in calls.items():
+                try:
+                    call()
+                except Exception as exc:
+>                   raise AssertionError(f"{name} leaked {type(exc).__name__}: {exc}") from exc
+E                   AssertionError: apply_remote_config leaked NameError: name 'RemoteConfig' is not defined
+
+tests/test_fuzz_robustness.py:313: AssertionError
+_____________ test_remote_config_with_hostile_fields_is_contained ______________
+
+    def test_remote_config_with_hostile_fields_is_contained():
+        remote = RemoteConfig(
+            version=1,
+            issued_at=0.0,
+            expires_at=4_000_000_000.0,
+            settings=Unusable(),
+            sampling=Unusable(),
+        )
+        events: list[dict[str, Any]] = []
+        try:
+            assert strelton.init(
+                dsn=_DSN,
+                dry_run=True,
+                handler=events.append,
+                environment="test",
+                release="tests",
+                remote_config=remote,
+            )
+>           assert strelton.apply_remote_config(remote) is False
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_fuzz_robustness.py:460: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+packages/strelton/__init__.py:124: in apply_remote_config
+    return _apply_remote_config(remote)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+remote = RemoteConfig(version=1, issued_at=0.0, expires_at=4000000000.0, settings=<test_fuzz_robustness.Unusable object at 0x7e61a8edafd0>, sampling=<test_fuzz_robustness.Unusable object at 0x7e61a8ed9e00>)
+
+    def apply_remote_config(remote: RemoteConfig) -> bool:
+        state = _state
+>       if state is None or not isinstance(remote, RemoteConfig):
+                                                   ^^^^^^^^^^^^
+E       NameError: name 'RemoteConfig' is not defined
+
+packages/strelton/_facade.py:1794: NameError
+_________________ test_remote_config_preserves_traces_sampler __________________
+
+    def test_remote_config_preserves_traces_sampler() -> None:
+        calls: list[dict[str, Any]] = []
+    
+        def sampler(context: dict[str, Any]) -> bool:
+            calls.append(context)
+            return False
+    
+        events: list[dict[str, Any]] = []
+        assert strelton.init(
+            dsn="https://bra_remote_sampler@localhost/1",
+            dry_run=True,
+            handler=events.append,
+            tracing=True,
+            traces_sample_rate=1.0,
+            traces_sampler=sampler,
+            default_integrations=False,
+        )
+        try:
+            remote = RemoteConfig(
+                version=1,
+                issued_at=time.time(),
+                expires_at=time.time() + 60.0,
+                settings={},
+                sampling={"traces": 1.0},
+            )
+>           assert strelton.apply_remote_config(remote) is True
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_remote_config_sampling.py:35: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+packages/strelton/__init__.py:124: in apply_remote_config
+    return _apply_remote_config(remote)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+remote = RemoteConfig(version=1, issued_at=1798106674.3257792, expires_at=1798106734.3257792, settings={}, sampling={'traces': 1.0})
+
+    def apply_remote_config(remote: RemoteConfig) -> bool:
+        state = _state
+>       if state is None or not isinstance(remote, RemoteConfig):
+                                                   ^^^^^^^^^^^^
+E       NameError: name 'RemoteConfig' is not defined
+
+packages/strelton/_facade.py:1794: NameError
+=============================== warnings summary ===============================
+tests/test_framework_error_conformance.py::test_sanic_exception_handler
+tests/test_framework_error_conformance.py::test_sanic_auto_hook
+  /workspace/project/.venv/lib/python3.13/site-packages/sanic/logging/deprecation.py:33: DeprecationWarning: [DEPRECATION v26.6] Passing the loop argument to listeners is deprecated. Your listener 'SanicTestClient._run_request' should only accept the app argument.
+    warn(version_info + message, DeprecationWarning)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_fuzz_robustness.py::test_public_boundaries_contain_hostile_values
+FAILED tests/test_fuzz_robustness.py::test_remote_config_with_hostile_fields_is_contained
+FAILED tests/test_remote_config_sampling.py::test_remote_config_preserves_traces_sampler
+3 failed, 770 passed, 55 skipped, 2 warnings in 243.11s (0:04:03)

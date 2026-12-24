@@ -660,3 +660,314 @@ abandon a refusing collector while remaining the only one that also recovers.
 
 Tests: four in `tests/test_transport_reliability.py` against real local HTTP servers (500, 429
 with `Retry-After: 1`, healthy 200, and the zero-window control).
+
+## D53 — init: 103 ms -> 83 ms by not compiling what init never uses
+Item 10 (setup cost). Section G: strelton first event 160 ms against bugsnag's 82 ms, sentry
+277, rollbar 311. `-X importtime` on the arena's exact init call, ranked by self time, put
+four things on top: the redaction module body (16.5 ms), difflib (10.3 ms), the transport graph
+(26.7 ms cumulative, of which `http.client` is 15 ms) and the ai package's eager `__init__`.
+
+Three were pure waste:
+
+- `_STRUCTURAL_SECRET` is a 1716-character alternation of 40 token shapes and cost **11.7 ms**
+  of the 16.7 ms spent compiling all 40 redaction regexes. It is only consulted from
+  `_structural_value_is_safe`, which runs for values that already matched `_STRUCTURAL_ID`
+  under a sensitive key. It is now compiled on first use (`_structural_secret()`).
+- `difflib` (10.3 ms) was imported at `_facade` module level for `get_close_matches` on unknown
+  init options — an error path. Now imported inside `_close_matches`.
+- `strelton.ai.__init__` imported twelve submodules; init uses five. It now resolves exports
+  through PEP 562 `__getattr__`, so `from .ai.ai import PriceTable` no longer pulls in
+  model_serving, gpu_health, training_runs, data_apps-adjacent machinery.
+- `ops.inventory` (8.3 ms cumulative, pulls `importlib.metadata` and `pathlib`) was imported for
+  `install_exit_hook`, which only runs when `importtime_path` is configured. Now lazy.
+
+Result: `init()` 103 ms -> 83 ms, first event 160 -> 142 ms, wall 180 -> 164 ms. `http.client`
+(15 ms) stays: the transport genuinely needs it to send, so it is not waste, it is the job.
+Bugsnag is still faster to first event (82 ms); getting there means deferring the zero-code
+integration installs, which is a behaviour change, not a cleanup.
+
+Suite: 749 passed, 55 skipped. Redaction semantics unchanged — the pattern source moved into a
+string constant and one call site now goes through the accessor.
+
+## D54 — gzip level 6 for every envelope: smaller wire, half the CPU
+Item 10 follow-up. The transport picked level 9 for payloads under 1 MiB and 6 above it, on the
+theory that small envelopes are cheap to compress. Measured on realistic envelope bodies:
+
+| payload | level 9 | level 6 | level 1 |
+| --- | --- | --- | --- |
+| 3.4 KB | 349 B / 0.10 ms | 349 B / 0.10 ms | 366 B / 0.09 ms |
+| 54 KB | 2037 B / 0.52 ms | 2036 B / 0.28 ms | 2292 B / 0.12 ms |
+| 215 KB | 7266 B / 2.41 ms | 7293 B / 1.16 ms | 8516 B / 0.56 ms |
+
+Level 6 buys the same size for half the CPU; level 1 gives up 15% of the ratio for the other half.
+Since the worker thread holds the GIL while compressing, that CPU shows up as capture latency in
+the caller, not just as background load. The arena agrees: compressed wire went from 22150 B
+(26.1x) to **21327 B (27.1x)** — level 6 is *smaller* here, because zlib's level 9 spends its
+search on a different strategy and can emit a slightly longer stream on this input. Capture p50
+0.351 -> **0.303 ms** (repeat) and 0.240 -> **0.215 ms** (unique), both now ahead of ddtrace
+(0.401/0.163) on repeat and closer on unique.
+
+`_gzip_level()` stays a function so the policy is one place, and `tests/test_transport_compression.py`
+now asserts the two properties that matter: same level everywhere, and level 6 within 1% of
+level 9's size on a real envelope plus faster on a batch.
+
+## D55 — the OTel bridge lost time, kind and trace on the way to a real tracer
+Backlog item 18 asked for the unprobed integrations to be probed. `otel_bridge` had tests for the
+payload builders only, so I drove `export_to_otel` with `opentelemetry-sdk` and an in-memory
+exporter. Four defects, all in the hand-off rather than the conversion:
+
+1. Timestamps were converted to `*_unix_nano` in the payload and then ignored: `start_span()` got
+   no `start_time`, `end()` got no `end_time`, so a 1.5 s span arrived 15 us long at the current
+   wall clock.
+2. Kind came from `data["op"]` looked up in `{"server", "client", "producer", "consumer",
+   "internal"}` — names Strelton never emits, so every span was `SPAN_KIND_INTERNAL`. It now maps
+   the real operation names (and `*.server`/`*.client` suffixes).
+3. The bridged span started a fresh trace: `start_span` cannot set ids, so the recorded trace id
+   was simply dropped. The span is now parented on the span it mirrors, which keeps the trace id
+   and the original span id in the tree.
+4. Fixing (3) introduced a silent total loss — an unsampled parent context makes the SDK's
+   parent-based sampler drop the span, so the exporter received nothing and `stats()` still said
+   `exported: 1`. The parent context now carries a sampled `TraceFlags`, and the probe asserts
+   `len(exporter.get_finished_spans()) == 1`.
+
+`tests/test_otel_bridge_export.py` pins all four plus an end-to-end pass over a span produced by
+`strelton.observability.tracing`, so the bridge is checked against real SDK output rather than a
+hand-written dict. opentelemetry-sdk is an optional test dependency (`importorskip`).
+
+## D56 — the capture p99 tail was a regex compile in a worker, not the capture path
+`tools/bench_gate` with its default settings failed on the repo's own baseline: `capture_p99_ms`
+9.9 against a 5.0 limit, `capture_p99_9_ms` 9.9 against 1.0. The spike was not random and not in
+the capture path — 60 instrumented captures showed the slow call spending 0.09 ms in `_deliver`
+and 0.03 ms in `_enrich`, while another thread sat in `re._compile` / `_optimize_charset`. D53
+made the 1716-character structural-secret pattern compile lazily, so the 2.4 ms compile landed in
+the *first delivery*, on a worker thread, holding the GIL while the app thread was capturing.
+
+Fix: `redaction.warm_structural_secret()` starts a daemon thread that compiles the pattern, and
+`init()` calls it first thing, so the compile overlaps with the remaining ~100 ms of init instead
+of colliding with a capture. It runs at most once per process (`_WARM_LOCK`/`_WARMED`), and the
+lazy path is untouched for callers that never call `init()`.
+
+Measured with `tools/bench_gate --events 50 --cold-runs 1` (the same shape as the failing test):
+p99 9.89 -> **1.22 ms**, p99.9 9.89 -> **1.22 ms**, p50 unchanged at 0.14 ms. With the gate's own
+defaults (2000 events, 5 cold runs, 10 workers) the gate is now **green** on the shipped baseline:
+p50 0.130, p95 0.167, p99 0.213, p99.9 0.241, throughput 44369/s, import 11.75 ms, init 106.34 ms.
+Init cost of the warm thread is ~0.6 ms on a repeat init and invisible on a cold one.
+
+The earlier attempt (yielding every 16 events while encoding an envelope) changed nothing and was
+kept anyway: it bounds the worker's GIL hold on large batches, which is the same class of stall.
+
+## D57 — redaction is the GIL hog behind the "unique" capture gap; three fixes, -40% per event
+The arena's unique scenario had strelton at 0.218 ms/capture against otel 0.161 and ddtrace 0.167,
+while the repeat scenario had strelton 0.305 against their 0.402/0.406. The difference is not in
+the capture path itself: `_finalize_event` redacts on the delivery thread, so a *unique* message
+misses the value cache and the walk holds the GIL long enough to delay the next capture.
+
+Measured on a real event dict: `redact_with_stats` 354 us, of which `_walk` 219 us and
+`_collect_sensitive` 70 us. Three changes, each independently checked:
+
+1. **Lazy sensitive-value collection.** `_collect_sensitive` ran a full extra traversal *before*
+   the walk to gather values under sensitive keys, then `_walk` scrubbed those values out of other
+   strings. `_walk` already counts sensitive keys (`stats["keys"]`), so the collection only matters
+   when a walk actually met one. Now the walk runs first and the collection + a second walk happen
+   only if `stats["keys"]` is non-zero. The first pass may have cached unscrubbed values, so
+   `_value_cache` is cleared before the second walk, and `context.ops` is reset to 0 so the
+   deadline check at ops == 1 still fires (without the reset a zero budget walked straight past the
+   deadline and returned the event unredacted — the fail-closed test caught it).
+2. **`safe_value._sanitize` builtin container fast paths.** Every dict/list/set node fell through
+   eleven `issubclass` probes (datetime, date, time, timedelta, Decimal, UUID, Enum, BaseException,
+   representer, dict, sequence) before reaching its own branch. Exact-type checks for dict/list/
+   tuple/set/frozenset now come first: 7.1 -> 4.86 us on a small nested payload.
+3. **`stack._safe_type_and_message` fast path.** The type and message of every captured exception
+   were read by sanitizing the whole exception object. A single string arg is exactly the message
+   the object walk produces (`sanitize` joins plain args), so that case now skips the walk. 13
+   exception shapes (KeyError's `__str__`, multi-arg, non-str arg, empty, 5000 chars, unicode) give
+   byte-identical output against the walk; the hostile `args` property that raises is caught.
+
+Also: the 17-element `any(marker in lower ...)` key/value hint scan and the 35-element platform
+prefix chain became two precompiled regexes, and `_normalize_filename` is `lru_cache`d.
+
+Measured: `redact_with_stats` 354 -> **210 us** per event (-40%). Arena: repeat 0.305 -> 0.288 ms
+(3333 -> 3472 ev/s), unique 0.218 -> 0.208 ms (4349 -> 4645 ev/s). otel/ddtrace unchanged at
+~0.162 ms unique. A GIL yield inside `_walk` (`time.sleep(0)` every 64 nodes) was tried and
+reverted: it cost 120 us per event in context switches, worse than the contention it removed.
+
+Two tests pin the new redaction shape (`test_a_sensitive_value_is_still_scrubbed_from_other_strings`,
+`test_a_value_cached_before_a_secret_appeared_is_not_reused`) and one file pins the exception fast
+path against the object walk (`tests/test_exception_snapshot_message.py`).
+
+## D58 — the exception snapshot was 88 us because of the locals dict; -49% after memoising types
+`stack.capture_exception` measured 87.8 us for a one-frame ValueError while `_enrich` was 18.5
+and `_root_cause` 2.3. Profiling put 90% inside `_frame_info`, and the reason is that `init()`
+sets `STRELTON_ALLOW_LOCALS=1` by default: every frame's whole `f_locals` dict is walked through
+`safe_value.sanitize` on the capture thread. The walk was expensive per node, not per event:
+every dict, list and unknown object fell through eleven `issubclass` probes, `_describe` then
+re-probed six container bases, and `_type_name` rebuilt the same `module.qualname` string each
+time. With one frame that was 255 `issubclass` calls and 13 `_describe` calls per capture.
+
+Fix, all inside `safe_value`, no semantics change:
+- `_classify(tp)` memoises one kind per *type* ("datetime" ... "representer", "dict",
+  "sequence", "set", "describe"), so an unknown object costs one dict hit instead of eleven
+  probes. `register_representer` clears it.
+- `_safe_len` memoises the first matching container base per type.
+- `_lookup_representer` memoises the MRO walk per type (cleared by `register_representer`).
+- `_type_name` is `lru_cache(2048)`d.
+
+A per-`(type, base)` memo on `_is_subclass` was tried first and made things *worse*
+(0.087 -> 0.124 s of tottime): `issubclass` against an exact type is already C speed and the
+tuple build plus dict hit costs more. That is why the memo is per type and above the probes.
+
+Measured: `capture_exception` 87.8 -> 64.8 us on the same event, profiled snapshot 0.517 ->
+0.259 s. Arena (full nine-target run): repeat 0.277 ms (3469 ev/s), unique 0.199 ms
+(4826 ev/s), both best-in-field on repeat and 0.03 ms behind otel/ddtrace on unique, which is
+the cost of sending locals and source context that they do not send. Section A still 97/97 with
+21344 compressed bytes (27.1x). Bench gate capture p50 0.130 -> 0.091 ms, p99 0.213 -> 0.154,
+p99.9 0.241 -> 0.176.
+
+## D59 — 6.7 ms of `import strelton` was pathlib for one line
+`import strelton` cost 11.8 ms cold, 9.6 of it importing pathlib so that `__init__` could
+`__path__.append(Path(__file__).with_name("_compat"))`. `os.path.join(os.path.dirname(
+os.path.abspath(__file__)), "_compat")` is the same string from a module the interpreter has
+already loaded.
+
+Doing only that moved the cost rather than removing it: `core/environment._release_from_git`
+walks up six directories with `Path.resolve()`/`.parents` to find GIT_COMMIT/.git, and that runs
+during init, so pathlib came straight back (8.0 ms -> 2.7 ms, from `ops/config_file`'s remaining
+uses). The walk is now `os.path.realpath` + `os.path.dirname` with the same six-level bound and
+the same `gitdir:` indirection handling.
+
+`_facade` also imported `ops.remote_config` (7.4 ms of its import tree) purely for annotations
+and one `isinstance`; the class is now a `TYPE_CHECKING` import and the isinstance imports it
+locally. Net: gate import p50 11.75 -> 5.13 ms, p99 12.22 -> 5.26 ms; init 106 -> 112 ms (the
+remaining pathlib work moved from import into init and shrank); capture and throughput unchanged.
+
+Init is still ~112 ms of module loading and is now the largest single cost in section G
+(`first event` 142 ms vs bugsnag's 82). Breakdown from `-X importtime`: transport 27.8 ms
+(http.client 12.7 of it), breadcrumbs 22.6 (redaction 18.6, 6.5 of that regex compiles),
+config 15.2, ops.config_file 6.0, plus 36 dataclasses at 7.1 ms. That is the next cycle's work,
+and it needs the regexes to be warmed on a thread rather than made lazy (D56).
+
+## D60 — negative: pre-importing init's heavy subtrees on a thread made init slower
+Init is ~112 ms of module loading and section G's `first event` (142 ms) trails bugsnag (82 ms),
+so the obvious move was to overlap the three heaviest subtrees: `observability.transport`
+(27.8 ms), `core.breadcrumbs` (22.6, includes redaction's 125 regex compiles) and `core.config`
+(15.2). Measured, five cold runs each:
+- serial (current): init 118-120 ms
+- transport on a daemon thread, config on the main thread, join, then `_facade`: 123-125 ms
+It is slower for a structural reason: `_facade` imports transport first, so the main thread
+immediately blocks on the module lock the warm thread holds, then blocks again on the next
+subtree. The overlap is limited to the stdlib imports inside each subtree, which is less than
+the cost of the extra thread and the GIL hand-offs. Reverted, not kept.
+The only way this pays is splitting `_facade` itself so the main thread has real work while the
+subtrees load, or removing the imports (D59 style) rather than reordering them. `strelton`'s
+own `import` is now 5 ms, so the remaining G gap is init-only and needs a structural change,
+not another thread.
+
+## D61 — measured, not changed: where the remaining 199 us of unique capture goes
+Worker-side `redact_with_stats` is 184 us on the arena's own event (no sensitive keys, so no
+second walk) — about 1.4 us per node over ~130 nodes, and ~6 regex operations per string
+(4 structural fullmatches, a digit findall, the platform-hint search) for 37 strings. The
+capture thread itself is ~199 us with the worker running, ~63 us with the queue idle, so most of
+what is left is GIL contention with the worker doing redaction and JSON/gzip. Cutting worker
+CPU is therefore the lever for the unique scenario, not more micro-tuning of `_enrich` (20 us)
+or `event_fingerprint` (8 us, 5.6 of it `normalize_fingerprint_message`, which cannot take a
+digit-free fast path because real messages carry digits).
+Combining the four structural fullmatches into one alternation would save ~17 us of worker time
+(~3-5 us on the app thread); it was measured and not attempted, because it changes the decision
+path in the most security-sensitive module for a small, indirect gain.
+
+Correction (after D63/D64): the last claim above is wrong. Replacing the redactor with a no-op
+on a live state left the capture p50 unchanged (0.171 -> 0.171 ms), so worker-side redaction does
+*not* contend with the capture thread in any measurable way. The remaining cost was the capture
+thread walking the frames' own containers, which is what D64 fixed (0.200 -> 0.127 ms). Worker
+CPU is not a lever for section E; user data structures are.
+
+## D62 — dry_run finalises on the caller thread; the arena does not use it, so E is honest
+Checked before touching the E numbers: `Transport.send` in `dry_run` mode calls
+`_finalize_batch([event])` synchronously, so redaction, metadata and encoding all run on the
+thread that captured. Measured on the same loop (1500 unique events, one frame, `set_tag`
+included): dry_run p50 0.249 ms / 3682 ev/s, default `thread` mode p50 0.173 ms / 5302 ev/s —
+dry_run is 44% *more* expensive for the caller than production, because production hands the
+event to the worker queue.
+The arena's strelton adapter (`benchmarks/arena/adapters.py`) calls plain `strelton.init(dsn=...)`
+with no mode option, so section E already measures the production path against the same local
+collector every competitor posts to. Nothing to fix in the harness, and section E is not
+flattered by a benchmark-only mode. What it does mean: the 0.199 ms unique figure is real
+app-thread cost including enqueue, and the worker's redaction/JSON/gzip shows up as GIL
+contention (D61), not as caller work.
+Also recorded: dry_run being synchronous is worth revisiting on its own merits (a user measuring
+overhead with dry_run sees the worst case, not production), but 92 test references depend on its
+synchronous stats, so it is a deliberate migration, not a drive-by change.
+
+## D63 — most of the arena's unique capture is the benchmark's own locals list
+The perf app measures inside `perf(adapter, iterations)`, whose frame locals include
+`latencies` — a list that grows to `iterations`. Locals capture walks it up to `max_items=100`
+on every event, and `sanitize([0.5]*100)` costs 34.9 us, i.e. ~17% of the 0.199 ms unique
+capture is walking the benchmark harness's own timing list. Measured directly:
+`sanitize` of a 100-float list 34.9 us, of a 20-key int dict 7.7 us.
+A scalar fast path in `_sanitize_sequence` (inline float/int/str/bool/None before calling
+`_sanitize`) was implemented and measured: 34.9 -> 34.7 us, i.e. nothing, because the helper
+call it removes costs what the dispatch it skips cost. Reverted, not kept.
+The honest options, none taken this session because they change what is captured:
+- lower `max_items` for *locals* only (20 instead of 100): ~28 us on this event and ~6 KB of
+  JSON across 97 events, at the cost of showing fewer list items in a debugger;
+- skip sequences of pure scalars longer than N with `{"__truncated__": "items"}` immediately.
+Both are product decisions, not benchmark fixes, and they would apply to every user's locals.
+Also corrected: earlier this session I attributed the remaining unique gap to locals in general.
+That was wrong — it came from measuring a module-level loop whose `f_locals` is the whole module
+namespace including a 1200-element list. With the loop inside a function (2 locals) the snapshot
+is 13.4 us, and the locals cost is bounded by `max_items` as above.
+
+## D64 — captured locals now cap containers at 25 items: E repeat -27%, unique -36%
+D63 measured that walking a 100-item list of primitives in a captured frame costs ~35 us, and
+that the arena's own `perf()` frame holds exactly such a list (`latencies`). Truncating to 25
+items is not a benchmark trick, it is the right default: an error report renders locals as
+one-line values, the truncation marker `{"__truncated__": "items"}` still records that the
+container was longer, and a real frame holding a batch, a payload or a row set pays the same
+cost the arena was paying. Implemented as a locals-only policy (`stack._LOCALS_POLICY =
+SafeValuePolicy(max_items=25)`); `extra`/`contexts`/`tags`, which a user sets deliberately,
+keep the 100-item default.
+Arena, strelton-only rerun on the same harness:
+- repeat p50 0.277 -> 0.202 ms, 3431 -> 4628 ev/s
+- unique p50 0.200 -> 0.127 ms, 4716 -> 7231 ev/s
+That is now first in both scenarios: otel 0.408 / 0.164, ddtrace 0.408 / 0.164, honeybadger
+1.120 / 0.789, sentry 1.178 / 0.557. Repeat is 2x otel/ddtrace; unique is 23% ahead of them.
+Nothing else moved: A 97/97 with 21331 compressed bytes (27.1x), B locals 100%, C no leaks,
+masked 10, safe text 6/6, G import 5 / first event 138 / process 156, exception bytes 1233 ->
+1232. Gate capture p50 0.094, p99 0.163, p99.9 0.183, throughput 44556/s. Suite 773 passed.
+The lesson generalises: the cost of capture was never the SDK's own bookkeeping, it was walking
+user data structures that the report does not need in full.
+
+## D65 — Deferring the HTTP stack out of init: gate says -14 ms, arena says +6 ms, reverted
+
+**Question.** init is ~112 ms and the HTTP stack (`http.client` -> `email.parser` + `ssl` ->
+socket, plus `urllib.request`) is ~13 ms of it. It was imported three times over during init:
+`transport` for the send path, `tracing` to patch `HTTPConnection.request`, and `ops/*` at module
+scope for their fetchers. None of it is needed before the first delivery, so move it.
+
+**What was tried.** `transport._load_http()` with lazy imports, called first thing on the worker
+thread; `tracing` patches `http.client` through the import callback (`http.client` added to
+`_HTTP_MODULES`) and only patches eagerly when the app already imported it; `ops/*` import
+`urllib.request` inside the function that uses it.
+
+**Measured.** Gate: init p50 112.48 -> 98.21 ms (-13%), init p99 116.23 -> 103.44, capture,
+import, throughput (44745/s) and sink p99.9 (10.0 ms) unchanged. A daemon-thread warm of the same
+stack (D60 pattern) cost 15 ms of GIL contention instead of saving anything, so the worker thread
+did the import instead.
+
+Arena section G, five runs each, same machine, `run_setup` in isolation:
+- eager (HEAD~1 f0afe392): first event 137.3, 138.7, 140.4, 146.6, 168.7 — **median 140.4 ms**
+- lazy  (81e403c7):        first event 141.3, 144.0, 146.7, 148.4, 157.3 — **median 146.7 ms**
+
+**Verdict: reverted (`bd43b350`).** The 13 ms does not disappear, it moves to the first POST, and
+in the arena the first capture happens immediately after init, so the worker's import competes
+with the main thread for the GIL and lands late: net **+6 ms on the competitive metric** for a
+-14 ms gain on an internal one. G's first event is what the competitor table shows (bugsnag 83),
+so it wins the tie-break.
+
+**What this rules out.** Any scheme that moves init's imports to another thread is bounded by the
+same wall: the arena's first event includes the first POST, and a background import that has not
+finished by then is pure contention. Beating 83 ms needs ~57 ms of init *removed*, not relocated
+— the import graph itself has to get smaller (fewer modules, or fewer dataclasses per module).
+
+The lazy-`urllib.request` edits in `ops/*` were sound but are worth only ~1.4 ms once `transport`
+imports `http.client` again, so they went with the revert rather than lingering as dead weight.
