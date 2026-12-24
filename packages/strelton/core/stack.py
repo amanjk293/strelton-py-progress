@@ -422,20 +422,21 @@ _SOURCE_RECHECK_MAX_ENTRIES = 512
 _source_recheck: dict[str, tuple[float, tuple[str, ...]]] = {}
 
 
-def _cached_source_lines(filename: str) -> list[str]:
+def _cached_source_lines(filename: str) -> tuple[str, ...]:
+    """Return the file's lines as a tuple so callers can slice without copying."""
     now = time.monotonic()
     entry = _source_recheck.get(filename)
     if entry is not None and now - entry[0] < _SOURCE_RECHECK_SECONDS:
-        return list(entry[1])
+        return entry[1]
     try:
         stat = os.stat(filename)
     except OSError:
-        return []
+        return ()
     cached = _source_lines(filename, stat.st_mtime_ns, stat.st_size)
-    lines = list(cached) if cached else linecache.getlines(filename)
+    lines = cached if cached else tuple(linecache.getlines(filename))
     if len(_source_recheck) >= _SOURCE_RECHECK_MAX_ENTRIES:
         _source_recheck.clear()
-    _source_recheck[filename] = (now, tuple(lines))
+    _source_recheck[filename] = (now, lines)
     return lines
 
 
