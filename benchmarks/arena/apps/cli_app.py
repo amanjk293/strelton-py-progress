@@ -114,6 +114,7 @@ def http(adapter: Any, plant_id: str) -> None:
 
     plant = workload.PLANT_BY_ID[plant_id]
     app = Flask("arena")
+    adapter.instrument_app(app)
 
     @app.route("/orders/<order_id>")
     def order(order_id: str) -> str:

@@ -4,6 +4,7 @@ import base64
 import json
 import re
 from typing import Any
+from urllib.parse import urlsplit
 
 MAX_FRAMES = 200
 
@@ -610,6 +611,49 @@ json.dump(spans, sys.stdout)
 """
 
 
+def _otel_request(span: dict[str, Any]) -> dict[str, Any] | None:
+    """Map the OTel http semantic conventions onto the arena's request shape."""
+    attributes = span.get("span_attributes") or {}
+    target = attributes.get("http.target") or attributes.get("url.path")
+    scheme = attributes.get("http.scheme") or attributes.get("url.scheme")
+    host = (
+        attributes.get("http.host")
+        or attributes.get("net.host.name")
+        or attributes.get("server.address")
+    )
+    url = attributes.get("http.url") or attributes.get("url.full")
+    path = target if isinstance(target, str) else None
+    query = None
+    if isinstance(path, str) and "?" in path:
+        path, _, query = path.partition("?")
+        query = query or None
+    if url is None and isinstance(target, str):
+        url = f"{scheme}://{host}{target}" if scheme and host else target
+    if path is None and isinstance(url, str):
+        split = urlsplit(url)
+        path = split.path
+        query = query or split.query or None
+    method = attributes.get("http.method") or attributes.get("http.request.method")
+    route = attributes.get("http.route")
+    status = attributes.get("http.status_code") or attributes.get("http.response.status_code")
+    headers = {
+        key[len("http.request.header.") :]: value
+        for key, value in attributes.items()
+        if key.startswith("http.request.header.")
+    }
+    if not any((url, method, route, status, headers, path)):
+        return None
+    return {
+        "url": url,
+        "method": method,
+        "headers": headers or None,
+        "query_string": query,
+        "route": route,
+        "path": path,
+        "status": status,
+    }
+
+
 def decode_otel(records: list[dict[str, Any]], python: Any = None) -> list[dict[str, Any]]:
     if python is None:
         return []
@@ -649,7 +693,7 @@ def decode_otel(records: list[dict[str, Any]], python: Any = None) -> list[dict[
                 "level": "error",
                 "handled": None,
                 "user": None,
-                "request": None,
+                "request": _otel_request(span),
                 "breadcrumbs": [],
                 "breadcrumb_count": 0,
                 "release": resource.get("service.version"),

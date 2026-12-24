@@ -37,6 +37,10 @@ class Adapter:
     def flush(self, timeout: float = 10.0) -> None:
         return None
 
+    def instrument_app(self, app: Any) -> None:
+        """Enable the SDK's own framework integration when it ships one."""
+        return None
+
 
 @dataclass
 class _StreltonAdapter(Adapter):
@@ -152,10 +156,25 @@ class _RollbarAdapter(Adapter):
         import rollbar
 
         self._rollbar = rollbar
+        self._endpoint = endpoint
         host, port, _ = _split_endpoint(endpoint)
         rollbar.init(
             "arena_rollbar_token",
             options.get("environment", "arena"),
+            handler="blocking",
+            endpoint=f"http://{host}:{port}/api/1/",
+            capture_ip=False,
+            allow_logging_basic_config=False,
+        )
+
+    def instrument_app(self, app: Any) -> None:
+        from rollbar.contrib.flask import init
+
+        host, port, _ = _split_endpoint(self._endpoint)
+        init(
+            app,
+            "arena_rollbar_token",
+            environment="arena",
             handler="blocking",
             endpoint=f"http://{host}:{port}/api/1/",
             capture_ip=False,
@@ -190,6 +209,11 @@ class _BugsnagAdapter(Adapter):
             project_root=os.getcwd(),
         )
 
+    def instrument_app(self, app: Any) -> None:
+        import bugsnag.flask
+
+        bugsnag.flask.handle_exceptions(app)
+
     def capture(self, exc: BaseException, plant: dict[str, Any]) -> Any:
         return self._bugsnag.notify(exc)
 
@@ -217,6 +241,11 @@ class _HoneybadgerAdapter(Adapter):
         if endpoint:
             kwargs["endpoint"] = endpoint + "/v1/notices"
         self._honeybadger.configure(**kwargs)
+
+    def instrument_app(self, app: Any) -> None:
+        from honeybadger.contrib.flask import FlaskHoneybadger
+
+        FlaskHoneybadger(app, report_exceptions=True)
 
     def capture(self, exc: BaseException, plant: dict[str, Any]) -> Any:
         return self._honeybadger.notify(exc)
@@ -252,6 +281,11 @@ class _ElasticAdapter(Adapter):
                 "VERIFY_SERVER_CERT": "false",
             }
         )
+
+    def instrument_app(self, app: Any) -> None:
+        from elasticapm.contrib.flask import ElasticAPM
+
+        ElasticAPM(app, client=self._client)
 
     def capture(self, exc: BaseException, plant: dict[str, Any]) -> Any:
         return self._client.capture_exception(exc_info=(type(exc), exc, exc.__traceback__))
@@ -350,6 +384,11 @@ class _OtelAdapter(Adapter):
             span.record_exception(exc)
             span.set_status(_otel_status())
         return None
+
+    def instrument_app(self, app: Any) -> None:
+        from opentelemetry.instrumentation.flask import FlaskInstrumentor
+
+        FlaskInstrumentor().instrument_app(app)
 
     def flush(self, timeout: float = 10.0) -> None:
         self._provider.force_flush(int(timeout * 1000))
