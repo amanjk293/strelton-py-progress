@@ -557,3 +557,30 @@ are installed. That is also what makes `install_celery()` + `instrument_celery()
 Tests (`tests/test_celery_propagation.py`) run against celery's real memory broker: publishing
 inside a producer span must put `00-<trace>-<span>-01` on the message, and a worker holding
 those headers must continue the same trace with the producer span as parent. No mocks.
+
+## D49 — SQLAlchemy: "SELECT None", invisible failures, and a dict that only grew
+Installed sqlalchemy and probed the listener pair instead of trusting it. Three defects.
+
+1. **Span name.** `DBSpan.__enter__` built `f"{operation} {target}"`. With no target that
+   stringifies to `SELECT None` — every auto-instrumented query carried that in the span name.
+   Now joined from the non-empty parts. Affects every db integration, not just SQLAlchemy.
+2. **Failed queries vanished.** Timing lived in a `started[id(context)]` dict filled by
+   `before_cursor_execute` and drained by `after_cursor_execute`. When execution raises, the
+   after hook never runs, so the entry stayed forever — three failing queries left three
+   entries, unbounded in a long-lived process — and the failing query produced no span at all,
+   which is precisely the query someone opens the trace to look at. Timing now lives on the
+   execution context itself (one object per statement, garbage collected with it), and a
+   `handle_error` listener emits a span with `status=error` and `db.error_type`. Verified:
+   3 failures, 3 error spans, 0 leftover state.
+3. **Wrong system.** `db.system` was hardcoded `sqlalchemy`, which is the client library, not
+   the database. It now reports the dialect (`sqlite`, `postgresql`, ...) and `db.target` falls
+   back to the database name and then the dialect, so span names read `SELECT sqlite` instead
+   of `SELECT`.
+
+`handle_error` is also the only place that sees the DBAPI exception, so this is where the
+error type comes from — `original_exception`, not the SQLAlchemy wrapper.
+
+Tests (`tests/test_db_sqlalchemy_spans.py`) run against a real in-memory sqlite engine:
+dialect naming, literal scrubbing (`secret = 'hunter2'` → `secret = ?`), error span with
+parent linkage, and an assertion that listeners share no dict and leave no state on the
+execution context.

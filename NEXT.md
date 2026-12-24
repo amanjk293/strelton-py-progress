@@ -54,12 +54,14 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
 16. ~~celery trace continuity~~ DONE (D48): apply_async/send_task now inject traceparent/b3/
     baggage, late-registered tasks are covered via task_prerun/postrun signals, and an owner
     map stops double reporting. Tests use celery's memory broker, no mocks.
-17. **NEW: still unprobed** hug, robyn, reflex (registered installers in
+17. ~~sqlalchemy spans~~ DONE (D49): dialect naming (no more "SELECT None"), failed queries
+    now emit error spans, timing moved off the shared dict onto the execution context.
+18. **NEW: still unprobed** hug, robyn, reflex (registered installers in
     `integrations/frameworks_auto.py` that nothing exercises), and the non-web side: celery,
     sqlalchemy, mcp, data_apps, verify, otel_bridge. hug is unmaintained and may not install
     on 3.13; robyn pulls a rust toolchain. reflex needs next/npm, so the non-web side
     (celery beats as spans, sqlalchemy query spans) is the cheaper next target.
-18. cherrypy's route is still the concrete path: `default(self, order_id)` dispatch has no
+19. cherrypy's route is still the concrete path: `default(self, order_id)` dispatch has no
     template to report. If cherrypy grouping matters, that needs a dispatch-rule scrape.
 
 ## Parked / needs a decision
@@ -79,5 +81,5 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
    `import strelton` is 15 ms because the facade loads in `init()`. Lazy imports only move the
    cost to first capture, so the real option is cheaper compilation (fewer/simpler patterns,
    `__slots__` classes). Section G shows bugsnag at 87 ms first event vs strelton 169 ms.
-19. **deps footprint**: strelton 7 distributions / 2.1 MB against otel 29 / 9.4 MB and ddtrace
+20. **deps footprint**: strelton 7 distributions / 2.1 MB against otel 29 / 9.4 MB and ddtrace
     29.5 MB own. Worth re-checking after any dependency change so the lead stays real.

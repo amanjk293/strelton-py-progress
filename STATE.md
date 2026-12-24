@@ -590,3 +590,10 @@ for a reachable collector that keeps returning 500/429.
 - Owner map (`_OWNER`) dedupes when the auto `Task.__call__` wrapper and an app-scoped
   instrumentation both see a task: one task, one event.
 - New tests: tests/test_celery_propagation.py (2, no mocks, real memory broker).
+
+## Session update — D49 (sqlalchemy spans)
+- Span names no longer read `SELECT None`; `db.system`/`db.target` report the dialect.
+- Failed statements now emit an error span (`db.error_type`) instead of vanishing, and the
+  timing dict that only grew on failures is gone (state lives on the execution context).
+- New tests: tests/test_db_sqlalchemy_spans.py (4).
+- Full suite: 732 passed, 55 skipped, 0 failed. CLAIMS.md refreshed (2026-12-24).
