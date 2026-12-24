@@ -1140,4 +1140,14 @@ deadlocked the whole suite. And `ops/__init__` became lazy (PEP 562) because ini
 `kube_health` for its own import hook and the eager re-exports dragged the notifier stack (and
 `urllib.request`) in with it. Measured: init 121 -> 104-117 ms cold; arena G unchanged at 136 ms
 because the first event needs a POST and the worker still imports `http.client` + `urllib.request`
-before it can send — the win is for processes that never deliver, not for first-event latency.
+before it can send — the win is for processes that never deliver, not for first-event latency.D72. cherrypy route templates (`e2de9120`). cherrypy has no rule table to report: `Dispatcher` walks
+an object tree and hands the leftover path segments to the exposed method as positional arguments,
+so `request.route` was the concrete path and every order id opened its own group. At
+`before_error_response` the handler is already reset to `None`, but a `before_handler` tool sees it,
+so `install_cherrypy` registers a second tool that stores `(handler.callable, handler.args)` on the
+request and the error hook names the tail segments after the callable's positional parameters:
+`/orders/48213` -> `/orders/{order_id}`, `/orders/show/7/blue` -> `/orders/show/{order_id}/{slug}`.
+The helper bails to the plain path when the tail does not match the arguments, when the callable has
+fewer positional parameters than arguments, or when inspection fails, so a wrong template is never
+invented. Cost: one tool call per request (a tuple store). Arena H2 cherrypy row went from `path` to
+`/orders/{order_id}` with the same 1 event, 1 exception, clean secrets, 0 errors; 778 tests pass.

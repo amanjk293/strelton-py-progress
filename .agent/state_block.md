@@ -40,9 +40,10 @@ Where strelton stands, per section:
   carry all four fields, rollbar drops query, otel drops headers, elastic no context,
   bugsnag/honeybadger/ddtrace nothing.
 - H2: all fourteen auto-instrumented frameworks give one ValueError with full request context, a
-  route template except cherrypy, and no leaked token. Tornado's positional rules now render as
-  templates too (`/orders/{arg}` instead of `([^/]+)`); cherrypy dispatches on an object tree rather
-  than a rule table, so its route stays the concrete path.
+  route template, and no leaked token. Tornado and cherrypy have no rule table, so both templates
+  are reconstructed: tornado's positional groups are named `{arg}`, `{arg2}` (`/orders/{arg}` instead
+  of `([^/]+)`, D70), and cherrypy's segments are named after the handler parameters the dispatcher
+  passed them to (`/orders/48213` -> `/orders/{order_id}`, D72).
 
 Editorial block: kept in `.agent/state_block.md` and re-spliced after a full run (a run rewrites
 this file from `.agent/SCORES.json.gz`); `--render-only` re-renders the tables without measuring

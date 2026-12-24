@@ -147,9 +147,12 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
     because first-event includes the POST. The remaining 136 is ~20 ms interpreter + 5 import +
     ~90 ms of capture-side modules + ~24-31 ms of stdlib for the request. Anything further means
     making redaction/breadcrumb compilation lazy, which the first capture then pays — do not chase
-    it without a design that keeps E at 0.19 ms. Next increments worth trying, in order: cherrypy
-    route templates if the dispatcher exposes anything rule-shaped; a cheaper queued dict for D;
-    more H2 frameworks.
+    it without a design that keeps E at 0.19 ms.
+32. D72 closed cherrypy: there is no rule table at error time (`request.handler` is `None`), but a
+    `before_handler` tool sees the callable and the segments it was handed, so the template is
+    rebuilt from the callable's positional parameters. Every framework now reports a template in H2.
+    Next increments worth trying, in order: a cheaper queued dict for D; more H2 frameworks; an E
+    probe that exercises the inline path as well as the background worker.
     (Original lead kept for context: 4.27 MB vs sentry 0.62.)
     Measured 2026-12-24, not a leak (six rounds of 200 captures plateau at 38.0 MB) and not
     tracemalloc overhead (4.35 MB with tracemalloc off). So ~14 kB of arena growth per event.
