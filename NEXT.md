@@ -123,6 +123,12 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
     and the traceback/dict building itself. Method that worked: count retained event dicts with a
     strict predicate over `gc.get_objects()`, then bisect with an init option (batch_size=1 is what
     exposed the worker retention). Do not trust `gc.get_referrers` alone; it pollutes the heap.
+    Attributable with the knob test: rss delta follows `batch_size` (64 -> 3.55 MB, 16 -> 0.96,
+    1 -> 0.32) and `max_queue` (64/16 -> 0.88), so what is left is the live batch, i.e. events
+    queued as dicts while a batch forms. Serializing at enqueue would shrink it (`queue_encoding`
+    already does that above `queue_compact_after`) but moves JSON cost into the capture path, and
+    E is the strongest column — do not trade E for D without checking both. Quick loop:
+    `tests/_retention_probe.py` prints retained count in ~1 s.
     (Original lead kept for context: 4.27 MB vs sentry 0.62.)
     Measured 2026-12-24, not a leak (six rounds of 200 captures plateau at 38.0 MB) and not
     tracemalloc overhead (4.35 MB with tracemalloc off). So ~14 kB of arena growth per event.

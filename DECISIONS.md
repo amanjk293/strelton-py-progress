@@ -1094,3 +1094,13 @@ Two side findings worth keeping:
 
 Still open: the remaining ~2.5 MB of high-water is bounded and feature-insensitive. NEXT 22b has
 the lead to cut it, but the column is now within 4x of sentry instead of 7x.
+
+Addendum — the regression guard, and two traps on the way. `tests/_retention_probe.py` now
+captures 300 errors through the facade, flushes, and counts event dicts that are reachable but
+were not delivered; removing the worker rebind makes it report 235 (the arena's exact number),
+restoring it reports 4. Two traps: the in-process test server keeps the delivered JSON, so the
+count has to subtract those copies by identity or it reads 304; and an in-process version passes
+alone but fails in the full suite, because earlier tests leave django/flask integrations
+configured and capture then raises `ImproperlyConfigured`. The probe therefore runs in a
+subprocess it starts itself. `tests/_retention_probe.py` is also the fastest way to re-measure
+retention after a transport change — far faster than the arena's section D.

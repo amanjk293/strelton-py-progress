@@ -694,6 +694,9 @@ Repo: `/workspace/strelton-py`, branch `redaction/platform-tokens`. Two commits,
    delta 4.28 -> 2.57 MB, retained event dicts 235 -> 4, peak and gc unchanged, 773 tests pass.
    13:11 full run: D 2.57 MB, E repeat 0.199 / unique 0.122 (first), A 27.1x, G import 6 ms.
    Remaining D gap is bounded, feature-insensitive allocator high-water (NEXT 22b).
+   Guarded by `tests/test_batching_and_burst.py::test_idle_workers_do_not_retain_delivered_events`
+   (`16738506`), which runs `tests/_retention_probe.py` in a subprocess and reports 235 without the
+   fix, 4 with it. Full suite: 774 passed, 55 skipped.
 
 Not done / next: init is ~112 ms of module loading (NEXT.md item 21) — the parallel pre-import
 experiment made it *worse* (120 -> 124 ms) and was reverted. The unique-capture gap is closed
