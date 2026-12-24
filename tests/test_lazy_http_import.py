@@ -62,6 +62,55 @@ def test_init_without_tracing_does_not_import_http_client():
     assert report["patched_end"] is True, "an http.client imported later must still be instrumented"
 
 
+CONCURRENT_PROBE = r"""
+import json
+import threading
+
+import strelton
+from strelton.observability import tracing
+
+strelton.init(
+    dsn="https://bra_pub_example@localhost/1",
+    dry_run=True,
+    tracing=False,
+    default_integrations=False,
+)
+errors = []
+
+
+def load():
+    try:
+        import http.client  # noqa: F401
+    except BaseException as exc:  # noqa: BLE001
+        errors.append(repr(exc))
+
+
+threads = [threading.Thread(target=load) for _ in range(8)]
+for thread in threads:
+    thread.start()
+for thread in threads:
+    thread.join(30)
+print(json.dumps({"errors": errors, "alive": [t.is_alive() for t in threads], "patched": "http.client" in tracing._instrumented}))
+"""
+
+
+def test_concurrent_imports_patch_http_client_once():
+    root = Path(__file__).resolve().parents[1]
+    env = {**os.environ, "PYTHONPATH": f"{root}{os.pathsep}{root / 'packages'}"}
+    result = subprocess.run(
+        [sys.executable, "-c", CONCURRENT_PROBE],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env=env,
+    )
+    assert result.returncode == 0, result.stderr[-2000:]
+    report = json.loads(result.stdout.strip().splitlines()[-1])
+    assert report["errors"] == []
+    assert report["alive"] == [False] * 8
+    assert report["patched"] is True
+
+
 def test_init_with_tracing_patches_http_client_eagerly():
     report = _run("alias-before-init")
     assert report["imported_at_init"] is True
