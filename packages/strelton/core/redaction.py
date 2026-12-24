@@ -503,23 +503,30 @@ class Redactor:
             context.stats["disabled"] = 1
             return value, dict(context.stats)
         try:
-            sensitive: set[str] = set()
-            if isinstance(value, Mapping):
-                self._collect_sensitive(value, sensitive, 0)
-                for key in _SENSITIVE_SOURCES:
-                    item = value.get(key)
-                    if item:
-                        self._collect_sensitive(item, sensitive, 0)
-            elif value:
-                self._collect_sensitive(value, sensitive, 0)
-            context.sensitive = tuple(
-                sorted(
-                    (item for item in sensitive if len(item) >= 4),
-                    key=len,
-                    reverse=True,
-                )
-            )
             result = self._walk(value, context, 0)
+            if context.stats["keys"]:
+                sensitive: set[str] = set()
+                if isinstance(value, Mapping):
+                    self._collect_sensitive(value, sensitive, 0)
+                    for key in _SENSITIVE_SOURCES:
+                        item = value.get(key)
+                        if item:
+                            self._collect_sensitive(item, sensitive, 0)
+                elif value:
+                    self._collect_sensitive(value, sensitive, 0)
+                context.sensitive = tuple(
+                    sorted(
+                        (item for item in sensitive if len(item) >= 4),
+                        key=len,
+                        reverse=True,
+                    )
+                )
+                # the first pass cached values without knowing the sensitive
+                # strings, so none of those entries can be served again
+                self._value_cache.clear()
+                context.stats["keys"] = 0
+                context.ops = 0
+                result = self._walk(value, context, 0)
             if (
                 result is _MARKER
                 and context.stats["deadline"]
@@ -808,44 +815,7 @@ class Redactor:
             scan = _replace(scan, _STRIPE, _MARKER, context)
         if "AIza" in scan:
             scan = _replace(scan, _GOOGLE, _MARKER, context)
-        if (
-            "glpat-" in scan
-            or "npm_" in scan
-            or "SG." in scan
-            or "sk-" in scan
-            or "hf_" in scan
-            or "glptt-" in scan
-            or "lin_api_" in scan
-            or "shpat_" in scan
-            or "shpss_" in scan
-            or "shpca_" in scan
-            or "shppa_" in scan
-            or "hvs." in scan
-            or "hvb." in scan
-            or "hvr." in scan
-            or "dp.st." in scan
-            or "dp.pt." in scan
-            or "dp.ct." in scan
-            or "PMAK-" in scan
-            or "pscale_" in scan
-            or "sbp_" in scan
-            or "dop_v1_" in scan
-            or "atlasv1." in scan
-            or "pul-" in scan
-            or "key-" in scan
-            or "SK" in scan
-            or "whsec_" in scan
-            or "pypi-" in scan
-            or "dckr_pat_" in scan
-            or "glsa_" in scan
-            or "HRKU-" in scan
-            or "ATBB" in scan
-            or "sq0atp-" in scan
-            or "nfp_" in scan
-            or "ntn_" in scan
-            or "secret_" in scan
-            or "xapp-" in scan
-        ):
+        if _PLATFORM_HINTS.search(scan):
             scan = _replace(scan, _PLATFORM_TOKENS, _MARKER, context)
         if "AccountKey=" in scan:
             scan = _replace(scan, _AZURE_ACCOUNT_KEY, _MARKER, context)
@@ -860,27 +830,7 @@ class Redactor:
         if "=" in scan or ":" in scan:
             if lower is None:
                 lower = scan.lower()
-            if any(
-                marker in lower
-                for marker in (
-                    "password",
-                    "passwd",
-                    "pwd",
-                    "secret",
-                    "token",
-                    "api",
-                    "authorization",
-                    "cookie",
-                    "private",
-                    "access",
-                    "refresh",
-                    "client",
-                    "session",
-                    "credential",
-                    "sig=",
-                    "signature",
-                )
-            ):
+            if _KEY_VALUE_HINTS.search(lower):
                 scan = _replace(scan, _KEY_VALUE, r"\1=[Filtered]", context)
                 scan = _replace(
                     scan, _JSON_SECRET_VALUE, r'\1"[Filtered]"', context
@@ -988,6 +938,18 @@ def redact_with_stats(
     policy: Optional[RedactionPolicy] = None,
 ) -> tuple[Any, dict[str, int]]:
     return Redactor(policy).redact_with_stats(value)
+
+
+_PLATFORM_HINTS = re.compile(
+    r"glpat-|npm_|SG\.|sk-|hf_|glptt-|lin_api_|shpat_|shpss_|shpca_|shppa_|hvs\.|hvb\."
+    r"|hvr\.|dp\.st\.|dp\.pt\.|dp\.ct\.|PMAK-|pscale_|sbp_|dop_v1_|atlasv1\.|pul-"
+    r"|key-|SK|whsec_|pypi-|dckr_pat_|glsa_|HRKU-|ATBB|sq0atp-|nfp_|ntn_|secret_|xapp-"
+)
+
+_KEY_VALUE_HINTS = re.compile(
+    r"password|passwd|pwd|secret|token|api|authorization|cookie|private|access|refresh"
+    r"|client|session|credential|sig=|signature"
+)
 
 
 def _expired(context: _Context) -> bool:

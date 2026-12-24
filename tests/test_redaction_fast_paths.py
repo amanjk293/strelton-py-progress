@@ -218,3 +218,20 @@ def test_structural_identifier_length_is_bounded():
     result = redactor.redact({"trace_id": value})
     assert len(result["trace_id"]) < len(value)
     assert result["trace_id"].endswith("...[truncated]")
+
+
+def test_a_sensitive_value_is_still_scrubbed_from_other_strings():
+    redactor = Redactor()
+    secret = "hunter2-correct-horse-battery"
+    result = redactor.redact({"password": secret, "message": f"login failed with {secret}"})
+    assert result["password"] == "[Filtered]"
+    assert secret not in result["message"]
+
+
+def test_a_value_cached_before_a_secret_appeared_is_not_reused():
+    redactor = Redactor()
+    secret = "the quick brown fox jumps over"
+    assert redactor.redact({"message": secret})["message"] == secret
+    result = redactor.redact({"token": secret, "message": f"leaked {secret}"})
+    assert result["token"] == "[Filtered]"
+    assert secret not in result["message"]

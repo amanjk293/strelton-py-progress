@@ -4,6 +4,7 @@ import enum
 import time
 import uuid
 from collections.abc import Callable
+from functools import lru_cache
 from typing import Any, Optional
 
 _KEY_STRING_LIMIT = 256
@@ -53,6 +54,8 @@ class _Budget:
 
 def register_representer(tp: type[Any], func: Callable[[Any], Any]) -> None:
     _REPRESENTERS[tp] = func
+    _REPRESENTER_CACHE.clear()
+    _KIND_CACHE.clear()
 
 
 def sanitize(value: Any, policy: Optional[SafeValuePolicy] = None) -> Any:
@@ -85,33 +88,78 @@ def _sanitize(value: Any, policy: SafeValuePolicy, budget: _Budget, depth: int) 
         return _truncate(value, policy.max_string)
     if tp is bytes or tp is bytearray:
         return {"__type__": tp.__name__, "length": len(value)}
-    if _is_subclass(tp, datetime.datetime):
+    if tp is dict:
+        return _sanitize_dict(value, policy, budget, depth)
+    if tp is list or tp is tuple:
+        return _sanitize_sequence(value, tp, policy, budget, depth)
+    if tp is set or tp is frozenset:
+        return _sanitize_set(value, tp, policy, budget, depth)
+    kind, payload = _classify(tp)
+    if kind == "datetime":
         return {"__type__": "datetime", "iso": datetime.datetime.isoformat(value)}
-    if _is_subclass(tp, datetime.date):
+    if kind == "date":
         return {"__type__": "date", "iso": datetime.date.isoformat(value)}
-    if _is_subclass(tp, datetime.time):
+    if kind == "time":
         return {"__type__": "time", "iso": datetime.time.isoformat(value)}
-    if _is_subclass(tp, datetime.timedelta):
+    if kind == "timedelta":
         seconds = datetime.timedelta.total_seconds(value)
         return {"__type__": "timedelta", "seconds": seconds}
-    if _is_subclass(tp, decimal.Decimal):
+    if kind == "decimal":
         return {"__type__": "decimal", "value": decimal.Decimal.__str__(value)}
-    if _is_subclass(tp, uuid.UUID):
+    if kind == "uuid":
         return {"__type__": "uuid", "value": uuid.UUID.__str__(value)}
-    if _is_subclass(tp, enum.Enum):
+    if kind == "enum":
         return {"__type__": _type_name(tp), "name": _enum_name(value)}
-    if _is_subclass(tp, BaseException):
+    if kind == "exception":
         return _sanitize_exception(value, policy, budget, depth)
-    representer = _lookup_representer(tp)
-    if representer is not None:
-        return _run_representer(representer, value, policy, budget, depth)
-    if _is_subclass(tp, dict):
+    if kind == "representer":
+        return _run_representer(payload, value, policy, budget, depth)
+    if kind == "dict":
         return _sanitize_dict(value, policy, budget, depth)
-    if _is_subclass(tp, (list, tuple)):
+    if kind == "sequence":
         return _sanitize_sequence(value, tp, policy, budget, depth)
-    if _is_subclass(tp, (set, frozenset)):
+    if kind == "set":
         return _sanitize_set(value, tp, policy, budget, depth)
     return _describe(value, tp)
+
+
+_KIND_CACHE: dict[type, tuple[str, Any]] = {}
+
+
+def _classify(tp: type) -> tuple[str, Any]:
+    cached = _KIND_CACHE.get(tp)
+    if cached is not None:
+        return cached
+    kind: tuple[str, Any] = ("describe", None)
+    if _is_subclass(tp, datetime.datetime):
+        kind = ("datetime", None)
+    elif _is_subclass(tp, datetime.date):
+        kind = ("date", None)
+    elif _is_subclass(tp, datetime.time):
+        kind = ("time", None)
+    elif _is_subclass(tp, datetime.timedelta):
+        kind = ("timedelta", None)
+    elif _is_subclass(tp, decimal.Decimal):
+        kind = ("decimal", None)
+    elif _is_subclass(tp, uuid.UUID):
+        kind = ("uuid", None)
+    elif _is_subclass(tp, enum.Enum):
+        kind = ("enum", None)
+    elif _is_subclass(tp, BaseException):
+        kind = ("exception", None)
+    else:
+        representer = _lookup_representer(tp)
+        if representer is not None:
+            kind = ("representer", representer)
+        elif _is_subclass(tp, dict):
+            kind = ("dict", None)
+        elif _is_subclass(tp, (list, tuple)):
+            kind = ("sequence", None)
+        elif _is_subclass(tp, (set, frozenset)):
+            kind = ("set", None)
+    if len(_KIND_CACHE) < 4096:
+        _KIND_CACHE[tp] = kind
+    return kind
 
 
 def _safe_float(value: float) -> Any:
@@ -235,15 +283,26 @@ def _describe(value: Any, tp: type) -> dict[str, Any]:
     return result
 
 
+_LEN_BASE_CACHE: dict[type, Any] = {}
+
+
 def _safe_len(value: Any, tp: type) -> Optional[int]:
-    for base in _CONTAINER_TYPES:
-        if _is_subclass(tp, base):
-            try:
-                length = base.__len__(value)
-                return int(length)
-            except Exception:
-                return None
-    return None
+    try:
+        base = _LEN_BASE_CACHE[tp]
+    except KeyError:
+        base = None
+        for candidate in _CONTAINER_TYPES:
+            if _is_subclass(tp, candidate):
+                base = candidate
+                break
+        if len(_LEN_BASE_CACHE) < 4096:
+            _LEN_BASE_CACHE[tp] = base
+    if base is None:
+        return None
+    try:
+        return int(base.__len__(value))
+    except Exception:
+        return None
 
 
 def _run_representer(
@@ -264,16 +323,27 @@ def _run_representer(
     return _sanitize(produced, policy, budget, depth + 1)
 
 
+_REPRESENTER_CACHE: dict[type, Optional[Callable[[Any], Any]]] = {}
+
+
 def _lookup_representer(tp: type) -> Optional[Callable[[Any], Any]]:
+    try:
+        return _REPRESENTER_CACHE[tp]
+    except KeyError:
+        pass
+    found: Optional[Callable[[Any], Any]] = None
     try:
         mro = type.__getattribute__(tp, "__mro__")
     except Exception:
-        return None
+        mro = ()
     for base in mro:
         representer = _REPRESENTERS.get(base)
         if representer is not None:
-            return representer
-    return None
+            found = representer
+            break
+    if len(_REPRESENTER_CACHE) < 4096:
+        _REPRESENTER_CACHE[tp] = found
+    return found
 
 
 def _enum_name(value: Any) -> str:
@@ -286,6 +356,7 @@ def _enum_name(value: Any) -> str:
     return ""
 
 
+@lru_cache(maxsize=2048)
 def _type_name(tp: type) -> str:
     try:
         module = type.__getattribute__(tp, "__module__")

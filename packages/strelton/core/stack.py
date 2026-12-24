@@ -241,6 +241,15 @@ def _safe_type_and_message(
     if _is_group(exc):
         message = _group_message(exc)
         return _type_name(type(exc)), normalize_message(message, policy.max_string)
+    try:
+        args = exc.args
+    except Exception:
+        args = None
+    if type(args) is tuple and len(args) == 1 and type(args[0]) is str:
+        # sanitize(exc) joins the plain args into the message, which for a single
+        # string arg is the arg itself; skipping the object walk saves ~half of
+        # the type/message cost on the hot path.
+        return _type_name(type(exc)), normalize_message(args[0], policy.max_string)
     snapshot = sanitize(exc, policy)
     if not isinstance(snapshot, dict):
         return "unavailable", ""
@@ -496,6 +505,7 @@ def _is_in_app(abs_path: str, roots: tuple[str, ...]) -> bool:
 
 
 @lru_cache(maxsize=2048)
+@lru_cache(maxsize=1024)
 def _normalize_filename(abs_path: str, roots: tuple[str, ...], in_app: bool) -> str:
     if in_app:
         for root in roots:
