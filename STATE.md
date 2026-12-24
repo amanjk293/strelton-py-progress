@@ -703,6 +703,9 @@ Repo: `/workspace/strelton-py`, branch `redaction/platform-tokens`. Two commits,
    Full suite: 774 passed, 55 skipped. Three consecutive full runs (13:59 / 14:14 / 14:35) reproduce
    D 0.84-0.85, A 27.1x, G 5 / 137 / 156 ms. D70 (`191a3f14`): tornado positional route rules now
    render as `{arg}` templates; 775 tests pass and the 14:35 run is the recorded table.
+   D75 (`fb54d900`): redaction *key-name* sweep, 12 leaking spellings closed (signature, hmac,
+   bearer, mfa/totp, csrf/xsrf, conn_str, encryption-key), 75-case precision matrix added.
+   D74/D73 (`af3c0ddc`): dev-mode warning soak clean; D parked on arithmetic (64 x ~13 kB batch).
    D72 (`e2de9120`): cherrypy route templates rebuilt from the handler callable a `before_handler`
    tool recorded; H2 cherrypy now reports `/orders/{order_id}`. Every framework reports a template.
    D71 (`246d107e`): `http.client`/`ssl` off the init path (tracing off defers the patch to the
