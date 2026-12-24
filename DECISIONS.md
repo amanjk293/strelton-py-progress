@@ -1210,3 +1210,15 @@ and `INSERT INTO orders (sku, qty) VALUES ('A-1', 3)` are pinned by tests). 878 
 0.190 / 0.123 ms because the pass is gated on a quote plus a SQL keyword, and the arena C row is
 unchanged.
 
+D78. Log-record shapes (`937c1357`). `%r` interpolation puts a Python repr in the message
+(`{'password': 'value'}`, single quotes), which the JSON-shaped rule never matched, so the repr form
+gets its own pattern with the same key test. `pass=` was a dict denylist entry but not a string key,
+so `user=%s pass=%s` leaked the second argument; it is now in both the string key list and its
+prefilter, with "bypass the cache", "compass=calibrated" and "pass rate = 0.9" pinned as unchanged.
+Two shapes stay out of reach by design: a bare `%s` argument with no label (`log.info("login %s",
+token)` formats to `login <value>` and nothing in the text says it is a credential) and a bare
+mapping-style `%(tok)s`; only entropy and known token shapes can catch those, and they do when the
+value looks like a secret. Suite 884 passed. The 17:50 E run shows the widest unique p99 so far
+(0.244 vs 0.217-0.234); p50 is unchanged at 0.124, so this is being treated as noise until a second
+run disagrees.
+
