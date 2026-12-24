@@ -700,7 +700,11 @@ Repo: `/workspace/strelton-py`, branch `redaction/platform-tokens`. Two commits,
    the default worker count went 4 -> 1, which took the column to **0.85 MB / peak 0.77** with A
    still 27.1x, E 0.191, recovery 0.33 s (full nine-target run at 13:59, note and scores committed
    `bfc16ea8`). D is still a loss against sentry 0.62 and elastic 0.53, but the gap is 1.4x, not 7x.
-   Full suite: 774 passed, 55 skipped.
+   Full suite: 774 passed, 55 skipped. Three consecutive full runs (13:59 / 14:14 / 14:35) reproduce
+   D 0.84-0.85, A 27.1x, G 5 / 137 / 156 ms. D70 (`191a3f14`): tornado positional route rules now
+   render as `{arg}` templates; 775 tests pass and the 14:35 run is the recorded table.
+   The editorial state block lives in `.agent/state_block.md` and is re-spliced after each full run
+   (a run rewrites `SCORES.md` from the sidecar); `--render-only` is byte-stable over it.
 
 Not done / next: init is ~112 ms of module loading (NEXT.md item 21) — the parallel pre-import
 experiment made it *worse* (120 -> 124 ms) and was reverted. The unique-capture gap is closed

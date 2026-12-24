@@ -1115,3 +1115,12 @@ at 1x64 (27.1x, three POSTs) while every halving of the batch costs ratio points
 Nothing else moved: E went 0.191/0.124 (best yet), recovery 0.29-0.33 s against 0.36, all five
 failure modes still exit 0, 774 tests pass. One background thread is what sentry-sdk ships; an
 error SDK's volumes do not need more, and `workers=` still scales up for anyone who does.
+
+D70. Tornado positional rules are named, not left as regexes (`191a3f14`). `_tornado_route` already
+recovered `{name}` from `(?P<name>...)`, but a rule written `/orders/([^/]+)` — which is what the
+parity app and plenty of real apps use — came back as the raw pattern. Positional groups are now
+`{arg}`, `{arg2}`, ..., named groups keep their names, non-capturing groups are untouched and
+escapes are skipped. Route grouping is what the field exists for, so this is a correctness fix, not
+cosmetics. Cherrypy stays on the concrete path: it dispatches over an object tree, not a rule
+table, so there is no pattern to recover, and inventing one from the path would mis-group.
+775 tests pass; the arena H2 row now reads `/orders/{arg}`.

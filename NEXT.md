@@ -133,6 +133,15 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
     and A pays for it (25.3x, 20.1x). Shrinking further means making a queued dict cheaper —
     build the batch from the compacted queue bytes and decode only at finalize — and it has to
     leave A and E untouched; measure both before believing it.
+30. Cycle close-out, 2026-12-24 14:40. Two columns are still lost and both are parked with
+    measurements behind them: D (0.84 MB against sentry 0.62 — the floor for a design that batches
+    64 events is `batch_size x event size`, and going lower costs A's ratio, D68/D69) and G first
+    event (137 ms against bugsnag 83 — init is 117 ms of module imports; the only lever left is
+    deferring transport/ssl and the 127 regex compiles, which moves cost into the first delivery,
+    D65). Everything else is won on three consecutive runs. Good next steps, in order: keep the
+    three-run rerun before any claim; try cherrypy route templates only if a rule table turns out to
+    be reachable; revisit G only with a design that makes init lazy *and* proves the first event is
+    not slower.
     (Original lead kept for context: 4.27 MB vs sentry 0.62.)
     Measured 2026-12-24, not a leak (six rounds of 200 captures plateau at 38.0 MB) and not
     tracemalloc overhead (4.35 MB with tracemalloc off). So ~14 kB of arena growth per event.
