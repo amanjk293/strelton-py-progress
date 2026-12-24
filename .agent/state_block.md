@@ -1,10 +1,10 @@
 
 ## state of this table
 
-Four consecutive full nine-target runs on `redaction/platform-tokens` (`246d107e`, one delivery
-worker by default) at 2026-12-24 13:59, 14:14, 14:35 and 15:59 agree on D, A and G (D 0.84-0.88 MB,
-peak 0.75-0.77, gc 7/3; A 27.1x at 21332-21341 bytes; G 5 / 136-137 / 154-156 ms) and E to 0.004 ms,
-so these rows are reproducible rather than lucky samples.
+Five consecutive full nine-target runs on `redaction/platform-tokens` (`e2de9120`, one delivery
+worker by default) at 2026-12-24 13:59, 14:14, 14:35, 15:59 and 16:19 agree on D, A and G (D
+0.84-0.88 MB, peak 0.75-0.77, gc 7/3; A 27.1x at 21332-21341 bytes; G 5-6 / 136-138 / 154-156 ms) and
+E to 0.006 ms, so these rows are reproducible rather than lucky samples.
 
 Where strelton stands, per section:
 - D memory: **43% of the gap closed this cycle, column still lost**. rss delta 0.85 MB against
@@ -30,7 +30,7 @@ Where strelton stands, per section:
   vs 3 attempts, 0 delivered) and survives all five collector failure modes with exit 0. One
   worker cost nothing here: 0.29-0.33 s, against 0.36 with four.
 - G setup: import 5 ms and 154-156 ms to process exit, both fastest of the nine; 1.3 MB sdk / 2.1 MB
-  deps / 7 dists. First event 136 ms is bound by what one delivery needs: ~20 ms interpreter, 5 ms
+  deps / 7 dists. First event 136-138 ms is bound by what one delivery needs: ~20 ms interpreter, 5 ms
   import, ~90 ms of our modules (redaction 21, breadcrumbs 26, config 11, `dataclasses` 34 over 33
   classes, `re` 39 over 127 compiles) and ~24-31 ms of `http.client` + `ssl` + `urllib.request` for
   the POST itself. D71 took `http.client` and `ssl` off the *startup* path (no change here, the

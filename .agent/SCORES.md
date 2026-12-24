@@ -4,6 +4,56 @@ generated 2026-12-24 16:19:04 by `python -m benchmarks.arena.run`
 
 pins: blinker 1.9.0, bugsnag 4.9.2, bytecode 0.19.3, certifi 2026.11.20, charset-normalizer 3.5.3, click 8.5.1, ddtrace 4.18.0, ddtrace-internal 0.3.0, ecs-logging 2.3.0, elastic-apm 6.26.3, envier 0.6.1, flask 3.1.0, googleapis-common-protos 1.76.0, honeybadger 1.3.0, idna 3.22, itsdangerous 2.2.0, jinja2 3.1.6, legacy-cgi 2.6.4, markupsafe 3.0.4, newrelic 14.5.0, opentelemetry-api 1.46.2, opentelemetry-exporter-http-transport 0.67b2, opentelemetry-exporter-otlp-common 0.67b2, opentelemetry-exporter-otlp-proto-common 1.46.2, opentelemetry-exporter-otlp-proto-http 1.46.2, opentelemetry-instrumentation 0.67b2, opentelemetry-instrumentation-flask 0.67b2, opentelemetry-instrumentation-wsgi 0.67b2, opentelemetry-proto 1.46.2, opentelemetry-sdk 1.46.2, opentelemetry-semantic-conventions 0.67b2, opentelemetry-util-http 0.67b2, packaging 26.4, protobuf 7.37.1, psutil 7.2.2, requests 2.34.2, rollbar 1.5.0, sentry-sdk 3.1.0, six 1.17.0, typing_extensions 4.16.0, urllib3 2.8.1, webob 1.8.11, werkzeug 3.1.9, wrapt 2.5.2
 
+## state of this table
+
+Five consecutive full nine-target runs on `redaction/platform-tokens` (`e2de9120`, one delivery
+worker by default) at 2026-12-24 13:59, 14:14, 14:35, 15:59 and 16:19 agree on D, A and G (D
+0.84-0.88 MB, peak 0.75-0.77, gc 7/3; A 27.1x at 21332-21341 bytes; G 5-6 / 136-138 / 154-156 ms) and
+E to 0.006 ms, so these rows are reproducible rather than lucky samples.
+
+Where strelton stands, per section:
+- D memory: **43% of the gap closed this cycle, column still lost**. rss delta 0.85 MB against
+  sentry 0.62, elastic 0.53, honeybadger 0.04, rollbar/ddtrace/otel 0.00 (bugsnag 44.21). It was
+  4.28 MB this morning: idle workers pinned the batch they had just sent (235 events, D68), which
+  took it to 2.57, and shipping one worker instead of four took it to 0.85 (D69), because section D
+  measures `workers x batch_size` events in flight. Peak 0.77 MB is the best of the SDKs that
+  deliver an event at all (sentry 0.92, elastic 0.67); gc collections are 7 against sentry's 3.
+  What is left is bounded and tracks the batch: batch 16 measures 0.46 MB, but each halving doubles
+  the POST count and A's ratio falls with it (64 -> 27.1x, 32 -> 25.3x, 24 -> 23.7x, 16 -> 20.1x,
+  elastic sits at 19.2x), so the defaults keep the ratio.
+- E performance: **first in both scenarios, best numbers in the field**. repeat 0.191-0.194 ms /
+  4791-4919 ev/s, unique 0.123-0.124 ms / 7646-7663 ev/s; the next best are otel 0.409 and ddtrace
+  0.164, sentry 1.2 / 0.56. p99 leads too (0.394-0.410, 0.217-0.232).
+- A capture: 97/97 at 21332 bytes / 27.1x, best ratio in the field (elastic 19.2x at 91/97, sentry
+  3.6x at 172 kB, the rest 1.0x). The ratio is a POST-count effect: 3 POSTs for 97 events.
+- A2 coverage: 13/13 categories complete; only sentry matches. The other six miss `warning`.
+- B debug value: complete on every field except `request`, where the field is not delivered at all
+  (see the notes).
+- C privacy: no secrets leaked, 12 events masked, 6/6 safe text kept; every competitor leaks all
+  12 planted secret kinds.
+- F reliability: recovers and delivers where sentry does not (3 attempts, 1 delivered, 0.32-0.33 s
+  vs 3 attempts, 0 delivered) and survives all five collector failure modes with exit 0. One
+  worker cost nothing here: 0.29-0.33 s, against 0.36 with four.
+- G setup: import 5 ms and 154-156 ms to process exit, both fastest of the nine; 1.3 MB sdk / 2.1 MB
+  deps / 7 dists. First event 136-138 ms is bound by what one delivery needs: ~20 ms interpreter, 5 ms
+  import, ~90 ms of our modules (redaction 21, breadcrumbs 26, config 11, `dataclasses` 34 over 33
+  classes, `re` 39 over 127 compiles) and ~24-31 ms of `http.client` + `ssl` + `urllib.request` for
+  the POST itself. D71 took `http.client` and `ssl` off the *startup* path (no change here, the
+  worker still needs them before it can send) and D65 parks the rest; bugsnag's 83 ms is out of
+  reach without dropping the capture-side work that keeps E at 0.19 ms.
+- H: four of eight produce an event with their own flask integration enabled; strelton and sentry
+  carry all four fields, rollbar drops query, otel drops headers, elastic no context,
+  bugsnag/honeybadger/ddtrace nothing.
+- H2: all fourteen auto-instrumented frameworks give one ValueError with full request context, a
+  route template, and no leaked token. Tornado and cherrypy have no rule table, so both templates
+  are reconstructed: tornado's positional groups are named `{arg}`, `{arg2}` (`/orders/{arg}` instead
+  of `([^/]+)`, D70), and cherrypy's segments are named after the handler parameters the dispatcher
+  passed them to (`/orders/48213` -> `/orders/{order_id}`, D72).
+
+Editorial block: kept in `.agent/state_block.md` and re-spliced after a full run (a run rewrites
+this file from `.agent/SCORES.json.gz`); `--render-only` re-renders the tables without measuring
+and preserves it.
+
 ## A. capture (planted failures)
 
 | sdk | captured | unique events | wire bytes (compressed) | json bytes | ratio | exit | error |
