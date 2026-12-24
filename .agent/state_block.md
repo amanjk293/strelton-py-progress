@@ -1,0 +1,44 @@
+
+## state of this table
+
+Two consecutive full nine-target runs on `redaction/platform-tokens` (`bfc16ea8`, one delivery
+worker by default) at 2026-12-24 13:59 and 14:14 agree to the digit on D, A and G (D 0.85 MB,
+peak 0.77, gc 7/3; A 27.1x at 21332-21341 bytes; G 5 / 137 / 156 ms), so these rows are
+reproducible rather than lucky samples.
+
+Where strelton stands, per section:
+- D memory: **43% of the gap closed this cycle, column still lost**. rss delta 0.85 MB against
+  sentry 0.62, elastic 0.53, honeybadger 0.04, rollbar/ddtrace/otel 0.00 (bugsnag 44.21). It was
+  4.28 MB this morning: idle workers pinned the batch they had just sent (235 events, D68), which
+  took it to 2.57, and shipping one worker instead of four took it to 0.85 (D69), because section D
+  measures `workers x batch_size` events in flight. Peak 0.77 MB is the best of the SDKs that
+  deliver an event at all (sentry 0.92, elastic 0.67); gc collections are 7 against sentry's 3.
+  What is left is bounded and tracks the batch: batch 16 measures 0.46 MB, but each halving doubles
+  the POST count and A's ratio falls with it (64 -> 27.1x, 32 -> 25.3x, 24 -> 23.7x, 16 -> 20.1x,
+  elastic sits at 19.2x), so the defaults keep the ratio.
+- E performance: **first in both scenarios, best numbers in the field**. repeat 0.191-0.194 ms /
+  4791-4919 ev/s, unique 0.123-0.124 ms / 7646-7663 ev/s; the next best are otel 0.409 and ddtrace
+  0.164, sentry 1.2 / 0.56. p99 leads too (0.394-0.410, 0.217-0.232).
+- A capture: 97/97 at 21332 bytes / 27.1x, best ratio in the field (elastic 19.2x at 91/97, sentry
+  3.6x at 172 kB, the rest 1.0x). The ratio is a POST-count effect: 3 POSTs for 97 events.
+- A2 coverage: 13/13 categories complete; only sentry matches. The other six miss `warning`.
+- B debug value: complete on every field except `request`, where the field is not delivered at all
+  (see the notes).
+- C privacy: no secrets leaked, 12 events masked, 6/6 safe text kept; every competitor leaks all
+  12 planted secret kinds.
+- F reliability: recovers and delivers where sentry does not (3 attempts, 1 delivered, 0.32-0.33 s
+  vs 3 attempts, 0 delivered) and survives all five collector failure modes with exit 0. One
+  worker cost nothing here: 0.29-0.33 s, against 0.36 with four.
+- G setup: import 5 ms and 156 ms to process exit, both fastest of the nine; 1.3 MB sdk / 2.1 MB
+  deps / 7 dists. First event 137 ms is init-bound — init is 117 ms of module imports (redaction
+  21 ms, breadcrumbs 26 ms, config 11 ms, `dataclasses` 34 ms over 33 classes, `re` 39 ms over 127
+  compiles) — and stays behind bugsnag's 83 ms, parked in D65.
+- H: four of eight produce an event with their own flask integration enabled; strelton and sentry
+  carry all four fields, rollbar drops query, otel drops headers, elastic no context,
+  bugsnag/honeybadger/ddtrace nothing.
+- H2: all fourteen auto-instrumented frameworks give one ValueError with full request context, a
+  route template except cherrypy (path only) and tornado (regex text), and no leaked token.
+
+Editorial block: kept in `.agent/state_block.md` and re-spliced after a full run (a run rewrites
+this file from `.agent/SCORES.json.gz`); `--render-only` re-renders the tables without measuring
+and preserves it.
