@@ -154,9 +154,11 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
 33. D73 closed the D question with arithmetic instead of a refactor: 64 in-flight dicts x ~13 kB is
     the 0.85 MB the table shows, serialized events are ~21 kB so batch-bytes would make it worse, and
     smaller batches trade A linearly. Do not reopen without a batch design that beats
-    64 x dict. Next increments worth trying, in order: more H2 frameworks; an E probe that exercises
-    the inline path as well as the background worker; a soak that runs the arena app under
-    `-X dev` to catch ResourceWarnings in the delivery path.
+    64 x dict. D74 ran the arena app under `-X dev -W error::ResourceWarning` in sweep, memory and
+    http modes: exit 0, no warnings, so the transport's socket and the source-context reader are
+    clean; repeat after touching either. Next increments worth trying, in order: more H2 frameworks;
+    an E probe that exercises the inline path as well as the background worker; a review pass over
+    the redaction policy tables for gaps the C scenario does not plant.
     (Original lead kept for context: 4.27 MB vs sentry 0.62.)
     Measured 2026-12-24, not a leak (six rounds of 200 captures plateau at 38.0 MB) and not
     tracemalloc overhead (4.35 MB with tracemalloc off). So ~14 kB of arena growth per event.

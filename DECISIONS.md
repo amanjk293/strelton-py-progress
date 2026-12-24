@@ -1162,3 +1162,10 @@ batches are the only lever and they cost A linearly (64 -> 27.1x, 32 -> 25.3x, 2
 queue at once, which confirms the residue is the healthy-delivery batch, not a leak. D stays lost
 to sentry's 0.62 and the trade-off is deliberate.
 
+D74. Delivery and capture are clean under `-X dev -W error::ResourceWarning` (`af3c0ddc`). Running
+the arena app in `sweep` (97 plants), `memory` (200 captures) and `http` modes with dev mode on and
+ResourceWarning promoted to an error exits 0 with no warning: the persistent connection is closed on
+`close()`, the source-context reader closes its files, and no worker thread outlives the process.
+`unhandled` exits 1 by design (the planted exception is meant to kill the process). Re-run this after
+touching the transport or the source-context cache.
+
