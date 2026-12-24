@@ -109,6 +109,50 @@ def perf(adapter: Any, iterations: int) -> None:
     )
 
 
+def _rss_kb() -> int:
+    with open("/proc/self/statm", "r") as handle:
+        return int(handle.read().split()[1]) * (os.sysconf("SC_PAGE_SIZE") // 1024)
+
+
+def memory(adapter: Any, iterations: int) -> None:
+    """RSS and allocation growth over `iterations` unique captures."""
+    import gc
+    import tracemalloc
+
+    _prepare(adapter)
+    plant = workload.PLANT_BY_ID["unhandled/ValueError"]
+
+    def capture_all(count: int) -> None:
+        for index in range(count):
+            try:
+                raise ValueError(f"invalid literal for int() with base 10: 'twelve-{index}'")
+            except ValueError as exc:
+                adapter.capture(exc, plant.payload())
+
+    capture_all(max(20, iterations // 10))
+    adapter.flush()
+    gc.collect()
+    rss_before = _rss_kb()
+    collections_before = sum(stat["collections"] for stat in gc.get_stats())
+    tracemalloc.start()
+    capture_all(iterations)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    adapter.flush()
+    gc.collect()
+    rss_after = _rss_kb()
+    _emit(
+        {
+            "iterations": iterations,
+            "rss_before_kb": rss_before,
+            "rss_after_kb": rss_after,
+            "peak_bytes": peak,
+            "gc_collections": sum(stat["collections"] for stat in gc.get_stats())
+            - collections_before,
+        }
+    )
+
+
 def http(adapter: Any, plant_id: str) -> None:
     from flask import Flask
 
@@ -153,6 +197,8 @@ def main(argv: list[str]) -> int:
         http(adapter, os.environ["ARENA_PLANT"])
     elif mode == "perf":
         perf(adapter, int(os.environ.get("ARENA_ITERATIONS", "200")))
+    elif mode == "memory":
+        memory(adapter, int(os.environ.get("ARENA_ITERATIONS", "500")))
     else:
         raise SystemExit(f"unknown ARENA_MODE {mode!r}")
     return 0

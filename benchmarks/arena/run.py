@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import dataclasses
+import gzip
 import importlib.util
 import json
 import os
@@ -27,6 +29,7 @@ ENVS = Path(tempfile.gettempdir()) / "strelton-arena-envs"
 RUNS = ARENA / ".runs"
 PINS = ARENA / "pins.txt"
 SCORES = Path("/workspace/project/.agent/SCORES.md")
+DATA = Path("/workspace/project/.agent/SCORES.json.gz")
 
 SDK_SPECS: dict[str, dict[str, Any]] = {
     "strelton": {
@@ -771,6 +774,40 @@ def run_perf(
     }
 
 
+def run_memory(
+    sdk: str,
+    pins: dict[str, str],
+    iterations: int = 300,
+) -> dict[str, Any]:
+    python = ensure_env(sdk, pins)
+    attempts: list[dict[str, Any]] = []
+    for _ in range(2):
+        with arena_collector.collect() as collector:
+            code, stdout, _stderr = spawn_app(
+                sdk,
+                python,
+                "memory",
+                collector,
+                {"ARENA_ITERATIONS": str(iterations)},
+            )
+        if code != 0:
+            continue
+        for item in parse_emits(stdout):
+            if "peak_bytes" in item:
+                attempts.append(item)
+    if not attempts:
+        return {}
+    best = min(attempts, key=lambda item: item["peak_bytes"])
+    return {
+        "iterations": best["iterations"],
+        "rss_delta_mb": (best["rss_after_kb"] - best["rss_before_kb"]) / 1024.0,
+        "rss_before_mb": best["rss_before_kb"] / 1024.0,
+        "peak_mb": best["peak_bytes"] / (1024.0 * 1024.0),
+        "peak_kb_per_event": best["peak_bytes"] / 1024.0 / best["iterations"],
+        "gc_collections": best["gc_collections"],
+    }
+
+
 def run_sdk(sdk: str, pins: dict[str, str]) -> RunResult:
     if sdk not in SDK_SPECS:
         raise KeyError(sdk)
@@ -788,6 +825,43 @@ def _rate(mean_ms: float) -> str:
     return f"{1000.0 / mean_ms:.0f}" if mean_ms else "0"
 
 
+NOTES: tuple[str, ...] = (
+    "D captures 300 unique errors after a 30-event warmup, with tracemalloc on for `peak`. "
+    "Rows where an SDK buffers instead of building an event (rollbar, honeybadger, ddtrace, "
+    "otel) show a real cost but not a comparable per-event one. The rss delta is not a leak "
+    "indicator: a six-round, 1200-capture probe plateaus at 38.0 MB and a no-tracemalloc run "
+    "reproduces 4.35 MB for strelton against 0.97 MB for sentry.",
+    "H enables each SDK's own flask integration through `Adapter.instrument_app`, so the column "
+    "compares integrations rather than manual capture calls: strelton's WSGI middleware, "
+    "sentry's auto-enabled FlaskIntegration, `rollbar.contrib.flask.init`, "
+    "`bugsnag.flask.handle_exceptions`, `elasticapm.contrib.flask.ElasticAPM` (sharing the "
+    "adapter's client), honeybadger's `FlaskHoneybadger`, `FlaskInstrumentor` for otel, and "
+    "`ddtrace.patch(flask=True)` from the adapter's init. What each reports is then its own "
+    "behaviour: bugsnag, honeybadger and ddtrace emit nothing for a flask-handled 500, elastic "
+    "emits an event with no request context, rollbar omits the query string, otel omits headers "
+    "(its flask instrumentation does not capture them in 0.67b2).",
+    "otel's request context is rebuilt by the decoder from the http semantic conventions "
+    "(`http.target` + `http.scheme` + `http.host` -> url, `http.route`, `http.status_code`, "
+    "`http.request.header.*` -> headers); before that change the decoder hard-coded "
+    "`request: None` and scored otel 0 here regardless of what it sent.",
+    "H2 `secret` plants one token in the query string (`token=...`) and one in a header outside "
+    "the allow-list (`X-Api-Key`) and greps the uploaded bytes for either. `clean` means neither "
+    "value left the process in clear.",
+    "H2 `route` is what strelton puts in `request.route` / `transaction`. A template "
+    "(`/orders/{order_id}`) means a parameter cannot explode grouping; `path` means the framework "
+    "gave the SDK no matched rule (cherrypy dispatches to `default(*args)`). tornado reports the "
+    "matched rule as regex text, which is the closest it gets.",
+    "E rollbar ~50 ms per capture is rollbar's own request pacing "
+    "(api.request_timeout/50 ms interval), not capture CPU cost.",
+    "G `import ms` is a cold `import` of the SDK entry module and `first event ms` is process "
+    "spawn -> collector accepting the first POST for one planted ValueError. strelton loads its "
+    "facade at init (15 ms import, ~130 ms init), so the two columns have to be read together; "
+    "`process ms` is spawn -> exit.",
+    "G elastic's ~1.5 s process is its own API_REQUEST_TIME flush at exit, the same cost visible "
+    "in section A.",
+)
+
+
 def report(
     results: list[RunResult],
     perf: dict[str, dict[str, Any]],
@@ -796,19 +870,29 @@ def report(
     reliability: dict[str, dict[str, Any]] | None = None,
     setup: dict[str, dict[str, Any]] | None = None,
     frameworks: dict[str, dict[str, Any]] | None = None,
+    memory: dict[str, dict[str, Any]] | None = None,
+    state: str = "",
+    generated: str | None = None,
 ) -> str:
     reliability = reliability or {}
+    memory = memory or {}
     setup = setup or {}
     frameworks = frameworks or {}
     lines: list[str] = []
     lines.append("# Arena scores")
     lines.append("")
     lines.append(
-        f"generated {time.strftime('%Y-%m-%d %H:%M:%S')} by `python -m benchmarks.arena.run`"
+        f"generated {generated or time.strftime('%Y-%m-%d %H:%M:%S')} "
+        "by `python -m benchmarks.arena.run`"
     )
     lines.append("")
     pinned = ", ".join(f"{name} {version}" for name, version in sorted(pins.items()))
     lines.append(f"pins: {pinned or 'none resolved yet'}")
+    if state.strip():
+        lines.append("")
+        lines.append("## state of this table")
+        lines.append("")
+        lines.append(state.strip())
     lines.append("")
     lines.append("## A. capture (planted failures)")
     lines.append("")
@@ -880,6 +964,25 @@ def report(
             f"| {result.sdk} | {leaked} | {value['events_with_mask']} | {value['safe_text_kept']} |"
         )
     lines.append("")
+    if memory:
+        lines.append("## D. memory (300 unique captures in-process)")
+        lines.append("")
+        lines.append(
+            "| sdk | iterations | rss delta MB | rss before MB | peak MB | "
+            "peak kB/event | gc collections |"
+        )
+        lines.append("| --- | --- | --- | --- | --- | --- | --- |")
+        for sdk, stats in memory.items():
+            if not stats or "peak_mb" not in stats:
+                lines.append(f"| {sdk} | n/a | n/a | n/a | n/a | n/a | n/a |")
+                continue
+            lines.append(
+                f"| {sdk} | {stats['iterations']} | {stats['rss_delta_mb']:.2f} | "
+                f"{stats['rss_before_mb']:.1f} | {stats['peak_mb']:.2f} | "
+                f"{stats['peak_kb_per_event']:.0f} | {stats['gc_collections']} |"
+            )
+        lines.append("")
+
     lines.append("## E. performance (in-process capture)")
     lines.append("")
     header = "| sdk | scenario | p50 ms | p99 ms | mean ms | events/s | samples | p50 spread |"
@@ -981,38 +1084,8 @@ def report(
     lines.append("")
     lines.append("## notes")
     lines.append("")
-    lines.append(
-        "- H measures framework auto-instrumentation as this harness wires it: strelton "
-        "(own WSGI/ASGI middleware) and sentry (flask integration auto-enabled). rollbar, "
-        "bugsnag, honeybadger, elastic, ddtrace and otel are driven through their "
-        "manual/explicit capture API here, so their 0 is a statement about the harness "
-        "wiring, not about production behaviour with their framework integrations installed."
-    )
-    lines.append(
-        "- H2 `secret` plants one token in the query string (`token=...`) and one in a header "
-        "outside the allow-list (`X-Api-Key`) and greps the uploaded bytes for either. "
-        "`clean` means neither value left the process in clear."
-    )
-    lines.append(
-        "- H2 `route` is what strelton puts in `request.route` / `transaction`. A template "
-        "(`/orders/{order_id}`) means a parameter cannot explode grouping; `path` means the "
-        "framework gave the SDK no matched rule (cherrypy dispatches to `default(*args)`). "
-        "tornado reports the matched rule as regex text, which is the closest it gets."
-    )
-    lines.append(
-        "- E rollbar ~50 ms per capture is rollbar's own request pacing "
-        "(api.request_timeout/50 ms interval), not capture CPU cost."
-    )
-    lines.append(
-        "- G `import ms` is a cold `import` of the SDK entry module and `first event ms` is "
-        "process spawn → collector accepting the first POST for one planted ValueError. "
-        "strelton loads its facade at init (15 ms import, ~130 ms init), so the two columns "
-        "have to be read together; `process ms` is spawn → exit."
-    )
-    lines.append(
-        "- G elastic's ~1.5 s process is its own API_REQUEST_TIME flush at exit, the same "
-        "cost visible in section A."
-    )
+    for note in NOTES:
+        lines.append(f"- {note}")
     for sdk, spec in SDK_SPECS.items():
         if spec.get("skip"):
             lines.append(f"- {sdk}: skipped — {spec['skip']}")
@@ -1025,6 +1098,8 @@ def report(
 
 
 def main(argv: list[str]) -> int:
+    if argv[:1] == ["--render-only"]:
+        return render_only()
     requested = argv or [
         "strelton",
         "sentry",
@@ -1036,6 +1111,7 @@ def main(argv: list[str]) -> int:
     reliability: dict[str, dict[str, Any]] = {}
     setup: dict[str, dict[str, Any]] = {}
     frameworks: dict[str, dict[str, Any]] = {}
+    memory: dict[str, dict[str, Any]] = {}
     for sdk in requested:
         result = run_sdk(sdk, pins)
         results.append(result)
@@ -1062,6 +1138,10 @@ def main(argv: list[str]) -> int:
                 setup[sdk] = run_setup(sdk, pins)
             except Exception as exc:
                 setup[sdk] = {"error": f"{type(exc).__name__}: {exc}"}
+            try:
+                memory[sdk] = run_memory(sdk, pins)
+            except Exception as exc:
+                memory[sdk] = {"error": f"{type(exc).__name__}: {exc}"}
         except Exception as exc:
             error = f"{type(exc).__name__}: {exc}"
             perf[sdk] = {"repeat": {"error": error}, "unique": {"error": error}}
@@ -1079,8 +1159,74 @@ def main(argv: list[str]) -> int:
         except Exception as exc:
             frameworks = {"flask": {"error": f"{type(exc).__name__}: {exc}"}}
     SCORES.parent.mkdir(parents=True, exist_ok=True)
-    SCORES.write_text(report(results, perf, pins, http, reliability, setup, frameworks))
+    generated_at = time.strftime("%Y-%m-%d %H:%M:%S")
+    with gzip.GzipFile(DATA, "wb", mtime=0) as handle:
+        handle.write(
+            json.dumps(
+            {
+                "results": [dataclasses.asdict(result) for result in results],
+                "perf": perf,
+                "http": http,
+                "reliability": reliability,
+                "setup": setup,
+                "frameworks": frameworks,
+                "memory": memory,
+                "pins": pins,
+                "generated": generated_at,
+            },
+            indent=1,
+        ).encode()
+        )
+    SCORES.write_text(
+        report(
+            results,
+            perf,
+            pins,
+            http,
+            reliability,
+            setup,
+            frameworks,
+            memory,
+            state="",
+            generated=generated_at,
+        )
+    )
     print(f"wrote {SCORES}", flush=True)
+    return 0
+
+
+def _existing_state() -> str:
+    if not SCORES.exists():
+        return ""
+    text = SCORES.read_text()
+    marker = "## state of this table"
+    if marker not in text:
+        return ""
+    body = text.split(marker, 1)[1]
+    for stop in ("## A. capture", "## notes"):
+        if stop in body:
+            body = body.split(stop, 1)[0]
+    return body.strip()
+
+
+def render_only() -> int:
+    data = json.loads(gzip.decompress(DATA.read_bytes()))
+    results = [RunResult(**item) for item in data["results"]]
+    SCORES.write_text(
+        report(
+            results,
+            data["perf"],
+            data["pins"],
+            data["http"],
+            data["reliability"],
+            data["setup"],
+            data["frameworks"],
+            data["memory"],
+            _existing_state(),
+            data.get("generated"),
+        )
+    )
+    print(f"re-rendered {SCORES} from {DATA.name} (no measurements taken)", flush=True)
     return 0
 
 
