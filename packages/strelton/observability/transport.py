@@ -81,7 +81,7 @@ class TransportConfig:
     key: str = field(default="", repr=False)
     wire_version: str = "auto"
     envelope_type: str = _ENVELOPE_TYPE
-    workers: int = 4
+    workers: int = 1
     batch_size: int = 64
     batch_bytes: int = 512 * 1024
     batch_window: float = 0.02
