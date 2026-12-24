@@ -72,6 +72,7 @@ class TransportConfig:
     adaptive_concurrency: bool = True
     base_backoff: float = 0.05
     max_backoff: float = 1.0
+    retry_window: float = 2.0
     breaker_threshold: int = 5
     breaker_reset: float = 5.0
     headers: dict[str, str] = field(default_factory=dict)
@@ -230,6 +231,7 @@ class Transport:
         self._open_until = 0.0
         self._breaker_opens = 0
         self._rate_limited_until = 0.0
+        self._rate_limit_since: Optional[float] = None
         self._rate_limit_reason = ""
         self._rate_limited = 0
         self._idle = threading.Event()
@@ -240,6 +242,8 @@ class Transport:
         self._envelope_supported: Optional[bool] = None
         self._compression_supported: Optional[bool] = None
         self._spool_retry_after = 0.0
+        self._spool_failed_since: Optional[float] = None
+        self._spool_stalled = False
         self._spool: Optional[DiskQueue] = None
         self._spool_explicit = bool(config.spool_dir)
         self._spool_recovered = 0
@@ -651,6 +655,8 @@ class Transport:
             else:
                 end = time.monotonic() + wait
                 while not self._idle.wait(min(0.1, max(0.0, end - time.monotonic()))):
+                    if self._refusing_for_too_long(started):
+                        break
                     if self._spool_pending() and (
                         self._last_unreachable or self._rate_limited_until > end
                     ):
@@ -1019,6 +1025,7 @@ class Transport:
         self._endpoint = self._config.endpoint
         self._rate_limited = 0
         self._rate_limited_until = 0.0
+        self._rate_limit_since: Optional[float] = None
         self._rate_limit_reason = ""
         self._open_until = 0.0
         self._wire_version = (
@@ -1028,6 +1035,8 @@ class Transport:
         self._compression_supported = None
         self._spool = None
         self._spool_retry_after = 0.0
+        self._spool_failed_since: Optional[float] = None
+        self._spool_stalled = False
         self._open_spool()
         if self._config.mode == "thread":
             self._start_spool_writer()
@@ -1437,6 +1446,8 @@ class Transport:
         if not self._spool_lock.acquire(blocking=False):
             return False
         try:
+            if self._spool_stalled:
+                return False
             if time.monotonic() < self._spool_retry_after:
                 return False
             try:
@@ -1458,8 +1469,17 @@ class Transport:
                 for item, delivered in zip(items, results):
                     if delivered or permanent:
                         self._ack_spool(item)
-                if not any(results) and not permanent:
-                    self._spool_retry_after = time.monotonic() + 0.5
+                if any(results) or permanent:
+                    self._spool_failed_since = None
+                    self._spool_stalled = False
+                else:
+                    now = time.monotonic()
+                    if self._spool_failed_since is None:
+                        self._spool_failed_since = now
+                    if self._retry_window_expired(now):
+                        self._spool_stalled = True
+                    else:
+                        self._spool_retry_after = now + 0.5
             finally:
                 with self._lock:
                     self._active -= len(items)
@@ -1508,9 +1528,19 @@ class Transport:
             if (
                 self._queue.unfinished_tasks == 0
                 and self._active == 0
-                and not self._spool_pending()
+                and (
+                    self._spool_stalled
+                    or self._rate_limit_stalled()
+                    or not self._spool_pending()
+                )
             ):
                 self._idle.set()
+
+    def _retry_window_expired(self, now: float) -> bool:
+        window = self._config.retry_window
+        if window <= 0 or self._spool_failed_since is None:
+            return False
+        return now - self._spool_failed_since >= window
 
     def _spool_pending(self) -> bool:
         if self._spool is None:
@@ -1618,9 +1648,35 @@ class Transport:
 
     def _rate_limit_active(self) -> bool:
         if self._rate_limited_until <= time.monotonic():
+            self._rate_limit_since = None
             return False
         with self._lock:
             return self._rate_limited_until > time.monotonic()
+
+    def _refusing_for_too_long(self, since: float) -> bool:
+        """A collector that answers 5xx or 429 is not going to accept this batch soon.
+
+        The caller's timeout is a ceiling, not a target: waiting the whole of it while the
+        breaker is open or a rate limit is in force spends the user's shutdown time for a
+        delivery that will not happen. Spooled events stay spooled for the next process.
+        """
+        window = self._config.retry_window
+        if window <= 0:
+            return False
+        if time.monotonic() - since < window:
+            return False
+        return (
+            self._breaker_open()
+            or self._rate_limit_active()
+            or self._spool_stalled
+        )
+
+    def _rate_limit_stalled(self) -> bool:
+        since = self._rate_limit_since
+        window = self._config.retry_window
+        if since is None or window <= 0:
+            return False
+        return time.monotonic() - since >= window
 
     def _apply_rate_limit(self, seconds: float, reason: str) -> None:
         if seconds <= 0:
@@ -1630,6 +1686,8 @@ class Transport:
             if until > self._rate_limited_until:
                 self._rate_limited_until = until
                 self._rate_limit_reason = reason
+            if self._rate_limit_since is None:
+                self._rate_limit_since = time.monotonic()
 
     def _send_batch(self, events: list[dict[str, Any]]) -> tuple[bool, bool, list[bool]]:
         if not events:

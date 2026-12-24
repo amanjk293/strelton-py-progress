@@ -10,6 +10,12 @@ Entries are newest first and describe work landed in this repository.
 
 ### Fixed
 
+- `flush()` no longer spends the caller's whole timeout on a collector that answers 500 or
+  429: `retry_window` (default 2 s) bounds how long a flush waits on a refusing transport.
+  Spooled events are kept for the next process; `retry_window=0` restores the old behaviour.
+- MCP server tools declared `async def` are no longer broken by `MCPServerInstrumentation`:
+  the decorator now preserves the coroutine function, records real durations, and reports
+  errors raised inside the tool.
 - SQLAlchemy spans name the dialect (`SELECT sqlite`) instead of `SELECT None`, report
   `db.system` as the database dialect rather than the client library, and emit an error
   span when a statement fails (failed queries used to produce no span at all).

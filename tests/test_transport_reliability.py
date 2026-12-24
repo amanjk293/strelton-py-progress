@@ -1645,3 +1645,72 @@ def test_drop_oldest_accounting_keeps_generated_balanced() -> None:
     assert stats["admitted"] + stats["rejected"] == 1000
     assert stats["send_balanced"] is True
     assert stats["dropped"] > 0
+
+
+def _threaded(endpoint: str, **overrides: Any) -> Transport:
+    options: dict[str, Any] = {
+        "endpoint": endpoint,
+        "mode": "thread",
+        "workers": 1,
+        "max_retries": 5,
+        "client_reports": False,
+        "base_backoff": 0.02,
+        "max_backoff": 0.2,
+    }
+    options.update(overrides)
+    return Transport(TransportConfig(**options))
+
+
+def test_flush_stops_waiting_after_the_retry_window_on_server_errors() -> None:
+    with _Server(500) as server:
+        transport = _threaded(server.endpoint, retry_window=1.0)
+        try:
+            transport.send({"event_id": "evt-1"})
+            started = time.monotonic()
+            report = transport.flush_report(timeout=10.0)
+            elapsed = time.monotonic() - started
+        finally:
+            transport.close(timeout=0.5)
+        assert elapsed < 3.0, elapsed
+        assert report["flushed"] is False
+        assert server.requests
+
+
+def test_flush_stops_waiting_while_a_rate_limit_is_in_force() -> None:
+    with _Server(429, retry_after="1") as server:
+        transport = _threaded(server.endpoint, retry_window=1.0)
+        try:
+            transport.send({"event_id": "evt-1"})
+            started = time.monotonic()
+            report = transport.flush_report(timeout=10.0)
+            elapsed = time.monotonic() - started
+        finally:
+            transport.close(timeout=0.5)
+        assert elapsed < 3.0, elapsed
+        assert report["flushed"] is False
+
+
+def test_a_healthy_collector_is_still_awaited() -> None:
+    with _Server(200) as server:
+        transport = _threaded(server.endpoint, retry_window=1.0)
+        try:
+            transport.send({"event_id": "evt-1"})
+            report = transport.flush_report(timeout=5.0)
+        finally:
+            transport.close(timeout=0.5)
+        assert report["flushed"] is True
+        assert report["ok"] is True
+        assert server.requests
+
+
+def test_zero_window_keeps_the_old_wait_forever_behaviour() -> None:
+    with _Server(500) as server:
+        transport = _threaded(server.endpoint, retry_window=0.0, max_retries=0)
+        try:
+            transport.send({"event_id": "evt-1"})
+            started = time.monotonic()
+            transport.flush_report(timeout=1.0)
+            elapsed = time.monotonic() - started
+        finally:
+            transport.close(timeout=0.5)
+        assert elapsed >= 0.9

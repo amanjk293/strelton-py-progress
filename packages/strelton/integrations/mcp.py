@@ -181,17 +181,13 @@ class MCPServerInstrumentation:
         return self._wrap("prompt", name, func)
 
     def _wrap(self, method: str, target: str, func: Callable[..., Any]) -> Callable[..., Any]:
-        @functools.wraps(func)
-        def wrapper(*args: Any, **kwargs: Any) -> Any:
-            return instrument_mcp_call(
-                lambda: func(*args, **kwargs),
-                method=method,
-                direction="server",
-                handler=self.handler,
-                target=target,
-            )()
-
-        return wrapper
+        return instrument_mcp_call(
+            func,
+            method=method,
+            direction="server",
+            handler=self.handler,
+            target=target,
+        )
 
 
 __all__ = [
