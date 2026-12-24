@@ -1,5 +1,11 @@
 from __future__ import annotations
 
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
 from strelton.observability.transport import Transport, TransportConfig
 from tests.test_transport_reliability import _EnvelopeServer
 
@@ -211,3 +217,27 @@ def test_default_transport_sends_sparse_events_without_window_delay():
         assert stats["last_batch_window"] == 0.0, stats
         assert len(server.requests) == 1
         assert len(server.requests[0]["items"]) == 1
+
+
+def test_idle_workers_do_not_retain_delivered_events(tmp_path):
+    """A quiet SDK must not keep captured events alive.
+
+    Each worker kept its last sent batch in a local while it waited for the next one, so an idle
+    process held `workers * batch_size` events: section D of the arena measured 235 events (~1.7 MB
+    of RSS) still reachable after 300 captures until the worker rebound its batch local.
+    """
+    root = Path(__file__).resolve().parents[1]
+    env = {**os.environ, "PYTHONPATH": f"{root}{os.pathsep}{root / 'packages'}"}
+    result = subprocess.run(
+        [sys.executable, str(root / "tests" / "_retention_probe.py")],
+        capture_output=True,
+        text=True,
+        timeout=180,
+        env=env,
+        cwd=str(tmp_path),
+    )
+    assert result.returncode == 0, result.stderr[-2000:]
+    report = json.loads(result.stdout.strip().splitlines()[-1])
+    assert report["flushed"] is True
+    assert report["delivered"] > 0
+    assert report["retained"] <= 8, f"{report['retained']} captured events stay reachable while idle"
