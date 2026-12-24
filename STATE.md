@@ -684,6 +684,11 @@ Repo: `/workspace/strelton-py`, branch `redaction/platform-tokens`. Two commits,
    six rounds plateau, and a no-tracemalloc run reproduces it); peak 0.84 MB ties sentry. Full
    run 12:23: E 0.203/4607 and 0.126/7446 (first), A 97/97 at 27.1x, H unchanged.
 
+9. stack source-context fix (`a4757cdc`): `_cached_source_lines` rebuilt a list from the cached
+   tuple on every frame; now slices the tuple. A/B: E repeat p50 0.205 -> 0.196, unique 0.126 ->
+   0.125 (non-overlapping spreads), memory unchanged. 773 tests pass. Full rerun at 12:41: repeat
+   0.195 / 4756, unique 0.123 / 7520, A 23.9x with 4 POSTs (range 23.9-27.1x is batching).
+
 Not done / next: init is ~112 ms of module loading (NEXT.md item 21) — the parallel pre-import
 experiment made it *worse* (120 -> 124 ms) and was reverted. The unique-capture gap is closed
 (D64); the E scenarios now lead the field, so the next target is section G's `first event`
