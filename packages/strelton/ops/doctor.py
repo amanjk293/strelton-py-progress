@@ -10,7 +10,6 @@ import threading
 import time
 import urllib.error
 import urllib.parse
-import urllib.request
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Optional
@@ -237,6 +236,7 @@ def probe_tls(connection: Any, timeout: float = 1.0) -> dict[str, Any]:
 
 
 def probe_clock(connection: Any, timeout: float = 1.0) -> dict[str, Any]:
+    import urllib.request
     parsed = urllib.parse.urlsplit(connection.origin)
     url = urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, "/", "", ""))
     request = urllib.request.Request(url, method="HEAD")

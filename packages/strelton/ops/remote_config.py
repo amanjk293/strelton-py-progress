@@ -1,7 +1,6 @@
 import hashlib
 import json
 import time
-import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -117,6 +116,7 @@ class SignedConfigClient:
         return self.fetch(now=now, force=True)
 
     def _download(self) -> bytes:
+        import urllib.request
         try:
             if self._fetcher is not None:
                 data = self._fetcher(self.url)
