@@ -1004,7 +1004,10 @@ def _init_impl(
             enabled=bool(options.get("default_integrations", True))
             and bool(options.get("auto_instrument", True)),
         )
-    instrument_http(disabled=options.get("disabled_integrations") or ())
+    instrument_http(
+        disabled=options.get("disabled_integrations") or (),
+        eager=config.tracing_enabled,
+    )
     if config.profiling:
         from .profiler import start_profiler
 

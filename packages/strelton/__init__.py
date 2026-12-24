@@ -391,7 +391,7 @@ def is_initialized() -> bool:
 def instrument_http() -> list[str]:
     from .observability.tracing import instrument_http as _instrument_http
 
-    return _instrument_http()
+    return _instrument_http(eager=True)
 
 
 def redact(value: Any, policy: Optional[Any] = None) -> Any:

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import contextlib
 import functools
-import http.client
 import inspect
 import re
 import secrets
@@ -47,7 +46,9 @@ _HTTP_DISABLED: set[str] = set()
 _HTTP_MODULES = frozenset(
     {"requests", "urllib3", "httpx", "aiohttp", "httpcore", "curl_cffi", "niquests"}
 )
-_lock = threading.Lock()
+# Reentrant: patching `http.client` imports it, and the import callback patches it again on the
+# same thread while this lock is held.
+_lock = threading.RLock()
 _active_spans: weakref.WeakSet[Span] = weakref.WeakSet()
 _active_lock = threading.Lock()
 
@@ -717,18 +718,37 @@ def _on_http_import(name: str) -> None:
     root = name.split(".", 1)[0]
     if root in _HTTP_DISABLED:
         return
+    if name == "http.client":
+        # `instrument_http` skips the eager import when tracing is off; patch here instead, so an
+        # app that imports http.client later is instrumented exactly as it was before.
+        with _lock:
+            if "http.client" in _instrumented or "http.client" in _HTTP_DISABLED:
+                return
+            _patch_http_client()
+            _instrumented.add("http.client")
+        return
     if root in _HTTP_MODULES and root not in _instrumented:
         instrument_http()
 
 
-def instrument_http(disabled: Iterable[str] = ()) -> list[str]:
+def instrument_http(
+    disabled: Optional[Iterable[str]] = None, *, eager: Optional[bool] = None
+) -> list[str]:
     global _HTTP_DISABLED
-    _HTTP_DISABLED = {str(name).lower() for name in disabled or ()}
+    if disabled is not None:
+        # The import callback calls this without arguments; only an explicit call resets the set.
+        _HTTP_DISABLED = {str(name).lower() for name in disabled}
+    if eager is None:
+        eager = _enabled
     patched: list[str] = []
     register_import_callback(_on_http_import)
     with _lock:
         for name, patch_fn in (("http.client", _patch_http_client),):
             if name in _instrumented or name in _HTTP_DISABLED:
+                continue
+            if not eager and name not in sys.modules:
+                # The callback above patches http.client the moment the app imports it; importing
+                # it here pulls ssl and costs ~31 ms of startup for code that may never run.
                 continue
             patch_fn()
             _instrumented.add(name)
@@ -1046,8 +1066,14 @@ def _mark_status(span: Span, response: Any) -> None:
 
 
 def _patch_http_client() -> None:
-    original_request = http.client.HTTPConnection.request
-    original_getresponse = http.client.HTTPConnection.getresponse
+    # Resolve through `sys.modules`: when this runs from the import callback the parent package
+    # has not bound the `client` attribute yet, so `http.client` would raise.
+    client = sys.modules.get("http.client")
+    if client is None:
+        import http.client as client  # type: ignore[no-redef]
+
+    original_request = client.HTTPConnection.request
+    original_getresponse = client.HTTPConnection.getresponse
 
     def request(
         self: Any,
@@ -1067,7 +1093,7 @@ def _patch_http_client() -> None:
                 headers=headers,
                 encode_chunked=encode_chunked,
             )
-        scheme = "https" if isinstance(self, http.client.HTTPSConnection) else "http"
+        scheme = "https" if isinstance(self, client.HTTPSConnection) else "http"
         authority = f"{self.host}:{self.port}" if self.port else str(self.host or "")
         target = url if url.startswith(("http://", "https://")) else f"{scheme}://{authority}{url}"
         safe = _safe_url(target)
@@ -1115,7 +1141,7 @@ def _patch_http_client() -> None:
         ("request", request),
         ("getresponse", getresponse),
     ):
-        setattr(http.client.HTTPConnection, attribute, replacement)
+        setattr(client.HTTPConnection, attribute, replacement)
 
 
 def _patch_requests() -> bool:

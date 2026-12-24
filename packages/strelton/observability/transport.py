@@ -4,24 +4,21 @@ import atexit
 import base64
 import contextlib
 import gzip
-import http.client
 import itertools
 import logging
 import os
 import queue
 import random
-import ssl
 import sys
 import threading
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 import uuid
 import zlib
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import IntEnum
+from types import SimpleNamespace
 from typing import Any, Callable, Optional
 
 from strelton import __version__, _json
@@ -31,15 +28,34 @@ from .tracing import _suppress_http_requests
 
 _LOGGER = logging.getLogger("strelton.transport")
 _ENVELOPE_FALLBACK = frozenset({400, 404, 405, 413, 415, 422})
+_HTTP: Any = None
+
+
+def _http_stack() -> Any:
+    """`http.client`, `ssl` and `urllib.request` cost ~31 ms together and are needed only to send,
+    never to capture, so they stay off the import path and load on the first delivery."""
+    global _HTTP
+    if _HTTP is None:
+        import http.client as client
+        import ssl
+        import urllib.error as errors
+        import urllib.request as requests
+
+        _HTTP = SimpleNamespace(client=client, errors=errors, requests=requests, ssl=ssl)
+    return _HTTP
+
+
 # Failures where no HTTP exchange completed: retrying milliseconds later does not help,
 # and the event is spooled instead, so delivery is deferred rather than lost.
-_UNREACHABLE = (
-    ConnectionRefusedError,
-    ConnectionResetError,
-    ConnectionAbortedError,
-    http.client.RemoteDisconnected,
-    http.client.BadStatusLine,
-)
+def _unreachable() -> tuple[type[BaseException], ...]:
+    client = _http_stack().client
+    return (
+        ConnectionRefusedError,
+        ConnectionResetError,
+        ConnectionAbortedError,
+        client.RemoteDisconnected,
+        client.BadStatusLine,
+    )
 _ENVELOPE_TYPE = "application/x-strelton-envelope"
 _FINALIZED_KEY = "__strelton_finalized__"
 
@@ -162,7 +178,7 @@ class Transport:
         self._last_batch_limit = self._config.batch_size
         self._last_batch_window = self._config.batch_window
         self._connections = threading.local()
-        self._connection_registry: list[http.client.HTTPConnection] = []
+        self._connection_registry: list[Any] = []
         self._connection_registry_lock = threading.Lock()
         self._connections_opened = 0
         self._connection_reuses = 0
@@ -1952,6 +1968,7 @@ class Transport:
             self._http_bytes += len(payload)
             self._last_unreachable = False
         last_error: Optional[BaseException] = None
+        stack = _http_stack()
         for attempt in range(2):
             connection, path = self._persistent_connection(endpoint)
             try:
@@ -1963,7 +1980,7 @@ class Transport:
                 will_close = bool(response.will_close)
                 response_headers = response.headers
                 break
-            except (http.client.HTTPException, OSError) as exc:
+            except (stack.client.HTTPException, OSError) as exc:
                 last_error = exc
                 self._close_connection()
                 if attempt == 0:
@@ -1972,7 +1989,7 @@ class Transport:
                     self._last_status = None
                     self._last_error = type(exc).__name__
                     self._last_retry_after = None
-                    self._last_unreachable = isinstance(exc, _UNREACHABLE)
+                    self._last_unreachable = isinstance(exc, _unreachable())
                 return False, None, True, 0
         else:
             with self._lock:
@@ -2009,7 +2026,7 @@ class Transport:
             self._last_retry_after = retry_after
         return False, retry_after, _retryable_status(status), status
 
-    def _persistent_connection(self, endpoint: str) -> tuple[http.client.HTTPConnection, str]:
+    def _persistent_connection(self, endpoint: str) -> tuple[Any, str]:
         parsed = urllib.parse.urlsplit(endpoint)
         scheme = parsed.scheme.lower()
         host = parsed.hostname or ""
@@ -2026,15 +2043,16 @@ class Transport:
                 self._connection_reuses += 1
             return connection, path
         self._close_connection()
+        stack = _http_stack()
         if scheme == "https":
-            connection = http.client.HTTPSConnection(
+            connection = stack.client.HTTPSConnection(
                 host,
                 port,
                 timeout=self._config.timeout,
-                context=ssl.create_default_context(),
+                context=stack.ssl.create_default_context(),
             )
         else:
-            connection = http.client.HTTPConnection(
+            connection = stack.client.HTTPConnection(
                 host,
                 port,
                 timeout=self._config.timeout,
@@ -2076,7 +2094,8 @@ class Transport:
         batch_size: int = 1,
         retry: bool = False,
     ) -> tuple[bool, Optional[float], bool, int]:
-        request = urllib.request.Request(
+        stack = _http_stack()
+        request = stack.requests.Request(
             endpoint,
             data=payload,
             headers=headers,
@@ -2092,7 +2111,7 @@ class Transport:
         try:
             with (
                 _suppress_http_requests(),
-                urllib.request.urlopen(
+                stack.requests.urlopen(
                     request,
                     timeout=self._config.timeout,
                 ) as response,
@@ -2108,7 +2127,7 @@ class Transport:
                     self._last_error = ""
                     self._last_retry_after = None
                 return accepted, None, False, status
-        except urllib.error.HTTPError as exc:
+        except stack.errors.HTTPError as exc:
             retry_after = _retry_after(exc.headers.get("Retry-After"))
             header = None
             for name, value in exc.headers.items():
@@ -2130,7 +2149,7 @@ class Transport:
                 self._last_status = None
                 self._last_error = type(exc).__name__
                 self._last_retry_after = None
-                self._last_unreachable = isinstance(exc, _UNREACHABLE)
+                self._last_unreachable = isinstance(exc, _unreachable())
             return False, None, True, 0
 
     def _send_client_report(self) -> bool:
