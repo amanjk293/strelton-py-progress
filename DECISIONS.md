@@ -1151,3 +1151,14 @@ The helper bails to the plain path when the tail does not match the arguments, w
 fewer positional parameters than arguments, or when inspection fails, so a wrong template is never
 invented. Cost: one tool call per request (a tuple store). Arena H2 cherrypy row went from `path` to
 `/orders/{order_id}` with the same 1 event, 1 exception, clean secrets, 0 errors; 778 tests pass.
+
+D73. D is parked on arithmetic, not on effort (`af3c0ddc`). Section D holds `workers x batch_size`
+events in flight, and each in-flight event keeps its dict until the batch is serialized: 64 x ~13 kB
+= ~0.83 MB, which is the 0.85 MB the table shows, and `peak` 0.77 MB is already the best of the SDKs
+that deliver. Re-encoding queued or batched events as bytes does not help: a serialized event is
+~21 kB, *larger* than its dict, so the batch-bytes refactor would raise RSS, not lower it. Smaller
+batches are the only lever and they cost A linearly (64 -> 27.1x, 32 -> 25.3x, 24 -> 23.7x, 16 ->
+20.1x). A probe against an unreachable endpoint holds 0.41 MB because failed deliveries drain the
+queue at once, which confirms the residue is the healthy-delivery batch, not a leak. D stays lost
+to sentry's 0.62 and the trade-off is deliberate.
+

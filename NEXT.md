@@ -151,8 +151,12 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
 32. D72 closed cherrypy: there is no rule table at error time (`request.handler` is `None`), but a
     `before_handler` tool sees the callable and the segments it was handed, so the template is
     rebuilt from the callable's positional parameters. Every framework now reports a template in H2.
-    Next increments worth trying, in order: a cheaper queued dict for D; more H2 frameworks; an E
-    probe that exercises the inline path as well as the background worker.
+33. D73 closed the D question with arithmetic instead of a refactor: 64 in-flight dicts x ~13 kB is
+    the 0.85 MB the table shows, serialized events are ~21 kB so batch-bytes would make it worse, and
+    smaller batches trade A linearly. Do not reopen without a batch design that beats
+    64 x dict. Next increments worth trying, in order: more H2 frameworks; an E probe that exercises
+    the inline path as well as the background worker; a soak that runs the arena app under
+    `-X dev` to catch ResourceWarnings in the delivery path.
     (Original lead kept for context: 4.27 MB vs sentry 0.62.)
     Measured 2026-12-24, not a leak (six rounds of 200 captures plateau at 38.0 MB) and not
     tracemalloc overhead (4.35 MB with tracemalloc off). So ~14 kB of arena growth per event.
