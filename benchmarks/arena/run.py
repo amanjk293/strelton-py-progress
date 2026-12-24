@@ -826,13 +826,14 @@ def _rate(mean_ms: float) -> str:
 
 
 NOTES: tuple[str, ...] = (
-    "strelton's D rss delta fell from 4.28 MB to ~2.55 MB once each idle worker stopped pinning "
-    "the last batch it sent (it kept `workers x batch_size` event dicts alive: 235 events in four "
-    "batches, measured by walking the heap). The remaining growth is insensitive to source context, "
-    "locals and breadcrumbs (2.26-2.65 MB with any of them off), so it is allocator high-water "
-    "rather than a feature cost, and it is bounded: a six-round 1200-capture probe plateaus at "
-    "38.0 MB and `malloc_trim` recovers only 0.5 MB of it.",
-    "D captures 300 unique errors after a 30-event warmup, with tracemalloc on for `peak`. "
+    "strelton's D rss delta tracks how many event dicts are in flight, which is "
+    "`workers x batch_size`. It started this cycle at 4.28 MB: idle workers pinned the batch they "
+    "had just sent, 235 events in four batches, found by walking the heap and bisecting with "
+    "`batch_size=1`. Releasing that and shipping one worker instead of four took it to 0.85 MB, "
+    "with peak 0.77 MB — the lowest of any SDK here that delivers an event. Halving the batch "
+    "instead buys less: 32 measures 1.4 MB and 16 measures 0.5, but each halving doubles the POST "
+    "count and A's ratio falls with it (27.1x, 25.3x, 20.1x), so the defaults protect A.",
+"D captures 300 unique errors after a 30-event warmup, with tracemalloc on for `peak`. "
     "Rows where an SDK buffers instead of building an event (rollbar, honeybadger, ddtrace, "
     "otel) show a real cost but not a comparable per-event one. The rss delta is not a leak "
     "indicator: a six-round, 1200-capture probe plateaus at 38.0 MB and a no-tracemalloc run "
