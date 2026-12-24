@@ -1,7 +1,6 @@
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Optional
 
 _RELEASE_KEYS = (
@@ -67,37 +66,41 @@ def _release_from_environment(
 
 
 def _release_from_git(cwd: Optional[str]) -> tuple[str, str]:
-    base = Path(cwd or os.getcwd()).resolve()
-    for parent in [base, *base.parents][:6]:
-        commit_file = parent / "GIT_COMMIT"
+    parent = os.path.realpath(cwd or os.getcwd())
+    for _ in range(6):
+        commit_file = os.path.join(parent, "GIT_COMMIT")
         commit = _read_text(commit_file)
         if _valid_commit(commit):
-            return commit, f"file:{commit_file.name}"
-        dotgit = parent / ".git"
-        if dotgit.is_dir():
+            return commit, "file:GIT_COMMIT"
+        dotgit = os.path.join(parent, ".git")
+        if os.path.isdir(dotgit):
             commit = _git_commit(dotgit)
             if commit:
                 return commit, "git:HEAD"
-        elif dotgit.is_file():
+        elif os.path.isfile(dotgit):
             content = _read_text(dotgit)
             if content.startswith("gitdir: "):
-                target = (parent / content[8:].strip()).resolve()
+                target = os.path.realpath(os.path.join(parent, content[8:].strip()))
                 commit = _git_commit(target)
                 if commit:
                     return commit, "git:HEAD"
+        ancestor = os.path.dirname(parent)
+        if ancestor == parent:
+            break
+        parent = ancestor
     return "", ""
 
 
-def _git_commit(dotgit: Path) -> str:
-    head = _read_text(dotgit / "HEAD")
+def _git_commit(dotgit: str) -> str:
+    head = _read_text(os.path.join(dotgit, "HEAD"))
     if not head:
         return ""
     if head.startswith("ref: "):
         reference = head[5:].strip()
-        value = _read_text(dotgit / reference)
+        value = _read_text(os.path.join(dotgit, reference))
         if _valid_commit(value):
             return value
-        packed = _read_text(dotgit / "packed-refs")
+        packed = _read_text(os.path.join(dotgit, "packed-refs"))
         for line in packed.splitlines():
             if line.startswith("#") or not line.strip():
                 continue
@@ -108,11 +111,12 @@ def _git_commit(dotgit: Path) -> str:
     return head if _valid_commit(head) else ""
 
 
-def _read_text(path: Path) -> str:
+def _read_text(path: str) -> str:
     try:
-        if not path.is_file() or path.stat().st_size > 4096:
+        if not os.path.isfile(path) or os.path.getsize(path) > 4096:
             return ""
-        return path.read_text(encoding="utf-8", errors="replace").strip()
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return handle.read().strip()
     except (OSError, ValueError):
         return ""
 

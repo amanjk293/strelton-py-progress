@@ -1,10 +1,10 @@
+import os
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from pathlib import Path
 from typing import Any, Optional
 
 __version__ = "1.6.7"
 
-__path__.append(str(Path(__file__).with_name("_compat")))
+__path__.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "_compat"))
 
 _capture_exception_impl: Optional[Callable[..., Optional[str]]] = None
 _capture_message_impl: Optional[Callable[..., Optional[str]]] = None

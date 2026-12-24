@@ -13,7 +13,7 @@ import threading
 import time
 import traceback
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 from . import __version__
 from .core import telemetry
@@ -47,7 +47,9 @@ from .core.stack import capture_exception as exception_snapshot
 from .observability.logging_bridge import StreltonLoggingHandler, install_logging, uninstall_logging
 from .observability.session_replay import ReplayRecorder
 from .observability.transport import Priority, Transport, TransportConfig
-from .ops.remote_config import RemoteConfig
+
+if TYPE_CHECKING:
+    from .ops.remote_config import RemoteConfig
 from .runtime.process import install_fork_handler, process_identity
 from .runtime.reloader import detect_reloader
 
@@ -1788,6 +1790,8 @@ def get_remote_config() -> dict[str, Any]:
 
 
 def apply_remote_config(remote: RemoteConfig) -> bool:
+    from .ops.remote_config import RemoteConfig
+
     state = _state
     if state is None or not isinstance(remote, RemoteConfig):
         return False
