@@ -10,6 +10,12 @@ Entries are newest first and describe work landed in this repository.
 
 ### Fixed
 
+- celery tasks now carry the producer's trace context (`traceparent`, b3, tracestate,
+  baggage) on `apply_async`/`send_task`, so a worker joins the request's trace instead of
+  starting a new one.
+- `instrument_celery(app)` covers tasks registered after the call (it previously wrapped
+  only the tasks that already existed, silently producing nothing for the common
+  declare-tasks-below-the-instrumentation layout).
 - query values are redacted when a framework hands over a parsed mapping (blacksheep),
   which previously shipped the raw values inside the request url.
 - request headers are decoded from byte pairs, so blacksheep requests keep the

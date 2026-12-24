@@ -1,12 +1,18 @@
 from __future__ import annotations
 
+import functools
 import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Optional, cast
 
-from strelton.observability.tracing import continue_trace, start_transaction, tracing_enabled
+from strelton.observability.tracing import (
+    capture_trace_context,
+    continue_trace,
+    start_transaction,
+    tracing_enabled,
+)
 
 
 class CeleryError(ValueError):
@@ -14,6 +20,8 @@ class CeleryError(ValueError):
 
 
 _SIGNAL_CONNECTED = False
+_OWNER: dict[str, "CeleryInstrumentation"] = {}
+_OWNER_LOCK = threading.Lock()
 
 
 @dataclass
@@ -46,7 +54,11 @@ class CeleryInstrumentation:
         task_id: str,
         *,
         attempts: int = 0,
-    ) -> CeleryTaskState:
+    ) -> Optional[CeleryTaskState]:
+        with _OWNER_LOCK:
+            if task_id in _OWNER:
+                return None
+            _OWNER[task_id] = self
         name = str(getattr(task, "name", "") or "celery.task")
         headers = _headers(task)
         use_tracing = tracing_enabled() if self.tracing is None else self.tracing
@@ -79,6 +91,9 @@ class CeleryInstrumentation:
     ) -> None:
         with self._lock:
             state = self._active.pop(task_id, None)
+        with _OWNER_LOCK:
+            if _OWNER.get(task_id) is self:
+                del _OWNER[task_id]
         if state is None:
             return
         failed_state = state_name.upper() in {"FAILURE", "REVOKED"}
@@ -161,6 +176,40 @@ def _connect_task_failure() -> None:
     _SIGNAL_CONNECTED = True
 
 
+def _install_propagation() -> None:
+    """Put the producer's trace context on the message so the worker can continue it."""
+    from celery.app.base import Celery
+    from celery.app.task import Task
+
+    if getattr(Task, "_strelton_propagation", False):
+        return
+
+    def with_trace(kwargs: dict[str, Any]) -> dict[str, Any]:
+        context = capture_trace_context()
+        if context is None:
+            return kwargs
+        headers = dict(kwargs.get("headers") or {})
+        headers.update(context.to_headers())
+        kwargs["headers"] = headers
+        return kwargs
+
+    original_apply_async = Task.apply_async
+
+    @functools.wraps(original_apply_async)
+    def apply_async(self: Any, *args: Any, **kwargs: Any) -> Any:
+        return original_apply_async(self, *args, **with_trace(kwargs))
+
+    original_send_task = Celery.send_task
+
+    @functools.wraps(original_send_task)
+    def send_task(self: Any, *args: Any, **kwargs: Any) -> Any:
+        return original_send_task(self, *args, **with_trace(kwargs))
+
+    Task.apply_async = apply_async
+    Celery.send_task = send_task
+    Task._strelton_propagation = True
+
+
 def install_celery(
     *,
     handler: Optional[Callable[[dict[str, Any]], None]] = None,
@@ -169,6 +218,7 @@ def install_celery(
     from celery.app.task import Task
 
     _connect_task_failure()
+    _install_propagation()
     if getattr(Task, "_strelton_auto", False):
         return
     instrumentation = CeleryInstrumentation(handler=handler, tracing=tracing)
@@ -184,6 +234,8 @@ def install_celery(
         try:
             result = original(self, *args, **kwargs)
         except BaseException as exc:
+            if state is None:
+                raise
             instrumentation.after(self, task_id, error=exc)
             from .web import report_exception
 
@@ -196,7 +248,8 @@ def install_celery(
                 task_id=task_id,
             )
             raise
-        instrumentation.after(self, task_id, state_name="success")
+        if state is not None:
+            instrumentation.after(self, task_id, state_name="success")
         return result
 
     Task.__call__ = call
@@ -204,6 +257,37 @@ def install_celery(
     from .registry import mark_integration
 
     mark_integration("celery", "INSTRUMENTED")
+
+
+def _connect_app_signals(app: Any, instrumentation: CeleryInstrumentation) -> None:
+    from celery.signals import task_postrun, task_prerun
+
+    def _prerun(sender: Any = None, task_id: Any = None, **_kwargs: Any) -> None:
+        if sender is None or getattr(sender, "app", None) is not app:
+            return
+        instrumentation.before(
+            sender,
+            str(task_id or "local"),
+            attempts=int(getattr(sender.request, "retries", 0) or 0),
+        )
+
+    def _postrun(
+        sender: Any = None,
+        task_id: Any = None,
+        state: Any = None,
+        **_kwargs: Any,
+    ) -> None:
+        if sender is None or getattr(sender, "app", None) is not app:
+            return
+        instrumentation.after(
+            sender,
+            str(task_id or "local"),
+            state_name=str(state or "SUCCESS"),
+        )
+
+    dispatch = f"strelton.instrument.{id(app)}"
+    task_prerun.connect(_prerun, weak=False, dispatch_uid=f"{dispatch}.pre")
+    task_postrun.connect(_postrun, weak=False, dispatch_uid=f"{dispatch}.post")
 
 
 def instrument_celery(
@@ -215,11 +299,10 @@ def instrument_celery(
     existing = getattr(app, "_strelton_instrumentation", None)
     if existing is not None:
         return cast(CeleryInstrumentation, existing)
+    _install_propagation()
+    _connect_task_failure()
     instrumentation = CeleryInstrumentation(handler=handler, tracing=tracing)
-    tasks = getattr(app, "tasks", {})
-    for task in tasks.values():
-        if not getattr(task, "_strelton_instrumented", False):
-            _wrap_task(task, instrumentation)
+    _connect_app_signals(app, instrumentation)
     app._strelton_instrumentation = instrumentation
     return instrumentation
 
@@ -229,7 +312,7 @@ def _wrap_task(task: Any, instrumentation: CeleryInstrumentation) -> Any:
 
     def run(*args: Any, **kwargs: Any) -> Any:
         task_id = str(getattr(task.request, "id", "") or "local")
-        instrumentation.before(
+        state = instrumentation.before(
             task,
             task_id,
             attempts=int(getattr(task.request, "retries", 0) or 0),
@@ -237,9 +320,11 @@ def _wrap_task(task: Any, instrumentation: CeleryInstrumentation) -> Any:
         try:
             result = original(*args, **kwargs)
         except BaseException as exc:
-            instrumentation.after(task, task_id, error=exc)
+            if state is not None:
+                instrumentation.after(task, task_id, error=exc)
             raise
-        instrumentation.after(task, task_id, state_name="success")
+        if state is not None:
+            instrumentation.after(task, task_id, state_name="success")
         return result
 
     task.run = run
