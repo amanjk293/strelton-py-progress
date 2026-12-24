@@ -187,13 +187,26 @@ _WEBHOOKS = re.compile(
     r"https?://(?:[A-Za-z0-9-]+\.)?discord(?:app)?\.com/api/webhooks/\d+/[A-Za-z0-9_-]+"
     r"|https?://hooks\.slack\.com/(?:services|workflows)/[A-Za-z0-9/_-]+"
 )
-_KEY_VALUE = re.compile(
-    r"\b(password|passwd|pwd|secret|token|api[_-]?key|apikey|"
+_KEY_NAME = (
+    r"(?:password|passwd|pwd|secret|token|api[_-]?key|apikey|"
     r"access[_-]?token|refresh[_-]?token|client[_-]?secret|"
-    r"private[_-]?key|authorization|cookie|set-cookie|signature|sig)\b"
+    r"private[_-]?key|authorization|cookie|set-cookie|signature|sig)"
+)
+_KEY_VALUE = re.compile(
+    rf"(?<![A-Za-z0-9])((?:[A-Za-z0-9]{{1,24}}[_.\-])*{_KEY_NAME})\b"
     r"\s*[:=]\s*[\"']?([^\s,;&\"']+)",
     re.I,
 )
+_COOKIE_PAIR = re.compile(
+    r"(?i)((?:^|[;,]\s*)(?:[A-Za-z0-9_.\-]{0,20}"
+    r"(?:sid|sess|session|token|auth|jwt|secret|key|login|user|pass|csrf|xsrf)"
+    r"[A-Za-z0-9_.\-]{0,12})\s*=\s*)([^;,\s]+)"
+)
+_CLI_FLAG = re.compile(
+    r"(?i)(?<![\w-])(--?[a-z0-9\-]*(?:token|secret|password|passwd|pwd|apikey|api-key"
+    r"|sig|signature|auth|credential)[a-z0-9\-]*)(\s+|=)([^\s\"']+)"
+)
+_DIGEST_RESPONSE = re.compile(r'(?i)(\bresponse\s*=\s*")([0-9a-f]{32,64})(")')
 _AZURE_ACCOUNT_KEY = re.compile(r"(?<=AccountKey=)[A-Za-z0-9+/]{40,}={0,2}")
 _JSON_SECRET_VALUE = re.compile(
     r"(\"(?:[^\"]*?(?<![A-Za-z])(?:password|passwd|pwd|secret|token|api[_-]?key|"
@@ -847,6 +860,15 @@ class Redactor:
                 scan = _replace(
                     scan, _JSON_SECRET_VALUE, r'\1"[Filtered]"', context
                 )
+            if "cookie" in lower and ";" in scan:
+                scan = _replace(scan, _COOKIE_PAIR, r"\1[Filtered]", context)
+            if "digest" in lower and "response" in lower:
+                scan = _replace(scan, _DIGEST_RESPONSE, r'\1[Filtered]\3', context)
+        if "--" in scan and ("=" in scan or " " in scan):
+            if lower is None:
+                lower = scan.lower()
+            if _CLI_FLAG_HINTS.search(lower):
+                scan = _replace(scan, _CLI_FLAG, r"\1\2[Filtered]", context)
         for pattern, replacement in self._patterns:
             scan = _replace(scan, pattern, replacement, context)
         if "://" in scan and "@" in scan:
@@ -961,6 +983,10 @@ _PLATFORM_HINTS = re.compile(
 _KEY_VALUE_HINTS = re.compile(
     r"password|passwd|pwd|secret|token|api|authorization|cookie|private|access|refresh"
     r"|client|session|credential|sig=|signature"
+)
+
+_CLI_FLAG_HINTS = re.compile(
+    r"token|secret|password|passwd|pwd|apikey|api-key|sig|signature|auth|credential"
 )
 
 

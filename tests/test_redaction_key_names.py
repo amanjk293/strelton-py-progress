@@ -112,3 +112,42 @@ def test_headers_and_cookies_are_masked_wherever_they_nest():
         "extra": {"payload": [{"bearer": VALUE}, {"encryption_key": VALUE}]},
     }
     assert VALUE not in json.dumps(redact(event, RedactionPolicy()))
+
+
+VALUE_SHAPES = (
+    f"export DB_PASSWORD={VALUE}",
+    f"MYSQL_PWD={VALUE} ./run.sh",
+    f"export OAUTH_CLIENT_SECRET={VALUE}",
+    f"tool --token {VALUE}",
+    f"tool --api-key={VALUE}",
+    f"tool --signature {VALUE}",
+    f"Cookie: theme=dark; sid={VALUE}",
+    f"Cookie: lang=en; sessionid={VALUE}; theme=dark",
+    f"Set-Cookie: lang=en; csrftoken={VALUE}; Path=/",
+    'Digest username="u", response="d41d8cd98f00b204e9800998ecf8427e", qop=auth',
+)
+
+
+@pytest.mark.parametrize("text", VALUE_SHAPES)
+def test_value_shapes_are_masked(text):
+    cleaned = str(redact(text, RedactionPolicy()))
+    assert VALUE not in cleaned
+    assert "d41d8cd98f00b204e9800998ecf8427e" not in cleaned or "response" not in text
+
+
+SHAPE_SURVIVORS = (
+    "tool --verbose --keys a,b",
+    'Digest username="u", nonce="abc123", qop=auth',
+    "GET /console?response=ok&page=2",
+    "Cookie: theme=dark; lang=en",
+)
+
+
+@pytest.mark.parametrize("text", SHAPE_SURVIVORS)
+def test_harmless_value_shapes_survive(text):
+    cleaned = str(redact(text, RedactionPolicy()))
+    assert VALUE not in cleaned
+    if text.startswith("Cookie:"):
+        assert "lang=en" in cleaned
+    else:
+        assert cleaned == text
