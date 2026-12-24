@@ -252,7 +252,7 @@ _STRONG_SENSITIVE_HINTS = (
 _CAMEL_BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
 _KEY_SEPARATOR = re.compile(r"[^a-z0-9]+")
 _STRUCTURAL_ID = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
-_STRUCTURAL_SECRET = re.compile(
+_STRUCTURAL_SECRET_SOURCE = (
     r"eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}"
     r"|(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})"
     r"|(?:AKIA|ASIA)[A-Z0-9]{16}"
@@ -292,9 +292,20 @@ _STRUCTURAL_SECRET = re.compile(
     r"|(?<![A-Za-z0-9])ntn_[A-Za-z0-9]{40,}"
     r"|(?<![A-Za-z0-9])secret_[A-Za-z0-9]{43}(?![A-Za-z0-9])"
     r"|(?<![A-Za-z0-9])xapp-\d+-[A-Za-z0-9-]{10,}"
-    r"|(?:bearer|basic)[:=][A-Za-z0-9._~+/=-]{8,}",
-    re.I,
+    r"|(?:bearer|basic)[:=][A-Za-z0-9._~+/=-]{8,}"
 )
+# Only consulted for values that already look like an ID under a sensitive key, so it is
+# compiled on first use: this alternation alone is 12 ms of the module's import time.
+_STRUCTURAL_SECRET: Optional[re.Pattern[str]] = None
+
+
+def _structural_secret() -> re.Pattern[str]:
+    global _STRUCTURAL_SECRET
+    pattern = _STRUCTURAL_SECRET
+    if pattern is None:
+        pattern = re.compile(_STRUCTURAL_SECRET_SOURCE, re.I)
+        _STRUCTURAL_SECRET = pattern
+    return pattern
 _CARD = re.compile(r"(?<![0-9A-Za-z])(?:\d[ -]?){12,18}\d(?![0-9A-Za-z])")
 _SSN = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
 _PAN = re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b")
@@ -1258,7 +1269,7 @@ def _is_safe_structural_key(raw: str, normalized: str) -> bool:
 def _structural_value_is_safe(value: str) -> bool:
     if not _STRUCTURAL_ID.fullmatch(value):
         return False
-    return _STRUCTURAL_SECRET.search(value) is None
+    return _structural_secret().search(value) is None
 
 
 def _truncate_string(text: str, limit: int, context: _Context) -> str:

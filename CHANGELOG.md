@@ -10,6 +10,9 @@ Entries are newest first and describe work landed in this repository.
 
 ### Fixed
 
+- `init()` is ~20 ms faster: the 1716-character structural-secret regex is compiled on
+  first use, `difflib` and the package-inventory module are imported only on their error
+  and opt-in paths, and `strelton.ai` resolves its exports lazily.
 - `flush()` no longer spends the caller's whole timeout on a collector that answers 500 or
   429: `retry_window` (default 2 s) bounds how long a flush waits on a refusing transport.
   Spooled events are kept for the next process; `retry_window=0` restores the old behaviour.

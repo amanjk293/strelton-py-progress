@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
-import difflib
 import itertools
 import logging
 import os
@@ -48,7 +47,6 @@ from .core.stack import capture_exception as exception_snapshot
 from .observability.logging_bridge import StreltonLoggingHandler, install_logging, uninstall_logging
 from .observability.session_replay import ReplayRecorder
 from .observability.transport import Priority, Transport, TransportConfig
-from .ops.inventory import install_exit_hook
 from .ops.remote_config import RemoteConfig
 from .runtime.process import install_fork_handler, process_identity
 from .runtime.reloader import detect_reloader
@@ -112,6 +110,12 @@ def _event_timeout(value: Any) -> Optional[float]:
     if value is None:
         return None
     return _event_float(value, 0.0)
+
+
+def _close_matches(key: str, options: Any, n: int = 1) -> list[str]:
+    import difflib
+
+    return difflib.get_close_matches(key, options, n=n)
 
 
 _KNOWN_INIT_OPTIONS = frozenset(
@@ -431,11 +435,11 @@ def _warn_unknown_options(options: dict[str, Any], *, strict: bool = False) -> N
         _WARNED_OPTIONS.update(fresh)
     if strict and unknown:
         key = unknown[0]
-        close = difflib.get_close_matches(key, _KNOWN_INIT_OPTIONS, n=1)
+        close = _close_matches(key, _KNOWN_INIT_OPTIONS, n=1)
         hint = f"; did you mean {close[0]!r}?" if close else ""
         raise TypeError(f"strelton.init: unknown option {key!r}{hint}")
     for key in fresh:
-        close = difflib.get_close_matches(key, _KNOWN_INIT_OPTIONS, n=1)
+        close = _close_matches(key, _KNOWN_INIT_OPTIONS, n=1)
         hint = f"; did you mean {close[0]!r}?" if close else ""
         logger.warning("strelton.init: unknown option %r%s", key, hint)
 
@@ -828,7 +832,11 @@ def _init_impl(
     logger = debug_logger(config)
     effective_sample_rate, effective_traces = _effective_rates(config, remote_config)
     breadcrumb_limit = _effective_breadcrumbs(config, remote_config)
-    import_snapshot = install_exit_hook(config.importtime_path) if config.importtime_path else None
+    import_snapshot = None
+    if config.importtime_path:
+        from .ops.inventory import install_exit_hook
+
+        import_snapshot = install_exit_hook(config.importtime_path)
 
     def sink(event: dict[str, Any]) -> None:
         state = _state
