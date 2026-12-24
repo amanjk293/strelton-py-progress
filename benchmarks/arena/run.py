@@ -826,6 +826,12 @@ def _rate(mean_ms: float) -> str:
 
 
 NOTES: tuple[str, ...] = (
+    "strelton's D rss delta fell from 4.28 MB to ~2.55 MB once each idle worker stopped pinning "
+    "the last batch it sent (it kept `workers x batch_size` event dicts alive: 235 events in four "
+    "batches, measured by walking the heap). The remaining growth is insensitive to source context, "
+    "locals and breadcrumbs (2.26-2.65 MB with any of them off), so it is allocator high-water "
+    "rather than a feature cost, and it is bounded: a six-round 1200-capture probe plateaus at "
+    "38.0 MB and `malloc_trim` recovers only 0.5 MB of it.",
     "D captures 300 unique errors after a 30-event warmup, with tracemalloc on for `peak`. "
     "Rows where an SDK buffers instead of building an event (rollbar, honeybadger, ddtrace, "
     "otel) show a real cost but not a comparable per-event one. The rss delta is not a leak "

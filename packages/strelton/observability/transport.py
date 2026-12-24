@@ -1406,6 +1406,10 @@ class Transport:
                 with self._lock:
                     self._active -= len(batch)
                 self._maybe_idle()
+                # The worker blocks between batches; without this each idle worker pins the
+                # last batch it sent, i.e. `workers x batch_size` events of user data.
+                batch = ()
+                collected = None
 
     def _acquire_delivery_slot(self) -> None:
         if not self._config.adaptive_concurrency:
