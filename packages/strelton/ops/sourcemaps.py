@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +14,6 @@ def upload_sourcemaps(
     *,
     timeout: float = 30.0,
 ) -> dict[str, Any]:
-    import urllib.request
     if not token:
         raise ValueError("source map upload requires a token")
     if not url:

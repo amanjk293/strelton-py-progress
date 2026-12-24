@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import http.client
 import inspect
 import re
 import secrets
@@ -44,16 +45,7 @@ _sampler: Optional[Callable[[dict[str, Any]], Any]] = None
 _instrumented: set[str] = set()
 _HTTP_DISABLED: set[str] = set()
 _HTTP_MODULES = frozenset(
-    {
-        "http.client",
-        "requests",
-        "urllib3",
-        "httpx",
-        "aiohttp",
-        "httpcore",
-        "curl_cffi",
-        "niquests",
-    }
+    {"requests", "urllib3", "httpx", "aiohttp", "httpcore", "curl_cffi", "niquests"}
 )
 _lock = threading.Lock()
 _active_spans: weakref.WeakSet[Span] = weakref.WeakSet()
@@ -726,7 +718,7 @@ def _on_http_import(name: str) -> None:
     if root in _HTTP_DISABLED:
         return
     if root in _HTTP_MODULES and root not in _instrumented:
-        instrument_http(disabled=_HTTP_DISABLED)
+        instrument_http()
 
 
 def instrument_http(disabled: Iterable[str] = ()) -> list[str]:
@@ -737,10 +729,6 @@ def instrument_http(disabled: Iterable[str] = ()) -> list[str]:
     with _lock:
         for name, patch_fn in (("http.client", _patch_http_client),):
             if name in _instrumented or name in _HTTP_DISABLED:
-                continue
-            # Importing http.client costs ~13 ms (email.parser and ssl); the import callback
-            # patches it when the app loads it, so only patch what is already loaded.
-            if name not in sys.modules:
                 continue
             patch_fn()
             _instrumented.add(name)
@@ -1058,8 +1046,6 @@ def _mark_status(span: Span, response: Any) -> None:
 
 
 def _patch_http_client() -> None:
-    import http.client
-
     original_request = http.client.HTTPConnection.request
     original_getresponse = http.client.HTTPConnection.getresponse
 

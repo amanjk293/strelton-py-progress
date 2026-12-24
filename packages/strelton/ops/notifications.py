@@ -5,6 +5,7 @@ import json
 import time
 import urllib.error
 import urllib.parse
+import urllib.request
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
@@ -46,7 +47,6 @@ def _post_json(
     headers: Mapping[str, str],
     timeout: float,
 ) -> tuple[int, str]:
-    import urllib.request
     request = urllib.request.Request(
         url,
         data=json.dumps(payload).encode(),

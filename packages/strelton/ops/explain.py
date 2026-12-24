@@ -1,5 +1,6 @@
 import json
 import urllib.parse
+import urllib.request
 from typing import Any, Optional
 
 from strelton.core.dedupe import event_fingerprint
@@ -49,7 +50,6 @@ def explain_event(
 
 
 def fetch_event(url: str, token: str, *, timeout: float = 5.0) -> dict[str, Any]:
-    import urllib.request
     if not token:
         raise ValueError("an API token is required")
     request = urllib.request.Request(
