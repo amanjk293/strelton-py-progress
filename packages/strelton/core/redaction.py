@@ -188,7 +188,7 @@ _WEBHOOKS = re.compile(
     r"|https?://hooks\.slack\.com/(?:services|workflows)/[A-Za-z0-9/_-]+"
 )
 _KEY_NAME = (
-    r"(?:password|passwd|pwd|secret|token|api[_-]?key|apikey|"
+    r"(?:password|passwd|pwd|pass|secret|token|api[_-]?key|apikey|"
     r"access[_-]?token|refresh[_-]?token|client[_-]?secret|"
     r"private[_-]?key|authorization|cookie|set-cookie|signature|sig)"
 )
@@ -213,6 +213,13 @@ _JSON_SECRET_VALUE = re.compile(
     r"apikey|access[_-]?key|private[_-]?key|client[_-]?secret|credential|"
     r"authorization|cookie|session)s?(?![A-Za-z])[^\"]*)\"\s*:\s*)"
     r"\"(?:[^\"\\]|\\.)*\"",
+    re.I,
+)
+_REPR_SECRET_VALUE = re.compile(
+    r"('(?:[^']*?(?<![A-Za-z])(?:password|passwd|pwd|secret|token|api[_-]?key|"
+    r"apikey|access[_-]?key|private[_-]?key|client[_-]?secret|credential|"
+    r"authorization|cookie|session)s?(?![A-Za-z])[^']*)'\s*:\s*)"
+    r"'(?:[^'\\]|\\.)*'",
     re.I,
 )
 _BASE64_BLOB = re.compile(
@@ -867,6 +874,10 @@ class Redactor:
                 scan = _replace(
                     scan, _JSON_SECRET_VALUE, r'\1"[Filtered]"', context
                 )
+                if "'" in scan:
+                    scan = _replace(
+                        scan, _REPR_SECRET_VALUE, r"\1'[Filtered]'", context
+                    )
             if "cookie" in lower and ";" in scan:
                 scan = _replace(scan, _COOKIE_PAIR, r"\1[Filtered]", context)
             if "digest" in lower and "response" in lower:
@@ -990,7 +1001,7 @@ _PLATFORM_HINTS = re.compile(
 )
 
 _KEY_VALUE_HINTS = re.compile(
-    r"password|passwd|pwd|secret|token|api|authorization|cookie|private|access|refresh"
+    r"pass|password|passwd|pwd|secret|token|api|authorization|cookie|private|access|refresh"
     r"|client|session|credential|sig=|signature"
 )
 

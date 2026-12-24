@@ -182,3 +182,34 @@ def test_sql_bind_values_are_masked(sql):
 )
 def test_harmless_sql_survives(sql):
     assert str(redact(sql, RedactionPolicy())) == sql
+
+
+def test_log_record_repr_dict_is_masked():
+    import logging
+
+    record = logging.LogRecord("n", 20, "f", 1, "payload %r", ({"password": VALUE},), None)
+    cleaned = str(redact(record.getMessage(), RedactionPolicy()))
+    assert VALUE not in cleaned
+    assert cleaned == "payload {'password': '[Filtered]'}"
+
+
+def test_log_record_percent_args_are_masked():
+    import logging
+
+    record = logging.LogRecord("n", 20, "f", 1, "user=%s pass=%s", ("ann", VALUE), None)
+    cleaned = str(redact(record.getMessage(), RedactionPolicy()))
+    assert VALUE not in cleaned
+    assert "user=ann" in cleaned
+
+
+@pytest.mark.parametrize(
+    "text",
+    (
+        "{'username': 'ann', 'nickname': 'annie'}",
+        "bypass the cache",
+        "compass=calibrated",
+        "pass rate = 0.9",
+    ),
+)
+def test_innocuous_log_text_survives(text):
+    assert str(redact(text, RedactionPolicy())) == text
