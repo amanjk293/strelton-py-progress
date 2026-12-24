@@ -666,6 +666,12 @@ Repo: `/workspace/strelton-py`, branch `redaction/platform-tokens`. Two commits,
    H only strelton and sentry produce an event; H2 8/8 frameworks with full context.
    Also documented that B's honeybadger `request` 100% is an empty stub, not captured context.
 
+7. D66: section H now enables every SDK's own flask integration (`Adapter.instrument_app`) and
+   `decode_otel` rebuilds request context from the OTel http semantic conventions. Re-ran all
+   nine at 2026-12-24 11:51: strelton and sentry tie at url/method/headers/query yes; rollbar
+   (no query), otel (no headers) and elastic (no context) now report; bugsnag, honeybadger and
+   ddtrace still emit nothing. E unchanged (0.202 / 4622, 0.126 / 7366), A 97/97 at 25.4x.
+
 Not done / next: init is ~112 ms of module loading (NEXT.md item 21) — the parallel pre-import
 experiment made it *worse* (120 -> 124 ms) and was reverted. The unique-capture gap is closed
 (D64); the E scenarios now lead the field, so the next target is section G's `first event`

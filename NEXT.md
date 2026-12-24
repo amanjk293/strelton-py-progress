@@ -116,6 +116,15 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
     product decision, not a micro-optimisation: e.g. `init()` returning before instrumentation
     finishes, or a slim "capture-only" facade that defers tracing/diskqueue (10 ms combined)
     until those features are actually used. Parked pending that call.
+22a. **H: why do bugsnag, honeybadger and ddtrace emit nothing for a flask-handled 500** even
+    with their own integration installed (`bugsnag.flask.handle_exceptions`,
+    `honeybadger.contrib.flask.FlaskHoneybadger`, `ddtrace.patch(flask=True)`)? All three exit 0
+    and the response is a 500, so the request reached the handler. Check in order: (1) does the
+    integration only report on an *unhandled* exception, i.e. does flask's errorhandler swallow it
+    before the integration sees it; (2) does the payload arrive at the collector at all (compare
+    collector record count to decoded event count — elastic needed CAPTURE_BODY to produce one);
+    (3) for ddtrace, whether the span is marked error when the view raises. Fixed wiring would
+    change the H table, so re-run all nine and update D66's table if it moves.
 22. cherrypy's route is still the concrete path: `default(self, order_id)` dispatch has no
     template to report. If cherrypy grouping matters, that needs a dispatch-rule scrape.
 

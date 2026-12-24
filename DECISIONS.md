@@ -971,3 +971,46 @@ finished by then is pure contention. Beating 83 ms needs ~57 ms of init *removed
 
 The lazy-`urllib.request` edits in `ops/*` were sound but are worth only ~1.4 ms once `transport`
 imports `http.client` again, so they went with the revert rather than lingering as dead weight.
+
+## D66 — Section H was measuring our decoder, not their integrations
+
+**Problem.** H claimed strelton and sentry were the only SDKs that kept request context on a flask
+500, with the other six at zero. That claim rested on the harness: it called each competitor's
+manual capture API and never enabled the framework integration that produces request context in
+the first place. Publishing it would have been a measurement artifact dressed as a win.
+
+**Fix, in the arena (`benchmarks/arena`), not in the SDK.**
+- `Adapter.instrument_app(app)` hook, no-op by default, called from the `http` scenario right
+  after the Flask app is built. Implemented per SDK with its own integration:
+  `rollbar.contrib.flask.init`, `bugsnag.flask.handle_exceptions`,
+  `elasticapm.contrib.flask.ElasticAPM` (reusing the adapter's client so the endpoint stays the
+  arena collector), `honeybadger.contrib.flask.FlaskHoneybadger`,
+  `opentelemetry.instrumentation.flask.FlaskInstrumentor` (0.67b2 exports `FlaskInstrumentor`,
+  not `FlaskInstrumentation`). ddtrace already patched flask in its init; sentry is auto-enabled.
+- `decode_otel` gained `_otel_request()`: it rebuilds url from `http.scheme` + `http.host` +
+  `http.target`, splits the query out of the target, and takes `http.route`, `http.status_code`
+  and `http.request.header.*` when present. It previously hard-coded `request: None`, so otel
+  scored 0 on H no matter what it sent — the same "it was our decoder" bug as D37.
+
+**Result (2026-12-24 11:51 run, eight SDKs with integrations enabled).**
+
+| sdk | events | url | method | headers | query |
+| --- | --- | --- | --- | --- | --- |
+| strelton | 1 | yes | yes | yes | yes |
+| sentry | 1 | yes | yes | yes | yes |
+| rollbar | 1 | yes | yes | yes | no |
+| otel | 1 | yes | yes | no | yes |
+| elastic | 1 | no | no | no | no |
+| bugsnag | 0 | - | - | - | - |
+| honeybadger | 0 | - | - | - | - |
+| ddtrace | 0 | - | - | - | - |
+
+strelton still ties for first, but the field is no longer empty: rollbar and elastic do report the
+error and otel reports most of the context. The honest claim is now "ties sentry; leads rollbar
+(query missing), otel (headers missing) and elastic (no context); bugsnag, honeybadger and ddtrace
+emit nothing through their own flask integration".
+
+**Left open.** Why bugsnag (`handle_exceptions`), honeybadger (`FlaskHoneybadger`) and ddtrace
+(`patch(flask=True)`) produce no decodable event for a flask-handled 500. Each is a decoding or
+flush-timing question in the arena, not an SDK defect, and it belongs in NEXT.md rather than being
+guessed at here.
