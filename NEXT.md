@@ -83,10 +83,11 @@ G. ~~**G subsystem redesign**~~ PRICED AND CLOSED (D107). First event = 22 spawn
    is exported and unused - wiring it (or a worker-side warm) into the transport worker start would move
    the cost off the error path without putting it on init. Measure before and after, and keep
    `test_init_does_not_import_redaction` green.
-2. ~~`*_auto` families never exercised~~ PARTLY DONE (D114): 24 real libraries installed in a scratch venv
-   (`/tmp/da`) and their tests pass, except the two late-handler bugs that D114 fixed. Still unexercised there:
-   airflow, dagster, robyn, reflex, hug, weaviate, crewai, autogen, semantic-kernel - heavy installs, but each
-   is one more chance to find an installer that has drifted.
+2. ~~`*_auto` families never exercised~~ DONE (D114 + D119): every integration family has a real library
+   installed in `/tmp/da` and passing, including airflow 3, dagster, weaviate 4.25, crewai, autogen-agentchat and
+   semantic-kernel. D119 found airflow's deprecated patch path logging a warning on every init.
+   Remaining skips need live servers (redis, kafka, rabbitmq, postgres, mongo) - starting those is the next way to
+   widen this, not more installs.
 3. ~~agent framework late-handler audit~~ DONE (D115): handlers accumulate, exceptions are suppressed, and
    repeated init no longer multiplies delivery.
 4. ~~other handler-carrying installers~~ DONE: messaging/orchestration (D116), celery + data_apps (D117). Audit

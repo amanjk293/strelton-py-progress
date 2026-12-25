@@ -2134,3 +2134,22 @@ fan-out around a raising subscriber, key isolation, stable dispatcher, `clear`),
 exactly three events, so re-init cannot multiply delivery at the process level.
 
 Suite 974 passed / 47 skipped; conformance 444/0; ruff and mypy clean.
+
+### D119 - heavy real libraries installed, airflow 3 pinned to the non-deprecated patch path
+
+NEXT item 2's remaining heavy packages are installed in `/tmp/da`: airflow 3.x, dagster, weaviate-client 4.25,
+crewai, autogen-agentchat, semantic-kernel, plus rq, arq, django and azure-functions for `test_integrations_real`.
+Six agent-framework and orchestration installers pass against real current versions.
+
+Drift found: `_SPECS` patched `airflow.models.baseoperator` before `airflow.sdk.bases.operator`. On Airflow 3 the
+first is a deprecation shim that logs `DeprecatedImportWarning` on every access, so every `strelton.init` in an
+Airflow 3 process printed a deprecation warning pointing at our file. The SDK path now comes first and the legacy
+module stays as the Airflow 2 fallback; a fake-module test pins the order.
+
+Test-side: `test_dagster_integration` asserted the last span was orchestration, but a dagster job run issues sqlite
+queries, so with db instrumentation loaded a db span arrives last. It now counts orchestration spans.
+
+Scratch-venv notes: installing crewai downgrades `openai` below what openai-agents imports and `agents.usage`
+fails with a missing `InputTokensDetailsCacheWriteTokensDetails`; `uv pip install -U openai` satisfies both.
+
+15 real-package files together: 44 passed / 7 skipped; suite 975 passed / 47 skipped; conformance 444/0.

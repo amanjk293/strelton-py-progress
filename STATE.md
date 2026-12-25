@@ -1,5 +1,13 @@
 # STATE.md
 
+## Heavy real libraries (2026-12-25, D119)
+- `/tmp/da` now has airflow 3.x, dagster, weaviate 4.25, crewai, autogen-agentchat, semantic-kernel, rq, arq,
+  django, azure-functions; 15 real-package files together: 44 passed / 7 skipped.
+- Fixed: orchestration_auto patched `airflow.models.baseoperator` first, which on Airflow 3 logs a deprecation
+  warning on every init. SDK path first now, legacy module as the Airflow 2 fallback, order pinned by a test.
+- Fixed: dagster test assumed the last span was orchestration; sqlite db spans can arrive later. Counts instead.
+- Note: crewai downgrades `openai` below openai-agents' requirement; `uv pip install -U openai` resolves both.
+- Suite 975 passed / 47 skipped; conformance 444/0; ruff + mypy clean.
 ## Handler registries are process-lifetime (2026-12-25, D118)
 - `close()` does not clear `_HANDLERS`: init registers its sink before the patched-guard, so old wrappers pick the
   new state up, while clearing would mute them and drop user callbacks.
