@@ -40,6 +40,9 @@ def capture_latency(events: int) -> dict[str, float]:
         handler=lambda event: None,
     )
     try:
+        cold_started = time.perf_counter_ns()
+        strelton.capture_exception(ValueError("benchmark cold"))
+        cold_ms = (time.perf_counter_ns() - cold_started) / 1_000_000.0
         for index in range(events):
             started = time.perf_counter_ns()
             strelton.capture_exception(ValueError(f"benchmark {index}"))
@@ -48,6 +51,7 @@ def capture_latency(events: int) -> dict[str, float]:
     finally:
         strelton.close(0.5)
     return {
+        "capture_cold_ms": round(cold_ms, 4),
         "capture_p50_ms": round(_percentile(samples, 0.50), 4),
         "capture_p95_ms": round(_percentile(samples, 0.95), 4),
         "capture_p99_ms": round(_percentile(samples, 0.99), 4),

@@ -106,6 +106,13 @@ the module is imported by the first delivery instead. The remaining 2.8 ms came 
 `tests/test_lazy_package_exports.py` pin both with fresh-process assertions on `sys.modules` after
 `init()`.
 
+That first delivery is not always a worker thread: an idle queue flushes immediately, so the first
+error in a process pays the redaction import on the thread that captured it - 21 ms on this host,
+measured with `cProfile` on a fresh process. The gate now times one warm-up capture separately as
+`capture_cold_ms` (thresholded at 500 ms, recorded in the history) and keeps it out of the percentiles,
+which describe steady state only. Before that split, a short run put the cold sample in the p99.9 tail
+and failed the 1 ms limit while every warm sample sat at 0.1 ms.
+
 What is left is import: 157 modules during init, `strelton._facade` alone 67 ms, the optional
 integration modules another 11 ms, and after that it is a long tail - the largest single module left is
 `observability.transport` at 5.7 ms of self time, then `config` 3.4 ms and `hashlib` 2.9 ms. There is

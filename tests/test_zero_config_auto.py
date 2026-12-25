@@ -77,6 +77,88 @@ async def boom(request):
 app = Starlette(routes=[Route("/boom", boom)])
 status = TestClient(app, raise_server_exceptions=False).get("/boom?x=1").status_code
 """,
+    "quart": """
+import asyncio
+
+from quart import Quart
+
+app = Quart("zero")
+
+
+@app.route("/boom")
+async def boom():
+    raise ValueError("zero-config boom")
+
+
+async def run():
+    client = app.test_client()
+    return (await client.get("/boom?x=1")).status_code
+
+
+status = asyncio.run(run())
+""",
+    "litestar": """
+from litestar import Litestar, get
+from litestar.testing import TestClient
+
+
+@get("/boom")
+def boom() -> str:
+    raise ValueError("zero-config boom")
+
+
+app = Litestar(route_handlers=[boom])
+status = TestClient(app, raise_server_exceptions=False).get("/boom?x=1").status_code
+""",
+    "falcon": """
+import falcon
+import falcon.testing
+
+
+class Boom:
+    def on_get(self, req, resp):
+        raise ValueError("zero-config boom")
+
+
+app = falcon.App()
+app.add_route("/boom", Boom())
+status = falcon.testing.TestClient(app).simulate_get("/boom?x=1").status_code
+""",
+    "blacksheep": """
+import asyncio
+
+from blacksheep import Application, get
+from blacksheep.testing import TestClient
+
+app = Application()
+
+
+@get("/boom")
+async def boom():
+    raise ValueError("zero-config boom")
+
+
+async def run():
+    await app.start()
+    return (await TestClient(app).get("/boom?x=1")).status
+
+
+status = asyncio.run(run())
+""",
+    "sanic": """
+import sanic
+
+app = sanic.Sanic("zero")
+
+
+@app.get("/boom")
+async def boom(request):
+    raise ValueError("zero-config boom")
+
+
+_, response = app.test_client.get("/boom?x=1")
+status = response.status
+""",
 }
 
 

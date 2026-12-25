@@ -2,20 +2,53 @@
   "schema": "strelton-benchmark-baseline/1",
   "description": "Absolute regression gates for the public performance history. Thresholds are intentionally generous enough for shared CI runners; tighten them only with measured evidence.",
   "metrics": {
-    "capture_p50_ms": {"max": 0.5},
-    "capture_p95_ms": {"max": 2.0},
-    "capture_p99_ms": {"max": 5.0},
-    "capture_p99_9_ms": {"max": 1.0},
-    "capture_mean_ms": {"max": 0.5},
-    "exception_bytes": {"max": 1500},
-    "import_p50_ms": {"max": 500.0},
-    "import_p99_ms": {"max": 500.0},
-    "init_p50_ms": {"max": 500.0},
-    "init_p99_ms": {"max": 500.0},
-    "throughput_per_s": {"min": 1000.0},
-    "sink_p99_ms": {"max": 50.0},
-    "sink_dropped": {"max": 0.0},
-    "rss_growth_mb": {"max": 64.0},
-    "rss_peak_mb": {"max": 256.0}
+    "capture_p50_ms": {
+      "max": 0.5
+    },
+    "capture_p95_ms": {
+      "max": 2.0
+    },
+    "capture_p99_ms": {
+      "max": 5.0
+    },
+    "capture_p99_9_ms": {
+      "max": 1.0
+    },
+    "capture_mean_ms": {
+      "max": 0.5
+    },
+    "capture_cold_ms": {
+      "max": 500.0
+    },
+    "exception_bytes": {
+      "max": 1500
+    },
+    "import_p50_ms": {
+      "max": 500.0
+    },
+    "import_p99_ms": {
+      "max": 500.0
+    },
+    "init_p50_ms": {
+      "max": 500.0
+    },
+    "init_p99_ms": {
+      "max": 500.0
+    },
+    "throughput_per_s": {
+      "min": 1000.0
+    },
+    "sink_p99_ms": {
+      "max": 50.0
+    },
+    "sink_dropped": {
+      "max": 0.0
+    },
+    "rss_growth_mb": {
+      "max": 64.0
+    },
+    "rss_peak_mb": {
+      "max": 256.0
+    }
   }
 }

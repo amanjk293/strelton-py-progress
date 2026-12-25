@@ -18,6 +18,7 @@ def test_baseline_check_rejects_regressions_and_missing_metrics() -> None:
         "capture_p99_ms": 0.3,
         "capture_p99_9_ms": 0.4,
         "capture_mean_ms": 0.1,
+        "capture_cold_ms": 8.0,
         "exception_bytes": 1000,
         "import_p50_ms": 10.0,
         "import_p99_ms": 12.0,
@@ -116,3 +117,9 @@ def test_bench_gate_runs_with_temporary_history(tmp_path: Path) -> None:
     )
     assert (tmp_path / "history.jsonl").exists()
     assert json.loads((tmp_path / "out.json").read_text())["ok"] is True
+
+
+def test_capture_latency_records_the_cold_sample_separately() -> None:
+    metrics = bench_gate.capture_latency(5)
+    assert metrics["capture_cold_ms"] > 0
+    assert metrics["capture_p99_ms"] > 0
