@@ -5,6 +5,7 @@ import json
 import operator
 import os
 import threading
+import uuid
 from collections.abc import Iterator
 from typing import Any
 
@@ -161,22 +162,43 @@ def _arq_job(ctx: Any, value: int) -> int:
 
 
 def test_kafka_real(events: list[dict[str, Any]]) -> None:
-    kafka = pytest.importorskip("kafka")
+    try:
+        import kafka
+    except ImportError as exc:
+        pytest.skip(f"kafka client is not importable: {exc}")
     bootstrap = _required_env("STRELTON_TEST_KAFKA_BOOTSTRAP")
+    topic = f"strelton-real-{uuid.uuid4().hex[:8]}"
     producer = kafka.KafkaProducer(bootstrap_servers=bootstrap)
     try:
         wrapped = queues.instrument_kafka_producer(producer)
         future = wrapped.send(
-            "strelton-real",
+            topic,
             b"value",
             headers=[(b"existing", b"1")],
         )
         metadata = future.get(timeout=10)
-        assert metadata.topic == "strelton-real"
+        assert metadata.topic == topic
     finally:
         producer.close()
+    consumer = kafka.KafkaConsumer(
+        topic,
+        bootstrap_servers=bootstrap,
+        auto_offset_reset="earliest",
+        consumer_timeout_ms=10000,
+    )
+    try:
+        message = next(iter(consumer))
+    finally:
+        consumer.close()
+    headers = {
+        key.decode() if isinstance(key, bytes) else key: value for key, value in message.headers
+    }
+    assert headers["existing"] == b"1"
+    assert headers["traceparent"].startswith(b"00-")
     _flush()
-    assert _queue_spans(events, "kafka")
+    spans = _queue_spans(events, "kafka")
+    assert all(span["attributes"]["messaging.system"] == "kafka" for span in spans)
+    assert not any(b"traceparent" in json.dumps(span).encode() for span in spans)
 
 
 def test_rabbitmq_real(events: list[dict[str, Any]]) -> None:
@@ -257,10 +279,21 @@ def test_pymysql_real(events: list[dict[str, Any]]) -> None:
         cursor = wrapped.cursor()
         cursor.execute("SELECT 1")
         assert cursor.fetchone() == (1,)
+        cursor.execute("SELECT %s AS token", ("sk-live-abcdef1234567890",))
+        assert cursor.fetchone() == ("sk-live-abcdef1234567890",)
+        with pytest.raises(pymysql.err.ProgrammingError):
+            cursor.execute("SELECT * FROM strelton_missing_table")
     finally:
         connection.close()
     _flush()
-    assert _spans(events, "mysql")
+    spans = _spans(events, "mysql")
+    assert [span["attributes"]["db.operation"] for span in spans] == [
+        "SELECT",
+        "SELECT",
+        "SELECT",
+    ]
+    assert not any("sk-live" in json.dumps(span) for span in spans)
+    assert any(span["status"] == "error" for span in spans)
 
 
 def test_asyncpg_real(events: list[dict[str, Any]]) -> None:
