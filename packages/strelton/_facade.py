@@ -278,7 +278,6 @@ _INTEGER_OPTIONS = frozenset(
         "queue_compact_min_bytes",
         "queue_wait_sample_limit",
         "queue_max_bytes",
-        "wire_version",
         "replay_max_events",
         "replay_max_bytes",
         "replay_segment_size",
@@ -339,6 +338,20 @@ _POSITIVE_OPTIONS = frozenset(
 )
 
 
+_ENUM_OPTIONS: dict[str, tuple[str, ...]] = {
+    "mode": ("at_exit", "dry_run", "inline", "thread"),
+    "queue_policy": ("drop_newest", "drop_oldest"),
+    "wire_format": ("auto", "envelope", "event"),
+    "wire_version": ("1", "2", "auto"),
+}
+
+
+def _expected(allowed: tuple[str, ...]) -> str:
+    if len(allowed) == 1:
+        return allowed[0]
+    return ", ".join(allowed[:-1]) + " or " + allowed[-1]
+
+
 def _truthy(value: Any) -> bool:
     return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
 
@@ -367,6 +380,13 @@ def _validate_init_options(values: dict[str, Any], *, strict: bool) -> None:
             if safe_text(value) not in {"auto", "off", "zlib"}:
                 problems.append((key, "expected auto, off or zlib"))
                 continue
+        if key == "envelope_type" and not safe_text(value).startswith("application/"):
+            problems.append((key, "expected an application media type"))
+            continue
+        allowed = _ENUM_OPTIONS.get(key)
+        if allowed is not None and safe_text(value) not in allowed:
+            problems.append((key, f"expected {_expected(allowed)}"))
+            continue
         if key == "event_processors":
             if not isinstance(value, (list, tuple)):
                 problems.append((key, f"expected list, got {type(value).__name__}"))
@@ -391,9 +411,9 @@ def _validate_init_options(values: dict[str, Any], *, strict: bool) -> None:
         return
     key, detail = problems[0]
     if strict:
-        if "expected a value between" in detail or "positive" in detail or "zero" in detail:
-            raise ValueError(f"strelton.init: invalid option {key!r}: {detail}")
-        raise TypeError(f"strelton.init: invalid option {key!r}: {detail}")
+        type_problem = " got " in detail or "callable" in detail
+        error = TypeError if type_problem else ValueError
+        raise error(f"strelton.init: invalid option {key!r}: {detail}")
     for key, detail in problems:
         logger.warning("strelton.init: invalid option %r: %s", key, detail)
 

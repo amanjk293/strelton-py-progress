@@ -90,7 +90,7 @@ class TransportConfig:
     breaker_reset: float = 5.0
     headers: dict[str, str] = field(default_factory=dict)
     key: str = field(default="", repr=False)
-    wire_version: str = "auto"
+    wire_version: str | int = "auto"
     envelope_type: str = _ENVELOPE_TYPE
     workers: int = 1
     batch_size: int = 64
@@ -120,6 +120,8 @@ class TransportConfig:
     finalize: Optional[Callable[[dict[str, Any]], dict[str, Any]]] = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
+        if isinstance(self.wire_version, int):
+            self.wire_version = str(self.wire_version)
         if self.mode not in {"inline", "thread", "at_exit", "dry_run"}:
             raise ValueError(f"unknown transport mode: {self.mode}")
         if self.max_queue < 1:

@@ -17,6 +17,22 @@ print(strelton.stats())
 `stats()["balanced"]` must be `true`. If it is `false`, compare `generated`,
 `delivered`, `dropped`, `rejected`, `filtered` and `pending`.
 
+## `init` raised, or the SDK is silently disabled
+
+Option values are checked before anything is built. A wrong type raises
+`TypeError` and a wrong value raises `ValueError`, both naming the option and the
+values it accepts:
+
+```text
+strelton.init: invalid option 'queue_policy': expected drop_newest or drop_oldest
+```
+
+That covers `mode`, `queue_policy`, `wire_format`, `wire_version`,
+`queue_encoding`, `envelope_type`, `profile` and the numeric ranges. Values that
+get past the check but still fail later, such as a bad DSN, leave the SDK
+disabled and log `strelton disabled after init failure`. `init()` returns `False`
+in that case; pass `strict=True` to get the exception instead.
+
 ## No events arrive
 
 1. Confirm the DSN and that `STRELTON_ENABLED` is not `0`.
