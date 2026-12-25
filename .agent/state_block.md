@@ -64,3 +64,11 @@ dominated by interpreter + plant + POST + collector handshake, so a 22 ms init s
 there; the isolated 11-sample harness is where init moves. SCORES.md E/G rows carry provenance as a
 targeted rerun. Owed: full nine-SDK rerun. Init is now 91.8 ms and at the structural floor short of a
 subsystem redesign.
+
+D105: flakiness measured at last - `.venv` file order twice 945/44 identical, reverse order 5 failed ->
+0, thin gate env randomized seed 20261223 2 failed -> 0 (857/111). Two test-side coupling bugs: a span
+bound in the main thread and finished on a worker stayed current for 824 later tests (span-leak teardown
+probe found it); `test_django_orm_real` owned django's one-shot settings with DEBUG=True and no URLconf,
+which made the two django conformance tests return 500 for a 404. Plus two missing-dep hard-fails turned
+into skips (parity fastapi -> SKIP, verify flask -> importorskip). Gate 887/81 in 248 s, everything clean.
+Pushed 65fbd896.

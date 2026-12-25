@@ -1680,3 +1680,45 @@ saving is real but only visible where init is isolated (D102/D103).
 
 SCORES.md carries these as a targeted rerun with its provenance stated, not as a fresh full field run;
 the nine-SDK rerun is still owed before the numbers are called final.
+
+### D105 - The suite was order-dependent; measured, found, fixed
+
+The flakiness line had read NOT MEASURED for a long time. It has now been measured, and the answer was
+not "it is fine": four full runs on 2026-12-23.
+
+| Environment | Order | Result |
+| --- | --- | --- |
+| `.venv` (django, numpy, falcon, ... present) | file order, twice | 945 passed, 44 skipped both times |
+| `.venv` | files in reverse order | **5 failed** before the fix, 945/44 after |
+| gate env (`uv run --with pytest requests httpx flask bottle fastapi`) | `pytest-randomly`, seed 20261223 | **2 failed** before, 857/111 after |
+
+Both failures were test coupling, not product bugs, and the mechanism matters more than the count.
+
+**Span leak.** `test_flush_waits_for_in_flight_spans` started span `slow` in the main thread and finished
+it on a worker thread. `Span.finish()` resets `_current_span` with the token it saved, and a `ContextVar`
+token can only be reset in the context that set it, so the suppress in `finish()` fired and the span
+stayed current in the main context. A teardown probe (`pytest_runtest_teardown` printing
+`tracing.current_span()`) counted **824 later tests** running with that stale span. It was caught only in
+reverse order because its victims run earlier alphabetically: `test_log_outside_span_has_no_trace_ids`,
+`test_exception_outside_span_has_no_trace_ids`, `test_distribution_exemplar_has_no_span_outside_trace`.
+Fix: start the span with `bind=False` - the test is about flush waiting for an unfinished span, which
+does not require binding, and `active_span_count` counts registered spans, not contextvars.
+
+**Django settings.** `test_django_orm_real` was the first to call `settings.configure`, with `DEBUG=True`
+and no `ROOT_URLCONF`, `ALLOWED_HOSTS` or `SECRET_KEY`. Settings are global and configurable once, so
+`test_django_native_signal`/`test_django_asgi_native_signal` skipped their own configuration and served
+`500` where they expected `404` (debug page without a URLconf). Bisected to the exact file in three
+halvings. Fix on both sides: the ORM test configures completely, and
+`test_framework_error_conformance.py::_django_ready` re-asserts `DEBUG`, `ALLOWED_HOSTS`, `ROOT_URLCONF`
+and `SECRET_KEY` instead of trusting what is already there. `test_django_native_signal` now calls the
+same helper instead of duplicating the block.
+
+**Missing optional deps.** In the thin gate-style env (no fastapi, no flask) two tests hard-failed
+instead of skipping: `test_parity_quick_checks_all_pass` because the parity harness reported a missing
+fastapi as `ERROR` (a harness failure) - it now reports `SKIP` with a reason, and the ultimate test
+accepts `SKIP` alongside `PASS`; and `test_verify_reports_framework_stage`, which now uses
+`pytest.importorskip("flask")`. That the gate passes these two is only because `verify.sh` happens to
+install flask and fastapi.
+
+Both invariants are now in `AGENTS.md`, the method and numbers in `docs/guides/test-suite.md`. Gate after
+the change: 887 passed, 81 skipped in 248 s, everything else clean.

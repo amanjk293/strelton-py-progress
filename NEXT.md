@@ -56,6 +56,15 @@ F. ~~**invalid option values**~~ DONE (D99): `_validate_init_options` owns the e
    the transport raise into the fail-open handler and quietly disabling the SDK. `wire_version=1`
    works. Tests in `tests/test_init_option_values.py`, gate 876 passed / 85 skipped.
 
+F. ~~**suite order-dependence / flakiness**~~ MEASURED AND FIXED (D105). Four full runs: `.venv` file
+   order twice 945/44 identical, `.venv` reverse order 5 failed then 0, thin gate env randomized
+   (seed 20261223) 2 failed then 0. Two test-side coupling bugs (a span bound in the main thread and
+   finished on a worker stayed current for 824 later tests; `test_django_orm_real` owned django's
+   one-shot settings with `DEBUG=True` and no URLconf) plus two missing-dep hard-fails that skipped
+   instead. Invariants in `AGENTS.md`, method in `docs/guides/test-suite.md`. When touching fixtures
+   that mutate process globals (django settings, contextvars, `sys.excepthook`, sinks), rerun
+   `pytest $(ls -r tests/test_*.py)` and one `pytest-randomly` seed.
+
 ## Gap queue (user harm order)
 1. ~~H — extra `type: request` event per HTTP request~~ DONE (e03824e7).
 2. ~~Phase 2 — wire rollbar, bugsnag, honeybadger, elastic, ddtrace, otel into the report~~ DONE:

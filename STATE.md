@@ -1,5 +1,18 @@
 # STATE.md
 
+## Flakiness measured, and it was real (2026-12-23, D105)
+- Four full runs: `.venv` file order twice -> 945/44 identical; `.venv` reverse order -> 5 failed before
+  the fix, 945/44 after; thin gate env randomized (seed 20261223) -> 2 failed before, 857/111 after.
+- Two coupling bugs, both test-side: a span bound in the main thread and finished on a worker stayed
+  current for **824 later tests** (caught with a teardown probe), and `test_django_orm_real` configured
+  django with `DEBUG=True` and no URLconf, breaking the two django conformance tests that ran after it.
+- Two tests also hard-failed instead of skipping when fastapi/flask were absent; the parity harness now
+  reports `SKIP` for an absent framework.
+- Invariants recorded in `AGENTS.md`, method and numbers in `docs/guides/test-suite.md`.
+- Gate: 887 passed / 81 skipped in 248 s, ruff/mypy/conformance/coverage/ultimate loop clean.
+- Next: the suite can now be trusted under reordering, so the remaining queue is the G subsystem redesign
+  (priced in D104) and keeping the arena field fresh with a full nine-SDK rerun.
+
 ## Arena guard satisfied for the lazy init (2026-12-23)
 - D104: A/B of `run_setup` (7 samples, `0c7afba7` vs `9f21953b`): first event **140.0 -> 138.2 ms**,
   process 158.7 -> 155.9 ms, import flat. Section E: repeat p50 **0.197 -> 0.189**, p99 0.459 -> 0.402;
