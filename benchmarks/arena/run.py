@@ -462,7 +462,8 @@ def run_http_frameworks(
     python = Path(sys.executable)
     outcome: dict[str, dict[str, Any]] = {}
     for framework in PARITY_FRAMEWORKS:
-        if importlib.util.find_spec(framework) is None:
+        # `django-asgi` is a deployment path of django, not a module of its own.
+        if importlib.util.find_spec(framework.split("-", 1)[0]) is None:
             outcome[framework] = {"error": f"{framework} not installed", "skipped": True}
             continue
         with arena_collector.collect() as collector:
