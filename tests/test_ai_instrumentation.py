@@ -317,6 +317,58 @@ def test_agent_framework_auto_instrumentation_and_idempotence():
     )
 
 
+def test_late_agent_framework_handler_joins_instead_of_replacing():
+    from strelton.ai.agent_frameworks import instrument_agent_frameworks
+    from strelton.observability.tracing import configure_tracing, set_span_sink
+
+    class Crew:
+        def kickoff(self, inputs):
+            return "crew-ok"
+
+    first, second = [], []
+
+    def exploding(event):
+        raise RuntimeError("subscriber exploded")
+
+    configure_tracing(True, 1.0)
+    set_span_sink(lambda span: None)
+    try:
+        module = SimpleNamespace(Crew=Crew)
+        assert instrument_agent_frameworks({"crewai": module}, handler=first.append) != []
+        assert instrument_agent_frameworks({"crewai": module}, handler=second.append) == []
+        assert instrument_agent_frameworks({"crewai": module}, handler=exploding) == []
+        assert Crew().kickoff({}) == "crew-ok"
+    finally:
+        set_span_sink(None)
+    assert [event["kind"] for event in first] == ["kickoff"]
+    assert [event["kind"] for event in second] == ["kickoff"]
+
+
+def test_repeated_init_does_not_multiply_agent_framework_delivery():
+    import strelton
+    from strelton.ai.agent_frameworks import instrument_agent_frameworks
+    from strelton.observability.tracing import configure_tracing, set_span_sink
+
+    class Crew:
+        def kickoff(self, inputs):
+            return "crew-ok"
+
+    events: list[dict[str, object]] = []
+    dsn = "https://bra_test_" + "f" * 24 + "@localhost/1"
+    for _ in range(3):
+        strelton.init(dsn=dsn, dry_run=True, handler=events.append)
+        instrument_agent_frameworks({"crewai": SimpleNamespace(Crew=Crew)}, handler=events.append)
+        strelton.close(0.5)
+
+    configure_tracing(True, 1.0)
+    set_span_sink(lambda span: None)
+    try:
+        assert Crew().kickoff({}) == "crew-ok"
+    finally:
+        set_span_sink(None)
+    assert len(events) == 1
+
+
 def test_default_price_table_and_versioned_models():
     from strelton.ai import Price, PriceTable
 

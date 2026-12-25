@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import functools
 import inspect
 import sys
@@ -13,7 +14,18 @@ from strelton.observability.tracing import start_span
 _MARKER = "__strelton_agent_framework__"
 
 _ORIGINAL_ATTR = "__strelton_original__"
-_HANDLER_ATTR = "__strelton_handler__"
+
+_HANDLERS: dict[str, list[Callable[[dict[str, Any]], Any]]] = {}
+
+
+def _register_handler(
+    framework: str, handler: Optional[Callable[[dict[str, Any]], Any]]
+) -> None:
+    if handler is None:
+        return
+    bucket = _HANDLERS.setdefault(framework, [])
+    if not any(existing is handler or existing == handler for existing in bucket):
+        bucket.append(handler)
 
 _SPECS = {
     "crewai": (("Crew", ("kickoff", "kickoff_async", "kickoff_for_each")),),
@@ -45,7 +57,6 @@ def _finish(
     framework: str,
     kind: str,
     started: float,
-    handler: Optional[Callable[[dict[str, Any]], Any]],
     *,
     error: Optional[BaseException] = None,
 ) -> None:
@@ -58,26 +69,27 @@ def _finish(
     else:
         span.set_status("ok")
     span.finish()
-    if handler is None:
+    handlers = _HANDLERS.get(framework)
+    if not handlers:
         return
-    handler(
-        {
-            "type": "ai_framework",
-            "framework": framework,
-            "kind": kind,
-            "name": kind,
-            "status": "error" if error is not None else "ok",
-            "duration_ms": round(duration_ms, 3),
-            "error_type": type(error).__name__ if error is not None else None,
-        }
-    )
+    payload = {
+        "type": "ai_framework",
+        "framework": framework,
+        "kind": kind,
+        "name": kind,
+        "status": "error" if error is not None else "ok",
+        "duration_ms": round(duration_ms, 3),
+        "error_type": type(error).__name__ if error is not None else None,
+    }
+    for handler in tuple(handlers):
+        with contextlib.suppress(Exception):
+            handler(payload)
 
 
 def _instrument_method(
     func: Callable[..., Any],
     framework: str,
     kind: str,
-    handler: Optional[Callable[[dict[str, Any]], Any]],
 ) -> Callable[..., Any]:
     if inspect.iscoroutinefunction(func):
 
@@ -93,9 +105,9 @@ def _instrument_method(
             try:
                 result = await func(*args, **kwargs)
             except Exception as exc:
-                _finish(span, framework, kind, started, handler, error=exc)
+                _finish(span, framework, kind, started, error=exc)
                 raise
-            _finish(span, framework, kind, started, handler)
+            _finish(span, framework, kind, started)
             return result
 
         return async_wrapper
@@ -112,9 +124,9 @@ def _instrument_method(
         try:
             result = func(*args, **kwargs)
         except Exception as exc:
-            _finish(span, framework, kind, started, handler, error=exc)
+            _finish(span, framework, kind, started, error=exc)
             raise
-        _finish(span, framework, kind, started, handler)
+        _finish(span, framework, kind, started)
         return result
 
     return wrapper
@@ -129,17 +141,12 @@ def _install_method(
     original = getattr(cls, method, None)
     if not callable(original):
         return False
+    _register_handler(framework, handler)
     if getattr(original, _MARKER, False):
-        existing_handler = getattr(original, "__strelton_handler__", None)
-        if handler is None or existing_handler is handler or existing_handler == handler:
-            return False
-        original = getattr(original, "__strelton_original__", None)
-        if not callable(original):
-            return False
-    wrapper = _instrument_method(original, framework, method, handler)
+        return False
+    wrapper = _instrument_method(original, framework, method)
     setattr(wrapper, _MARKER, True)
     setattr(wrapper, _ORIGINAL_ATTR, original)
-    setattr(wrapper, _HANDLER_ATTR, handler)
     descriptor = inspect.getattr_static(cls, method, None)
     try:
         if isinstance(descriptor, (classmethod, staticmethod)):

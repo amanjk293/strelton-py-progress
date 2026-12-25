@@ -628,6 +628,12 @@ def _after_fork(identity: Any) -> None:
     state.deduplicator.after_fork()
 
 
+def _transport_sink(event: dict[str, Any]) -> None:
+    state = _state
+    if state is not None:
+        _deliver(state, event, _priority(event))
+
+
 def _init_impl(
     dsn: Optional[str] = None,
     *,
@@ -888,11 +894,7 @@ def _init_impl(
 
         import_snapshot = install_exit_hook(config.importtime_path)
 
-    def sink(event: dict[str, Any]) -> None:
-        state = _state
-        if state is not None:
-            _deliver(state, event, _priority(event))
-
+    sink = _transport_sink
     hooks = install_hooks(sink)
     redactor = _LazyRedactor(config)
     configure_breadcrumbs(
