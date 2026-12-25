@@ -1,5 +1,10 @@
 # STATE.md
 
+## Redis pipelines (2026-12-25, D120)
+- `instrument_redis`/`instrument_async_redis` now wrap `pipeline().execute()`: one span per MULTI/EXEC round trip
+  with `db.pipeline.commands` (an attribute, because `sanitize_statement` masks digits in statements).
+- Verified live against redis 7 in docker (`sudo dockerd`, `redis:7-alpine` on 6379, `STRELTON_TEST_REDIS_URL`).
+- Suite 978 passed / 47 skipped; conformance 444/0; ruff + mypy clean.
 ## Heavy real libraries (2026-12-25, D119)
 - `/tmp/da` now has airflow 3.x, dagster, weaviate 4.25, crewai, autogen-agentchat, semantic-kernel, rq, arq,
   django, azure-functions; 15 real-package files together: 44 passed / 7 skipped.

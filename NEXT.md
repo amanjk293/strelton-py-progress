@@ -86,8 +86,9 @@ G. ~~**G subsystem redesign**~~ PRICED AND CLOSED (D107). First event = 22 spawn
 2. ~~`*_auto` families never exercised~~ DONE (D114 + D119): every integration family has a real library
    installed in `/tmp/da` and passing, including airflow 3, dagster, weaviate 4.25, crewai, autogen-agentchat and
    semantic-kernel. D119 found airflow's deprecated patch path logging a warning on every init.
-   Remaining skips need live servers (redis, kafka, rabbitmq, postgres, mongo) - starting those is the next way to
-   widen this, not more installs.
+   Live servers: redis is up (D120 started `redis:7-alpine` in docker, `sudo dockerd` needed) and its test now
+   drives commands and a pipeline. Still unconfigured: kafka, rabbitmq, postgres, mongo, mysql - same recipe, one
+   container each, and the postgres/mongo ones would finally exercise `_compat/db` against a real driver.
 3. ~~agent framework late-handler audit~~ DONE (D115): handlers accumulate, exceptions are suppressed, and
    repeated init no longer multiplies delivery.
 4. ~~other handler-carrying installers~~ DONE: messaging/orchestration (D116), celery + data_apps (D117). Audit

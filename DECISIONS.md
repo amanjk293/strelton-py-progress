@@ -2153,3 +2153,20 @@ Scratch-venv notes: installing crewai downgrades `openai` below what openai-agen
 fails with a missing `InputTokensDetailsCacheWriteTokensDetails`; `uv pip install -U openai` satisfies both.
 
 15 real-package files together: 44 passed / 7 skipped; suite 975 passed / 47 skipped; conformance 444/0.
+
+### D120 - redis pipelines emit one span per execute
+
+`instrument_redis` only wrapped `execute_command`/`execute`, so `client.pipeline()` returned the raw object and a
+SET/GET batch was invisible. Both proxies now hand back a pipeline proxy whose `execute()` opens a single span
+(`operation="pipeline"`, `db.statement="pipeline"`, `db.pipeline.commands=<queue length>`) for the MULTI/EXEC round
+trip. Deliberately one span per round trip, not one per queued command: the queueing calls do no I/O and a span
+each would only add noise and cost.
+
+`db.pipeline.commands` is an attribute rather than part of the statement because `sanitize_statement` masks digit
+runs, so "pipeline 2 commands" would have shipped as "pipeline ? commands".
+
+Verified live against redis 7 (docker was startable on this host with `sudo dockerd`; a redis:7-alpine container on
+port 6379 makes `STRELTON_TEST_REDIS_URL=redis://localhost:6379/0` run the redis test). Fake-client tests in
+`tests/test_redis_pipeline.py` cover sync, async, non-leakage and a pipeline with no command stack.
+
+Suite 978 passed / 47 skipped; conformance 444/0; ruff and mypy clean.
