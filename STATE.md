@@ -703,6 +703,7 @@ Repo: `/workspace/strelton-py`, branch `redaction/platform-tokens`. Two commits,
    Full suite: 774 passed, 55 skipped. Three consecutive full runs (13:59 / 14:14 / 14:35) reproduce
    D 0.84-0.85, A 27.1x, G 5 / 137 / 156 ms. D70 (`191a3f14`): tornado positional route rules now
    render as `{arg}` templates; 775 tests pass and the 14:35 run is the recorded table.
+   D83 (`662cdd92`, gate status): pytest 900/55 green; conformance 62 and mypy 17 are pre-existing red.
    D82 (`efe38f48`, `django-asgi` row): H2 covers 15 framework paths, all clean.
    D81 (docs only): surface audit - db/queue/body/AI/breadcrumb containers verified safe, G headroom measured.
    D80 (`e8a70a7f`): URL query secret parameters masked (span attributes).

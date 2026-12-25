@@ -1267,3 +1267,19 @@ second `http.request`), and the disconnect must be delayed 50 ms, otherwise Djan
 AssertionError event with a `path` route instead of the template). H2 is now 15 rows / 14 frameworks;
 06:38 arena run: A 27.2x at 21255 bytes, H2 all clean.
 
+D83. `tools/verify.sh` is red on this branch for reasons that predate this session, and the record
+should say so rather than imply a green gate. STATE.md's last "gate green" line is `0a75afac`, and
+`transport.py` and `ai/__init__.py` (both flagged now) were edited after it, so the drift came in
+between. Measured 2026-12-25 at `662cdd92`: secret-scan 0 findings, items
+173/173, pytest 900 passed / 55 skipped, but conformance 62 problems over 440 files (comment tokens
+and docstrings in `observability/transport.py`, `ai/__init__.py`, `ops/__init__.py`, the arena apps and
+others, plus `_facade.request_events_enabled` missing from `__all__`) and mypy 17 errors in 4 files
+(`transport.py` `_rate_limit_since`/`_spool_failed_since` redefinitions, a tuple/list assignment,
+`frameworks.py:540` union-attr). Both counts are identical on the parent commit with this session's
+files stashed, so nothing here made them worse: the two comment blocks this session added to the ASGI
+harness were removed again and the count dropped back from 67 to 62. pytest only needs
+`PYTHONPATH=packages`; without it `tools/canary.py` and ten other tests fail on import, which cost a
+cycle to diagnose. Also learned: never add a module-level helper named `_asgi` to
+`tests/test_framework_error_conformance.py`, it already has one (httpx `ASGITransport`) and a second
+definition silently shadows it for every earlier test.
+

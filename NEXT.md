@@ -156,6 +156,12 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
     smaller batches trade A linearly. Do not reopen without a batch design that beats
     64 x dict. D74 ran the arena app under `-X dev -W error::ResourceWarning` in sweep, memory and
     http modes: exit 0, no warnings, so the transport's socket and the source-context reader are
+42. Highest-value hygiene item, unclaimed by any earlier session: `tools/verify.sh` is red from before
+    this branch (D83 - 62 conformance problems, 17 mypy errors, pytest already green at 900/55). A green
+    gate is worth more than another score row: start with the mypy errors in `transport.py` (two
+    duplicate attribute definitions, one tuple/list assignment), then sweep comment tokens file by file
+    from the conformance list, re-running `python3 tools/conformance.py` after each file so the count
+    only ever falls. Do not "fix" it with a wider allowlist.
 41. D82 added the django-asgi row (H2 now 15 paths / 14 frameworks, all clean). The django ASGI probe
     is a template for other dual-path frameworks: check `sanitize_statement`-style safe shapes before
     adding a row, because a row that reports `path` instead of a template is a regression to the claim.
