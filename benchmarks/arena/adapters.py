@@ -53,6 +53,7 @@ class _StreltonAdapter(Adapter):
             release=options.get("release"),
             environment=options.get("environment", "arena"),
             send_default_pii=False,
+            dedupe_window=float(options.get("dedupe_window") or 0.0),
         )
 
     def capture(self, exc: BaseException, plant: dict[str, Any]) -> Any:

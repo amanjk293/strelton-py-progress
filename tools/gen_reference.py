@@ -53,7 +53,10 @@ FIELD_MEANING = {
     "consent_default": "Default consent categories",
     "ignore_errors": "Error types to ignore",
     "control_flow": "Control-flow exception policy",
-    "dedupe_window": "Deduplication window in seconds",
+    "dedupe_window": (
+        "Suppression window in seconds; `0.0` sends every capture, like the other SDKs "
+        "measured in `docs/benchmarks/dedupe-defaults.json`"
+    ),
     "dedupe_max_entries": "Maximum deduplication entries",
     "breadcrumbs_logging": "Capture logging breadcrumbs",
     "breadcrumbs_http": "Capture HTTP breadcrumbs",

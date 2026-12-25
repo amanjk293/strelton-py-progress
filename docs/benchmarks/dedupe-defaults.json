@@ -1,0 +1,52 @@
+{
+  "dedupe_window": 1.0,
+  "iterations": 100,
+  "results": {
+    "bugsnag": {
+      "captures": 120,
+      "delivered": 120,
+      "exit": 0
+    },
+    "ddtrace": {
+      "captures": 120,
+      "delivered": 20,
+      "exit": 0
+    },
+    "elastic": {
+      "captures": 120,
+      "delivered": 20,
+      "exit": 0
+    },
+    "honeybadger": {
+      "captures": 120,
+      "delivered": 120,
+      "exit": 0
+    },
+    "otel": {
+      "captures": 120,
+      "delivered": 20,
+      "exit": 0
+    },
+    "rollbar": {
+      "captures": 120,
+      "delivered": 120,
+      "exit": 0
+    },
+    "sentry": {
+      "captures": 120,
+      "delivered": 120,
+      "exit": 0
+    },
+    "strelton": {
+      "captures": 120,
+      "delivered": 120,
+      "exit": 0
+    },
+    "strelton+dedupe": {
+      "captures": 120,
+      "delivered": 1,
+      "exit": 0
+    }
+  },
+  "schema": "strelton-dedupe-delivery/1"
+}

@@ -28,7 +28,7 @@ Ed25519 verification and signed key bundle loading live in `strelton._remote`; v
 
 Breadcrumbs are bounded and redacted in `strelton.breadcrumbs`; `init` installs the logging bridge and attaches breadcrumbs to events. Release/environment detection lives in `strelton.environment`; explicit settings win. Verify with the `breadcrumbs` drill.
 
-Ignore lists and control-flow policy live in `strelton.filters`; deduplication and local fingerprints live in `strelton.dedupe`. `_deliver` applies them before consent and redaction. Verify with the `filters` drill.
+Ignore lists and control-flow policy live in `strelton.filters`; deduplication and local fingerprints live in `strelton.dedupe`. `_deliver` applies them before consent and redaction. Verify with the `filters` drill. Dedupe is off by default on purpose (D97): sentry, rollbar, bugsnag, honeybadger and strelton each deliver 120/120 identical repeated captures at their defaults, and `queue_max_bytes` (D96) is the memory knob, not this. Re-measure with `python -m benchmarks.arena.dedupe --iterations 100 --json-out docs/benchmarks/dedupe-defaults.json`; it compares delivered counts across the arena SDK envs and needs them built.
 
 ExceptionGroup trees and `__notes__` are captured by `strelton.stack` with bounded breadth, depth and notes. The `exceptions` and `notes` keys are provisional until CR-PY-02. Verify with the `exception-groups` drill.
 

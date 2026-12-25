@@ -182,6 +182,7 @@ def main(argv: list[str]) -> int:
     options = {
         "release": os.environ.get("ARENA_RELEASE", "arena@1.0.0"),
         "environment": os.environ.get("ARENA_ENVIRONMENT", "arena"),
+        "dedupe_window": float(os.environ.get("ARENA_DEDUPE_WINDOW", "0") or 0),
     }
     warnings.simplefilter("always")
     adapter = adapters.build(sdk)

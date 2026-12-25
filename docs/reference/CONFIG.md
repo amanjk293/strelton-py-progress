@@ -34,7 +34,7 @@ Generated from `strelton.Config` by `tools/gen_reference.py`.
 | `consent_default` | `tuple[str, ...]` | `()` | `STRELTON_CONSENT_DEFAULT` | Default consent categories |
 | `ignore_errors` | `tuple[str, ...]` | `()` | `STRELTON_IGNORE_ERRORS` | Error types to ignore |
 | `control_flow` | `str` | `'drop'` | `STRELTON_CONTROL_FLOW` | Control-flow exception policy |
-| `dedupe_window` | `float` | `0.0` | `STRELTON_DEDUPE_WINDOW` | Deduplication window in seconds |
+| `dedupe_window` | `float` | `0.0` | `STRELTON_DEDUPE_WINDOW` | Suppression window in seconds; `0.0` sends every capture, like the other SDKs measured in `docs/benchmarks/dedupe-defaults.json` |
 | `dedupe_max_entries` | `int` | `1000` | `STRELTON_DEDUPE_MAX_ENTRIES` | Maximum deduplication entries |
 | `breadcrumbs_logging` | `bool` | `True` | `STRELTON_BREADCRUMBS_LOGGING` | Capture logging breadcrumbs |
 | `breadcrumbs_http` | `bool` | `True` | `STRELTON_BREADCRUMBS_HTTP` | Capture HTTP breadcrumbs |

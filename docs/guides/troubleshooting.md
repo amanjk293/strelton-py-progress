@@ -43,7 +43,10 @@ configuration in the environment.
 ## Events are duplicated
 
 - Confirm only one process calls `init`.
-- Check `dedupe_window`; duplicates inside the window are counted, not resent.
+- Check `dedupe_window`. It is `0.0` by default, so strelton sends every capture, like
+  sentry-sdk, rollbar, bugsnag and honeybadger do. Set it to a positive number of seconds to
+  suppress repeats: identical errors inside the window are counted, not resent, and 120 repeated
+  captures arrive as one event. Measured in `docs/benchmarks/dedupe-defaults.json`.
 - Check that a fork or reloader is not starting a second transport.
 - Confirm the receiver is not retrying accepted requests.
 
