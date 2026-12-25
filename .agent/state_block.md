@@ -26,3 +26,7 @@ Push (2026-12-23): unblocked at the fixture, not at GitHub. `benchmarks/arena/wo
 provider credentials from halves, history from `0a75afac` forward was rewritten clean, and
 `fork/redaction/platform-tokens` is now at `b2b3d3db` (D92). Token is in `/workspace/project/.env`, 0600,
 gitignored, used per invocation (D93).
+
+Green runtimes (2026-12-23): eventlet/gevent are detected in `runtime/green.py`; only "threads green, sockets
+blocking" is warned about, because only that case stalls the hub. `stats()` and `doctor` carry the facts, and
+the eventlet `AttributeError` in `stats()` is fixed (D94).

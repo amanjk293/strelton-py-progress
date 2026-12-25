@@ -760,3 +760,10 @@ carries the contiguous strings (D92). Branch pushed: `41d7c3f4..b2b3d3db` on
 `fork/redaction/platform-tokens`. The token lives in `/workspace/project/.env` (0600, gitignored in both
 repos) and is used per-invocation, never stored in `.git/config` (D93). Heartbeat is awake and logging to
 `.agent/PIPELINE.log`.
+
+2026-12-23 (green runtimes, brief gap A): `runtime/green.py` detects eventlet and gevent monkey patching and
+separates the two cases that matter - threads green, sockets green (fine) and threads green, sockets
+blocking (the worker stalls the hub). The unsafe case now warns once with the fix and shows up in
+`stats()` and `doctor`. Found and fixed a real defect on the way: `stats()` crashed with `AttributeError`
+under eventlet because it reached for `PriorityQueue.mutex`, which eventlet's queue does not have (D94).
+Six green-runtime tests, three of which run real eventlet/gevent in subprocesses.

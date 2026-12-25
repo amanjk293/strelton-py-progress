@@ -1421,3 +1421,26 @@ D93. Pushing now works, and the token lives where the gitignore already expects 
 made with the token in the URL per invocation rather than embedded in `.git/config`, which keeps the
 credential out of a file that is easy to copy or paste into a ticket. First successful push after the fix:
 `41d7c3f4..b2b3d3db` on `fork/redaction/platform-tokens`.
+
+D94. Green runtimes: the brief's "wrong thread/hub" was half right, and the half that was wrong was a bug.
+`improvements.txt` P4 says eventlet is unsupported. Checked against the code, nothing named eventlet or
+gevent anywhere in `packages/strelton`, so the first half stands. The second half - "wrong thread" - turned
+out to be sharper than a missing integration: `Transport.stats()` read `self._queue.mutex`, which exists on
+the stdlib `PriorityQueue` and does not exist once eventlet has replaced the `queue` module, so under the
+recommended order (patch, then import strelton) every `stats()` call raised `AttributeError` before it could
+report anything. That is now a `_queued_payloads()` helper that takes the mutex when the queue has one and
+reads the deque without it when it does not, which is sound under green threads because only one greenlet
+runs at a time. The detection itself is `runtime/green.py`: `eventlet.patcher.is_monkey_patched` for
+eventlet, the patched `threading.Thread`/`socket.socket` module names for gevent, and the answer is a
+`GreenRuntime` whose `delivery_stalls_hub` is true only when threads went green and sockets did not. That
+asymmetry is the real hazard - with full patching the worker greenlet yields at every socket call and
+nothing stalls. When it is unsafe, `_start_workers` logs one warning naming the library, the fix
+(`eventlet.monkey_patch()` / `gevent.monkey.patch_all()`) and the escape hatch (`mode="at_exit"`), and
+`stats()` carries `green_runtime`, `green_threads_green`, `green_sockets_green`,
+`green_delivery_stalls_hub`. `doctor` gained a `green_runtime` block so a user can see it without a
+collector. Not done, deliberately: routing the worker through `eventlet.tpool`/`gevent` threadpool so the
+unsafe case works anyway. It needs a greenlet adapter in `_threads` and a `close()` path that cannot hang,
+and a half-working shutdown is worse than a loud, correct warning. Eventlet 0.41.4 installs on this
+interpreter, so the tests for it run: `tests/test_green_runtime.py` drives real `eventlet.monkey_patch()`
+and `gevent.monkey.patch_all()` in subprocesses (skipped where the libraries are absent) and asserts the
+exact warning count, the facts and the doctor block.

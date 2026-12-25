@@ -10,8 +10,11 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
 - Keep the heartbeat conversation running; `tail .agent/PIPELINE.log` should show `sandbox=RUNNING`.
 
 ## Brief gaps (from `REMAINING.md`, the audit of `improvements.txt`)
-A. **eventlet** — nothing in `packages/strelton` detects `eventlet.monkey_patch()`, so the sender
-   "thread" is a greenlet and blocking I/O stalls the hub. Only verified-absent capture item.
+A. ~~**eventlet**~~ DONE (D94): `runtime/green.py` detects the patch, separates safe from unsafe,
+   warns once, and reports through `stats()` and `doctor`. Found and fixed a real `stats()`
+   `AttributeError` under eventlet. **A2 (open):** route the worker through `eventlet.tpool` /
+   `gevent` threadpool so the unsafe case delivers without stalling the hub; needs a greenlet
+   adapter with a `close()` that cannot hang.
 B. **P2 byte ceiling** — design first: events enter the queue as raw dicts and are serialised only
    when the queue is deep, so size is unknown at admission. Needs a size-tracking decision, then the
    backlog test, then the guard.
