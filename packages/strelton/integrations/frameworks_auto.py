@@ -52,6 +52,7 @@ def install_framework_auto(
         "hug",
         "robyn",
         "reflex",
+        "ninja",
     ):
         if name in sys.modules:
             _on_import(name)
@@ -128,6 +129,12 @@ def _install_django() -> None:
     django_asgi.get_asgi_application = _wrap(
         django_asgi.get_asgi_application, ASGIMiddleware, "django"
     )
+
+
+def _install_ninja() -> None:
+    from .frameworks import install_django_ninja
+
+    install_django_ninja()
 
 
 def _install_flask() -> None:
@@ -404,6 +411,7 @@ def _install_sanic() -> None:
 
 _INSTALLERS = {
     "django": _install_django,
+    "ninja": _install_ninja,
     "flask": _install_flask,
     "fastapi": _install_fastapi,
     "starlette": _install_starlette,

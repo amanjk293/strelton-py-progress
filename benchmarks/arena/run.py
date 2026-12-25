@@ -416,12 +416,15 @@ def _median(values: list[float]) -> Optional[float]:
     return ordered[len(ordered) // 2]
 
 
+PARITY_MODULES = {"django-ninja": "ninja"}
+
 PARITY_FRAMEWORKS = (
     "flask",
     "starlette",
     "fastapi",
     "django",
     "django-asgi",
+    "django-ninja",
     "bottle",
     "cherrypy",
     "falcon",
@@ -464,7 +467,8 @@ def run_http_frameworks(
     python = Path(sys.executable)
     outcome: dict[str, dict[str, Any]] = {}
     for framework in PARITY_FRAMEWORKS:
-        if importlib.util.find_spec(framework.split("-", 1)[0]) is None:
+        module = PARITY_MODULES.get(framework, framework.split("-", 1)[0])
+        if importlib.util.find_spec(module) is None:
             outcome[framework] = {"error": f"{framework} not installed", "skipped": True}
             continue
         with arena_collector.collect() as collector:

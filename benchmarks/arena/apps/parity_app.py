@@ -343,6 +343,22 @@ def _django() -> Any:
     return _wsgi_call(get_wsgi_application())
 
 
+def _django_ninja() -> Any:
+    _django_setup()
+    from django.core.wsgi import get_wsgi_application
+    from django.urls import path
+    from ninja import NinjaAPI
+
+    api = NinjaAPI()
+
+    @api.get("/orders/{order_id}")
+    def order(request: Any, order_id: str) -> Any:
+        _fail()
+
+    urlpatterns.append(path("", api.urls))
+    return _wsgi_call(get_wsgi_application())
+
+
 def _django_asgi() -> Any:
     _django_setup()
     from django.core.asgi import get_asgi_application
@@ -363,6 +379,7 @@ RUNNERS: dict[str, Callable[[], Any]] = {
     "starlette": lambda: _drive(_starlette()),
     "django": _django,
     "django-asgi": _django_asgi,
+    "django-ninja": _django_ninja,
     "bottle": _bottle,
     "cherrypy": _cherrypy,
     "falcon": _falcon,

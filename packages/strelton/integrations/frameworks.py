@@ -316,6 +316,33 @@ def install_django() -> None:
     _mark_instrumented("django")
 
 
+def install_django_ninja() -> None:
+    if "django-ninja" in _INSTRUMENTED:
+        return
+    from ninja.errors import HttpError
+    from ninja.main import NinjaAPI
+
+    original = NinjaAPI.on_exception
+    if getattr(original, "_strelton_auto", False):
+        return
+
+    def on_exception(self: Any, request: Any, exc: BaseException) -> Any:
+        if not isinstance(exc, HttpError) and _status_code(exc) >= 500:
+            resolver = getattr(request, "resolver_match", None)
+            route = getattr(resolver, "route", None) or getattr(request, "path", "")
+            with contextlib.suppress(Exception):
+                report_exception(
+                    exc,
+                    framework="django-ninja",
+                    **_request_fields(request, route=route),
+                )
+        return original(self, request, exc)
+
+    on_exception._strelton_auto = True
+    NinjaAPI.on_exception = on_exception
+    _mark_instrumented("django-ninja")
+
+
 def install_flask(app: Any) -> None:
     if _app_instrumented(app) or not hasattr(app, "add_url_rule"):
         return
@@ -1482,6 +1509,7 @@ __all__ = [
     "install_bottle",
     "install_cherrypy",
     "install_django",
+    "install_django_ninja",
     "install_falcon",
     "install_flask",
     "install_hug",
