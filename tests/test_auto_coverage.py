@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from strelton.integrations.frameworks import SUPPORTED_FRAMEWORKS
 from strelton.integrations.frameworks_auto import _INSTALLERS
 from strelton.ops.verify import _AUTO_FRAMEWORKS
@@ -51,25 +53,27 @@ def test_failing_installer_is_recorded_instead_of_vanishing() -> None:
 
 
 def test_verify_reports_why_auto_instrumentation_failed(monkeypatch) -> None:
+    pytest.importorskip("starlette")
     from strelton.integrations import registry
     from strelton.ops import verify
 
-    previous_state = registry._STATE.get("flask")
-    previous_reason = registry._REASON.get("flask")
-    registry.mark_integration("flask", "FAILED", "ModuleNotFoundError: no module named flask.app")
-    # the patched state depends on what the rest of the suite already imported, so pin it
+    previous_state = registry._STATE.get("starlette")
+    previous_reason = registry._REASON.get("starlette")
+    registry.mark_integration(
+        "starlette", "FAILED", "ImportError: cannot import name 'Middleware'"
+    )
     monkeypatch.setattr(verify, "_auto_patch_active", lambda name: False)
     try:
-        stage = verify._framework_stage("flask")
+        stage = verify._framework_stage("starlette")
     finally:
         with registry._STATE_LOCK:
             if previous_state is None:
-                registry._STATE.pop("flask", None)
+                registry._STATE.pop("starlette", None)
             else:
-                registry._STATE["flask"] = previous_state
+                registry._STATE["starlette"] = previous_state
             if previous_reason is None:
-                registry._REASON.pop("flask", None)
+                registry._REASON.pop("starlette", None)
             else:
-                registry._REASON["flask"] = previous_reason
+                registry._REASON["starlette"] = previous_reason
     assert stage["ok"] is False
-    assert "no module named flask.app" in stage["detail"]
+    assert "cannot import name 'Middleware'" in stage["detail"]

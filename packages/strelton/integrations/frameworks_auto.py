@@ -77,11 +77,6 @@ def _on_import(name: str) -> None:
 
 
 def _note_failure(root: str, exc: BaseException) -> None:
-    """Installers run unattended mid-import, so a failure has to be recorded, not swallowed.
-
-    Without this a broken installer is silent: hug's patch was undone by hug's own import and
-    robyn's installer imported a module that no longer exists, and both went unnoticed (D109).
-    """
     detail = f"{type(exc).__name__}: {exc}"
     with _LOCK:
         _FAILED[root] = detail
@@ -210,7 +205,6 @@ _INSTALLING = threading.local()
 
 
 def _begin_install() -> bool:
-    """True when this thread is not already inside an installer."""
     if getattr(_INSTALLING, "depth", 0):
         return False
     _INSTALLING.depth = 1
@@ -334,8 +328,6 @@ def _install_hug() -> None:
     @functools.wraps(original)
     def _call(cls: Any, *args: Any, **kwargs: Any) -> Any:
         instance = original(cls, *args, **kwargs)
-        # install_hug builds a second hug.API through hug.route.API, which would re-enter
-        # this wrapper and install again, forever.
         if _begin_install():
             try:
                 install_hug(instance)
@@ -352,14 +344,8 @@ def _install_robyn() -> None:
 
     from .frameworks import robyn_instrument
 
-    App = getattr(robyn, "Robyn", None)
-    if App is None:  # robyn < 0.60 exposed the class only as robyn.app.App
-        from robyn.app import App
-
-    # install_robyn walks app.router.routes and wraps each handler, so it has to run once the
-    # routes exist. Patching App.__init__ instrumented nothing and the exception handler it
-    # registered had no request context, which showed up as an error event with no method.
-    original_start = App.start
+    app_cls = robyn.Robyn
+    original_start = app_cls.start
     if getattr(original_start, "_strelton_auto", False):
         return
 
@@ -369,7 +355,7 @@ def _install_robyn() -> None:
         return original_start(self, *args, **kwargs)
 
     _start._strelton_auto = True
-    App.start = _start
+    app_cls.start = _start
 
 
 def _install_reflex() -> None:
@@ -433,4 +419,4 @@ _INSTALLERS = {
 }
 
 
-__all__ = ["install_framework_auto"]
+__all__ = ["failed_installers", "install_framework_auto"]
