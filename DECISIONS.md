@@ -1334,3 +1334,13 @@ that keeps the prose and rewrites only the tables. The thirteen-run table reads 
 cell off: E repeat p99 0.459 against a 0.393-0.423 band, unrepeated and beside a p50 spread of
 0.188-0.208, so it is logged as noise rather than a regression.
 
+D87. Negative result, recorded so it is not retried: taking `base64`, `binascii` and `hashlib` out of
+`core/redaction`'s import list and into the two functions that use them shortens a standalone
+`import strelton.core.redaction` from 33.3 to 29.2 ms, and does nothing for the number that matters.
+Paired eight-run coldstart, alternating: init p50 99.5 and 96.9 ms with the change, 97.2 and 95.6 without
+- overlapping, so the 4 ms moved but did not disappear. `python -X importtime` on `strelton.init` shows
+why: `hashlib` (2.9 ms) still arrives through `core/dedupe` or `core/connection`, and `base64` (0.8 ms
+incremental) through the ops path, so the deferral only changed which module pays. Reverted; the scripts
+are in this entry if a future run wants to attack the real 2.9 ms (defer `hashlib` in `core/dedupe` too,
+and accept that the three init imports have to be attacked together, not one file at a time).
+
