@@ -548,8 +548,30 @@ class _RedisProxy:
         with db_span("redis", operation=command, statement=statement, target=self._target):
             return self._client.execute(*args, **kwargs)
 
+    def pipeline(self, *args: Any, **kwargs: Any) -> Any:
+        return _RedisPipelineProxy(self._client.pipeline(*args, **kwargs), self._target)
+
     def __getattr__(self, name: str) -> Any:
         return getattr(self._client, name)
+
+
+class _RedisPipelineProxy:
+    def __init__(self, pipeline: Any, target: Optional[str]) -> None:
+        self._pipeline = pipeline
+        self._target = target
+
+    def execute(self, *args: Any, **kwargs: Any) -> Any:
+        with db_span(
+            "redis",
+            operation="pipeline",
+            statement=_pipeline_statement(self._pipeline),
+            target=self._target,
+            attributes=_pipeline_attributes(self._pipeline),
+        ):
+            return self._pipeline.execute(*args, **kwargs)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._pipeline, name)
 
 
 class _AsyncRedisProxy:
@@ -569,12 +591,47 @@ class _AsyncRedisProxy:
         with db_span("redis", operation=command, statement=statement, target=self._target):
             return await self._client.execute(*args, **kwargs)
 
+    def pipeline(self, *args: Any, **kwargs: Any) -> Any:
+        return _AsyncRedisPipelineProxy(self._client.pipeline(*args, **kwargs), self._target)
+
     def __getattr__(self, name: str) -> Any:
         return getattr(self._client, name)
 
 
+class _AsyncRedisPipelineProxy:
+    def __init__(self, pipeline: Any, target: Optional[str]) -> None:
+        self._pipeline = pipeline
+        self._target = target
+
+    async def execute(self, *args: Any, **kwargs: Any) -> Any:
+        with db_span(
+            "redis",
+            operation="pipeline",
+            statement=_pipeline_statement(self._pipeline),
+            target=self._target,
+            attributes=_pipeline_attributes(self._pipeline),
+        ):
+            return await self._pipeline.execute(*args, **kwargs)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._pipeline, name)
+
+
 def instrument_async_redis(client: Any, target: Optional[str] = None) -> Any:
     return _AsyncRedisProxy(client, target)
+
+
+def _pipeline_statement(pipeline: Any) -> str:
+    return "pipeline"
+
+
+def _pipeline_attributes(pipeline: Any) -> dict[str, Any]:
+    stack = getattr(pipeline, "command_stack", None)
+    try:
+        count = len(stack) if stack is not None else 0
+    except TypeError:
+        count = 0
+    return {"db.pipeline.commands": count} if count else {}
 
 
 def _operation(statement: Optional[str]) -> str:

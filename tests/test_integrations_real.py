@@ -323,6 +323,10 @@ def test_redis_real(events: list[dict[str, Any]]) -> None:
         wrapped = db.instrument_redis(client)
         wrapped.execute_command("SET", "strelton-real", "1")
         assert wrapped.execute_command("GET", "strelton-real") == b"1"
+        pipeline = wrapped.pipeline()
+        pipeline.set("strelton-real-pipeline", "sk-live-abcdef1234567890")
+        pipeline.get("strelton-real-pipeline")
+        assert pipeline.execute() == [True, b"sk-live-abcdef1234567890"]
     finally:
         client.close()
     _flush()
