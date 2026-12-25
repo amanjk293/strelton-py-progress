@@ -91,15 +91,10 @@ G. ~~**G subsystem redesign**~~ PRICED AND CLOSED (D107). First event = 22 spawn
    repeated init no longer multiplies delivery.
 4. ~~other handler-carrying installers~~ DONE: messaging/orchestration (D116), celery + data_apps (D117). Audit
    closed; `web.py` handlers are per-instance and already suppress, span/http sinks stay single-slot by design.
-   Next attack surface that has produced real bugs three times now: registries that are never cleared - `_HANDLERS`
-   in langchain, llamaindex, agent_frameworks, messaging_auto, orchestration_auto, celery keep handlers for the
-   life of the process, so a long-lived host that re-inits (or a test host) accumulates sinks. `HandlerRegistry`
-   has `clear()` but nothing calls it; decide whether `strelton.close()`/`shutdown()` should reset the registries
-   and whether re-init should replace rather than accumulate.
-5. `_HANDLERS` in both AI installers and `_HANDLERS` in agent_frameworks are process-global and never cleared;
-   `strelton.close()` does not unregister. A long-lived process that inits/closes repeatedly keeps every sink it
-   ever registered alive (the sink itself is now a singleton, but user callbacks are not). Worth a
-   `close()`-time reset if it can be done without breaking "instrument once, keep patching".
+   Registry lifetime settled in D118: process-long on purpose (init re-registers its sink before the patched
+   guard, so old wrappers revive; clearing would mute them and drop user callbacks).
+5. ~~handler registries never cleared~~ DECIDED (D118): process-lifetime is correct, `clear()` kept and covered by
+   `tests/test_integration_handlers.py`. Revisit only if a reset/uninstall API is added for patched classes.
 
 1. ~~H — extra `type: request` event per HTTP request~~ DONE (e03824e7).
 2. ~~Phase 2 — wire rollbar, bugsnag, honeybadger, elastic, ddtrace, otel into the report~~ DONE:

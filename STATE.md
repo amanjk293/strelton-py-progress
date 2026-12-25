@@ -1,5 +1,11 @@
 # STATE.md
 
+## Handler registries are process-lifetime (2026-12-25, D118)
+- `close()` does not clear `_HANDLERS`: init registers its sink before the patched-guard, so old wrappers pick the
+  new state up, while clearing would mute them and drop user callbacks.
+- `HandlerRegistry` covered directly in `tests/test_integration_handlers.py`; three init/close cycles around one
+  publish each still deliver exactly three events.
+- Suite 974 passed / 47 skipped; conformance 444/0; ruff + mypy clean.
 ## Celery and data apps (2026-12-25, D117)
 - `install_celery` registers its handler in `_HANDLERS` before the `_strelton_auto` guard, so a second install
   joins instead of being dropped; the single wrapper dispatches to all handlers.

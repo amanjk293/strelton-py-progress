@@ -2119,3 +2119,18 @@ patch, and already suppress; `set_span_sink`/`set_http_sink` remain single-slot 
 `__all__` entries that only the SDK and tests call.
 
 Suite 969 passed / 47 skipped; real celery in the scratch venv 3 passed; conformance 444/0; ruff, mypy clean.
+
+### D118 - handler registries live for the process on purpose
+
+NEXT asked whether `strelton.close()` should reset `_HANDLERS`. No. `strelton.init` registers its sink before the
+"already patched" guard in messaging and orchestration, so a wrapper created in an earlier cycle picks up the new
+state's sink at the next init; clearing the registry on close would leave those wrappers mute, and would also drop
+callbacks a user installed explicitly. Keeping the registry keeps the D115 rule ("instrument once, keep patching")
+and makes explicit user callbacks survive re-init.
+
+Pinned rather than assumed: `tests/test_integration_handlers.py` covers the registry directly (dedupe by identity,
+fan-out around a raising subscriber, key isolation, stable dispatcher, `clear`), and
+`test_user_handler_survives_reinit_without_duplicating` runs three init/close cycles with one publish each and sees
+exactly three events, so re-init cannot multiply delivery at the process level.
+
+Suite 974 passed / 47 skipped; conformance 444/0; ruff and mypy clean.
