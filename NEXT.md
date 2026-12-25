@@ -75,11 +75,16 @@ G. ~~**G subsystem redesign**~~ PRICED AND CLOSED (D107). First event = 22 spawn
    load. **G is closed: do not reopen without new information.**
 
 ## Gap queue (user harm order)
-0. Auto-instrumentation audit (D112): every installed `frameworks_auto` root was checked with a
-   subprocess probe; seven were failing on `partially initialized module`. Next in this line: drive quart,
-   litestar, sanic, blacksheep and falcon through init-then-import-then-request the way
-   `tests/test_zero_config_auto.py` does for flask/fastapi/starlette, and consider the same probe for the
-   `*_auto` families (`messaging_auto`, `orchestration_auto`, `ai`) where nothing is installed here.
+0. ~~Auto-instrumentation audit~~ DONE (D112 + D113): all 16 installed `frameworks_auto` roots probed;
+   seven were failing on `partially initialized module`, fixed, and eight frameworks (flask, fastapi,
+   starlette, quart, litestar, falcon, blacksheep, sanic) now have a subprocess zero-config guard.
+1. First-capture cost (D113): `capture_cold_ms` is 21 ms because the redaction module and its 54 regexes
+   load on the first delivery, which for an idle queue is the capturing thread. `warm_structural_secret()`
+   is exported and unused - wiring it (or a worker-side warm) into the transport worker start would move
+   the cost off the error path without putting it on init. Measure before and after, and keep
+   `test_init_does_not_import_redaction` green.
+2. The same probe idea for the `*_auto` families (`messaging_auto`, `orchestration_auto`, `ai`): nothing is
+   installed here, so those installers have never been exercised at all.
 
 1. ~~H — extra `type: request` event per HTTP request~~ DONE (e03824e7).
 2. ~~Phase 2 — wire rollbar, bugsnag, honeybadger, elastic, ddtrace, otel into the report~~ DONE:

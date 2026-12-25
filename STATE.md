@@ -1,5 +1,16 @@
 # STATE.md
 
+## Bench gate stops measuring cold starts (2026-12-25, D113)
+- `test_bench_gate` was order-dependent: percentiles included the first capture, and the first capture in a
+  process pays 21 ms for the redaction import + 54 regexes. With `--events 50` p99 is the maximum, so the
+  cold sample decided the gate; the shipped 1 ms p99.9 ceiling failed a 300-event run at 21 ms.
+- Fixed: one warm-up capture timed as `capture_cold_ms` (500 ms ceiling, in the baseline), percentiles over
+  warm samples only. Gate now passes: p99 0.161 ms, p99.9 0.273 ms, cold 21.1 ms.
+- Tried warming redaction at init to remove the cold cost; it breaks the pinned design
+  (`test_init_does_not_import_redaction`), so reverted. `docs/guides/performance.md` now says the cost lands
+  on the capturing thread for an idle queue instead of claiming a worker.
+- `tests/test_zero_config_auto.py` now covers eight frameworks (adds quart, litestar, falcon, blacksheep,
+  sanic). Suite 961 passed / 47 skipped; conformance 443/0; ruff + mypy clean; commit `26f207bb` pushed.
 ## Auto-instrumentation now waits for the top-level package (2026-12-25, D112)
 - Audited all 16 installed auto integrations with one subprocess each (init, import, read registry). Seven
   came back FAILED with `partially initialized module` - the import hook notified on submodules, so

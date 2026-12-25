@@ -1989,3 +1989,36 @@ passed / 47 skipped; conformance 443 files 0 problems; ruff and mypy clean. SDK 
 **Not verified here.** quart, litestar, sanic, blacksheep and falcon now reach DETECTED instead of FAILED but
 were not driven end to end in this pass - the zero-config guard covers the three with the widest user base,
 and H2's arena rows already cover all of them in import-before-init order.
+
+### D113 - the benchmark gate let a cold start decide the tail, and eight frameworks now have a guard
+
+`test_bench_gate` failed once in a full run and then failed standalone every time. Not random: the
+percentiles were computed over the capture samples *including the first one*, and the first
+`capture_exception` in a process costs 21 ms (21.1 ms recorded as `capture_cold_ms`) because it imports
+`strelton.core.redaction` and compiles its 54 regexes. With `--events 50` p99 is the maximum, so the cold
+sample always decided the gate; with the shipped baseline (`capture_p99_9_ms: max 1.0`, `--events 300`
+gives p99.9 = the maximum) a real CI run reported 21 ms against a 1 ms ceiling while every warm sample sat
+at 0.1 ms. The earlier full-suite passes were an artefact of ordering - other tests had already imported
+the module, so the bench measured a warm process.
+
+Fix: `capture_latency` times one warm-up capture as `capture_cold_ms`, then times the rest; the
+percentiles now describe steady state, and the cold cost is a separate metric with a 500 ms sanity ceiling
+in `docs/benchmarks/baseline.json`. Measured after the change on this host: p99 0.161 ms, p99.9 0.273 ms,
+cold 21.1 ms, `ok: true` with the shipped thresholds.
+
+While confirming the cause I tried the obvious "just warm it at init" fix: a daemon thread that builds the
+redactor during `init`. It worked (first capture 21 ms -> warm) and it broke `test_init_does_not_import_redaction`
+and `test_state_redactor_builds_at_first_delivery`, which pin the opposite design: redaction must not be on
+the init path, because `init` is often on a cold-start budget and 27 ms of module is worth deferring. Reverted
+it. The real finding is smaller and now written down: `docs/guides/performance.md` claimed the import lands
+"on the transport worker, never on the thread that captured", but an idle queue flushes immediately, so the
+first error in a process pays it on the capturing thread. The guide says that now, and the gate reports the
+number instead of hiding it in the tail. `core.redaction.warm_structural_secret()` exists and is exported
+but nothing calls it; wiring it into the transport worker's start would move the cost without touching init,
+and that is a separate decision with its own measurement.
+
+**Coverage.** `tests/test_zero_config_auto.py` grew from three frameworks to eight - quart, litestar,
+falcon, blacksheep and sanic join flask, fastapi and starlette - each driven init-then-import-then-request in
+a subprocess and asserting one captured `ValueError` with a `/boom` url plus an empty
+`failed_installers()`. Together with D112 that closes the audit of all 16 installed auto integrations.
+Suite 961 passed / 47 skipped; conformance 443 files 0 problems; ruff and mypy clean. SDK commit `26f207bb`.
