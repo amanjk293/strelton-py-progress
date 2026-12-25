@@ -2219,3 +2219,20 @@ Process note: `python -m benchmarks.arena.run strelton` on its own rewrites `SCO
 Restore it with `git checkout -- .agent/SCORES.md .agent/SCORES.json.gz` in `/workspace/project` and rerun all
 nine; the target list is `SDK_SPECS` in `benchmarks/arena/run.py` (there is no `apm` target, a typo aborts the
 run after the third target).
+
+### D124 - first-capture redaction import: measured, and not on the capturing thread
+
+NEXT item 1 claimed the redaction module and its 54 regexes load on the capturing thread. Measured in fresh
+interpreters with a real DSN: the default worker transport captures in **0.29-0.36 ms** and
+`strelton.core.redaction` is absent from the caller's `sys.modules` when the call returns. The worker pays it.
+
+Only two configurations finalize on the capturing thread: `dry_run=True` (21-25 ms; also what
+`tools/bench_gate.py` measures as `capture_cold_ms`) and `mode="inline"` (first capture ~409 ms because inline
+delivery POSTs synchronously to a dead collector; the 21 ms import is not measurable inside that). A `handler=`
+without dry_run still delivers on the worker, which is why it measures 0.36 ms.
+
+A warm thread from `init()` for those two was implemented, measured and reverted: for dry_run it only moves a
+synthetic benchmark number and races the capturing thread for the import lock (the gate's cold sample would flap
+between 0.3 and 21 ms); for inline mode it is lost against the POST. What landed instead is a subprocess test
+pinning the worker property (`test_worker_delivery_keeps_redaction_off_the_capturing_thread`) so the good case
+cannot regress silently. Item 1 is closed.

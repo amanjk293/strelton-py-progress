@@ -1,5 +1,10 @@
 # STATE.md
 
+## Redaction import (2026-12-25, D124)
+- Worker transport: first capture 0.29-0.36 ms, redaction imported on the worker, not the caller. Pinned by
+  `tests/test_redaction_warm.py::test_worker_delivery_keeps_redaction_off_the_capturing_thread`.
+- dry_run 21-25 ms and `mode="inline"` ~409 ms do finalize on the caller; warming them from init was tried and
+  reverted (synthetic for dry_run, lost against the POST for inline).
 ## Arena rerun (2026-12-25 15:53, D123)
 - Nine targets ran: strelton, sentry, rollbar, bugsnag, honeybadger, elastic, ddtrace, otel all `exit=0`;
   newrelic skipped (D35). Scores in band: A 27.1x / 21300 bytes, D 0.88 MB / 0.76 peak / 7 gc,
