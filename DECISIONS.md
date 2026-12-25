@@ -1580,3 +1580,31 @@ such a string are the "PRIVATE KEY", JWT, bearer/basic, AWS, Slack, Google and p
 so the anchor set is `private, eyj, bearer, basic, akia, asia, xox, aiza, atbb, SK` - but with the
 cache in place the remaining gain is on unique short prose only, and the audit's risk is a missed
 provider pattern. Recorded in `NEXT.md` for whoever picks it up with a differential harness.
+
+### D101 - The init() gap is module import, not regexes; the skip inventory is now audited
+
+P5 asked for `init()` at 50 ms against 130 ms. Measured today on this host: `import strelton` 5 ms
+(the package re-exports lazily), `init()` **101-112 ms**, first capture 0.2 ms. Profiling and
+instrumented `re.compile` put the piles at: 157 modules imported during init, `import
+strelton._facade` alone 78 ms, optional integration modules on top 11 ms, redaction compiles 19.6 ms
+of which **9.8 ms is the structural-secret alternation that already compiles on a daemon thread**
+(`warm_structural_secret`), so only ~10 ms of regex work is even on the critical path.
+
+Two traps were measured and avoided. First, "preload the 18 optional modules, init drops to 43.5 ms"
+looked like a 58 ms win until the per-module deltas showed they add 11 ms on top of the shared base -
+the preload had already paid the base, and the 43.5 ms was partly init skipping instrumentation it
+could no longer install, so the number was not a win at all. Second, the deferred-compile idea from
+D88 is now worth ~10 ms, not 43: the expensive alternation is already off-path, so refactoring the
+secret-deciding module for 10% is a bad trade.
+
+The lever that is actually left is the 78 ms `_facade` import: breadcrumbs, redaction, transport,
+config, stack and ~20 peers imported eagerly, 108 module bodies executed. Cutting that in half means
+lazy imports across `_facade` with a per-module budget, which is a cycle of work with an E-column risk
+and is not a patch. That is now the plan for P5 rather than a target someone can hit in a heartbeat.
+
+Also measured this cycle, the test suite's 81 skips (was 85): 51 are missing third-party packages over
+37 packages, 13 module-scope `importorskip`, 13 framework-matrix, 3 greenlet runtimes, 1 full parity
+matrix. Proven environment-only by installing tornado and falcon into the same invocation, which
+turned four skips into four passes. `tests/test_framework_presence.py` skipped before checking, so four
+installed frameworks skipped in the gate too - it now asserts for what is present and skips only what
+is missing. Published as `docs/guides/test-suite.md`.

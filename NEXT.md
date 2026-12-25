@@ -299,9 +299,14 @@ F. ~~**invalid option values**~~ DONE (D99): `_validate_init_options` owns the e
   partial run, `git checkout .agent/SCORES.md` and merge only that SDK's rows; after a full run,
   re-add the state section (it is not generated). Both were done at 11:32 on 2026-12-24.
 
-10. **Strelton init is ~112 ms of module loading** (36 dataclasses, 125 regex compiles). Cold
-   `import strelton` is now 5 ms (D59) because the facade loads in `init()`. Lazy imports only
-   move the cost to first capture, so the real options are warming the compiles on a thread
-   (D56) or cheaper patterns. Section G: bugsnag 82 ms first event vs strelton 142 ms.
+10. **Strelton init is ~101-112 ms of module loading** - RE-MEASURED (D101), and the answer changed:
+   it is not regexes. 157 modules are imported during init and `import strelton._facade` alone is
+   78 ms; optional integration modules add 11 ms; redaction compiles are 19.6 ms of which 9.8 ms is
+   the structural alternation that already runs on a daemon thread (`warm_structural_secret`), so
+   only ~10 ms is on the critical path. Deferring compiles therefore buys ~10% and costs hot-path
+   resolution in the module that decides whether a secret leaks - declined (D88's trade-off still
+   holds, just smaller than believed). Next step is lazy `_facade` imports with a per-module budget
+   and the arena G column (first event) as the guard, because lazy imports move cost to first
+   capture. Section G: bugsnag 82 ms first event vs strelton 142 ms.
 20. **deps footprint**: strelton 7 distributions / 2.1 MB against otel 29 / 9.4 MB and ddtrace
     29.5 MB own. Worth re-checking after any dependency change so the lead stays real.

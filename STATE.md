@@ -1,5 +1,22 @@
 # STATE.md
 
+## Skip inventory audited, init() gap re-measured (2026-12-23)
+- D101: `init()` is **101-112 ms** on this host (`import strelton` is 5 ms, first capture 0.2 ms) and
+  the cost is import, not regexes: 157 modules imported, `import strelton._facade` 78 ms, optional
+  integrations +11 ms, redaction compiles 19.6 ms of which 9.8 ms is the structural alternation that
+  already runs on a daemon thread. Deferred compiles would buy ~10 ms, so P5 needs lazy `_facade`
+  imports, not a patch. Recorded in D101 with the two measurement traps that looked like wins.
+- Test-suite skips audited from the gate's junit XML: **882 passed / 81 skipped** (was 878/85). 51
+  skips are missing packages over 37 names, 13 module-scope `importorskip`, 13 framework-matrix, 3
+  greenlet, 1 parity matrix. Proven environment-only: adding tornado+falcon to the invocation turned
+  four skips into four passes.
+- `tests/test_framework_presence.py` skipped before checking whether the framework was installed, so
+  flask, fastapi, starlette and bottle skipped in the gate that installs them; it now asserts for what
+  is present (4 passed / 13 skipped in that file).
+- New `docs/guides/test-suite.md` with the inventory table and the exact commands to run each group.
+- Gate green: secret-scan 0, items 173/173, conformance 443/0, ruff clean, mypy 259 files,
+  **882 passed / 81 skipped (246 s)**, ultimate loop 3/3. Commit `0c7afba7`, pushed to `fork`.
+
 ## Redaction value cache at every length (2026-12-23, E2 first cut)
 - D100: `_string` only cached values of 16+ characters, so every short identifier paid the whole
   `_string_value` funnel (~1.35 us) on every event. One condition changed: the cache is consulted at
