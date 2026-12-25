@@ -5,6 +5,11 @@ structural-secret alternation eagerly, so `strelton.core.redaction` - 27 ms of m
 constants - sat on the init path. Both construction sites are lazy now: init leaves the module
 unimported and the first delivery pays the import once on the transport worker, never on the thread
 that captured.
+
+A `handler=` alone still delivers on the worker; only `dry_run=True` (which `tools/bench_gate.py`
+uses for its cold sample) and `mode="inline"` finalize on the capturing thread, and there the first
+capture pays the import once, 21-25 ms. The test below pins the worker case; D124 records why the
+other two are not worth warming from init.
 """
 
 import os
@@ -94,3 +99,34 @@ def test_redaction_still_compiles_lazily_without_init():
     redaction._STRUCTURAL_SECRET = None
     assert redaction._structural_secret() is not None
     assert redaction._STRUCTURAL_SECRET is not None
+
+
+def test_worker_delivery_keeps_redaction_off_the_capturing_thread(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    env = {**os.environ, "PYTHONPATH": f"{root}{os.pathsep}{root / 'packages'}"}
+    script = "\n".join(
+        (
+            "import time",
+            "import strelton",
+            "strelton.init(dsn='http://bra_test_' + 'f' * 24 + '@127.0.0.1:9/1')",
+            "elapsed = []",
+            "for index in range(2):",
+            "    started = time.perf_counter_ns()",
+            "    strelton.capture_exception(ValueError(f'capture {index}'))",
+            "    elapsed.append((time.perf_counter_ns() - started) / 1_000_000.0)",
+            "print('capture-ms: ' + ' '.join(f'{value:.3f}' for value in elapsed))",
+            "strelton.close(0.2)",
+        )
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        timeout=180,
+        env=env,
+        cwd=str(tmp_path),
+    )
+    assert result.returncode == 0, result.stderr[-2000:]
+    line = result.stdout.strip().splitlines()[-1]
+    samples = [float(value) for value in line.split(":")[1].split()]
+    assert max(samples) < 5.0, result.stdout
