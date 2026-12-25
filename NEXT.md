@@ -69,9 +69,10 @@ G. ~~**G subsystem redesign**~~ PRICED AND CLOSED (D107). First event = 22 spawn
    init + 31-32 first POST. The batch window is exonerated (`BATCH_WINDOW=0` 31.4 ms against 31.5
    default), a lazy-urllib/lazy-ssl `_http_stack` prototype was inside noise and was reverted, and the
    init bill is 50 ms stdlib / 25 ms our code with everything except `sqlite3`/`diskqueue` needed before
-   the first POST. **Only remaining attempt worth making:** drop eager `_facade` imports of `ai.*`,
-   `integrations.*`, `runtime.ml_jobs` and `diskqueue` (upper bound 10-12 ms measured). Land only with a
-   full first-event measurement >= 8 ms better; otherwise G stays as the price of the feature set.
+   the first POST. The one remaining attempt was made and **falsified** (D108): lazy `runtime/__init__`
+   gave 3.4 ms and adding lazy `diskqueue` gave nothing, both reverted against the 8 ms bar. The eight
+   `_init_impl` auto-instrumentations stay because their import hooks must exist before user libraries
+   load. **G is closed: do not reopen without new information.**
 
 ## Gap queue (user harm order)
 1. ~~H — extra `type: request` event per HTTP request~~ DONE (e03824e7).

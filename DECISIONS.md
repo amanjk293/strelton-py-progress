@@ -1792,3 +1792,33 @@ touches - upper bound measured at 10-12 ms real, mostly `diskqueue`/`sqlite3` an
 measurement shows at least 8 ms, and record that strelton already leads G's other two sub-columns
 (import 6 ms against bugsnag 58, dists 7 against 10-29). P5 closes as a design question; the remaining
 G delta is the price of the features, and that is a product statement, not a performance bug.
+
+### D108 - The last G lever falsified: 3 ms, not the 10-12 I estimated
+
+D107 ended with one open attempt - drop the eager subsystem imports - and a bar: land it only if a full
+first-event measurement improves by at least 8 ms. It does not, and both prototypes were reverted.
+
+**Variant A, lazy `runtime/__init__`.** `core/config.py` imports `strelton.runtime.process`, which runs
+the package `__init__`, which eagerly imported `ml_jobs` (1.5 ms instrumented) and `constrained` (3.0).
+Rewritten in the D103 style (`_EXPORT_MODULES`, `__getattr__`, `__dir__`), attributes still resolve
+(checked `detect_ml_job_platform`, `detect_constrained_runtime`, then a full `init`), the runtime/ml_job
+test selection passes 5 passed / 13 skipped. First event, 7 spawns each: **132.0, 130.1, 132.2, 132.8**
+against a baseline of **134.0, 135.5, 137.3** - median 132.1 against 135.5, so **3.4 ms**.
+
+**Variant B, also lazy `diskqueue`.** `transport.py` imported `DiskQueue`/`QueueItem` at module scope for
+one construction in `_open_spool` and one annotation; moved behind `TYPE_CHECKING` plus a function-level
+import. First event with A and B together: **132.0, 133.3** - no better than A alone, and init read 80.4
+against 78.2 for A, i.e. inside noise. `sqlite3` costs 3.5 ms when it is on the path at all, and it is
+not on this path.
+
+**What they refused to change.** `_facade._init_impl` also runs eight auto-instrumentations (sqlite3,
+AI pricing, langchain, agent frameworks, llamaindex, vector stores, messaging, orchestration) inside
+`contextlib.suppress(Exception)`. Those install import hooks that must exist *before* the user's library
+is imported, so deferring them would silently stop instrumenting anything imported between `init()` and
+the first event. They stay, and they are most of `strelton`'s 34.4 ms instrumented share of init.
+
+**Outcome.** Both variants reverted; the tree is unchanged and the gate is untouched by this decision.
+D107's 10-12 ms was an estimate from instrumented self times and it was wrong by 3-4x, which is exactly
+why the bar existed. G is now closed with no open lever: init is 75-85 ms of modules that the first POST
+needs, the first POST is 31-32 ms of stdlib import plus connect, and the only remaining way to move the
+column is to remove features. Recorded so no future cycle reopens this without new information.

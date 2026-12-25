@@ -85,3 +85,9 @@ vs 31.5). Lazy-urllib/lazy-ssl _http_stack prototype: 132.1/133.8 vs 134.0/135.5
 reverted. Init bill 157 modules: stdlib 67.9 / strelton 34.4 / third-party 0 ms instrumented (~50/25
 real); only sqlite3-diskqueue removable. Field: strelton 84.6 ms/169 modules, bugsnag 54.7/133, sentry
 253/425. Only remaining lever: drop eager _facade imports (bound 10-12 ms), land only at >=8 ms win.
+
+D108: last G lever falsified and reverted. Lazy runtime/__init__ (D103 style) gave first event 132.0 /
+130.1 / 132.2 / 132.8 vs baseline 134.0 / 135.5 / 137.3 = 3.4 ms, under the 8 ms bar; adding lazy
+diskqueue gave 132.0 / 133.3, nothing more. Both reverted, tree unchanged. G closed: 75-85 ms init is
+modules the first POST needs, 31-32 ms is stdlib+connect, and the rest is the eight _init_impl
+auto-instrumentations whose import hooks must precede user libraries.

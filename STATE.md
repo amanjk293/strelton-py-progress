@@ -1,5 +1,14 @@
 # STATE.md
 
+## Last G lever falsified and reverted (2026-12-25, D108)
+- Lazy `runtime/__init__` (D103 style): first event 132.0 / 130.1 / 132.2 / 132.8 against baseline
+  134.0 / 135.5 / 137.3 - **3.4 ms**, under D107's 8 ms bar. Attributes verified, 5 passed / 13 skipped
+  on the runtime selection.
+- Plus lazy `diskqueue` behind `TYPE_CHECKING`: 132.0 / 133.3, no further gain; `sqlite3` is not on the
+  post-capture path at all.
+- Both reverted, tree unchanged. The eight `_init_impl` auto-instrumentations must stay: they install
+  import hooks that have to exist before the user's library loads.
+- G is closed with no open lever; the remaining delta is the feature set, not the schedule.
 ## G priced, and closed as a design question (2026-12-25, D107)
 - Phase split of first event (local sink, 7 spawns): spawn->interpreter 22, `import strelton` 2.9,
   `init()` **75-78**, capture 0.3, capture->POST **31-32** ms. Arena's 136 has the same shape.
