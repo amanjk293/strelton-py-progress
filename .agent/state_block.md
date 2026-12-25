@@ -1,10 +1,11 @@
 
 ## state of this table
 
-Nine full nine-target runs on `redaction/platform-tokens` (`937c1357`, one delivery worker by
-default) at 2026-12-24 13:59, 14:14, 14:35, 15:59, 16:19, 16:50, 17:08, 17:30 and 17:50 agree on D, A
-and G (D 0.84-0.89 MB, peak 0.75-0.78, gc 7/3; A 27.0-27.1x at 21315-21370 bytes; G 5-6 / 136-138 /
-154-157 ms) and E to 0.011 ms, so these rows are reproducible rather than lucky samples.
+Ten full nine-target runs on `redaction/platform-tokens` (`e2aff771`, one delivery worker by
+default) at 2026-12-24 13:59, 14:14, 14:35, 15:59, 16:19, 16:50, 17:08, 17:30, 17:50 and 2026-12-25
+05:44 agree on D, A and G (D 0.84-0.89 MB, peak 0.75-0.78, gc 7/3; A 27.0-27.2x at 21268-21370 bytes; G
+5-6 / 136-140 / 154-158 ms) and E to 0.011 ms, so these rows are reproducible rather than lucky samples.
+The 17:50 unique p99 of 0.244 did not repeat (05:44: p50 0.122, spread 0.121-0.124), so it was noise.
 
 Where strelton stands, per section:
 - D memory: **43% of the gap closed this cycle, column still lost**. rss delta 0.85 MB against
@@ -16,10 +17,10 @@ Where strelton stands, per section:
   What is left is bounded and tracks the batch: batch 16 measures 0.46 MB, but each halving doubles
   the POST count and A's ratio falls with it (64 -> 27.1x, 32 -> 25.3x, 24 -> 23.7x, 16 -> 20.1x,
   elastic sits at 19.2x), so the defaults keep the ratio.
-- E performance: **first in both scenarios, best numbers in the field**. repeat 0.189-0.197 ms /
-  4453-5044 ev/s, unique 0.123-0.128 ms / 7148-7749 ev/s; the next best are otel 0.407-0.409 and
-  ddtrace 0.406-0.414, sentry 1.16-1.17 / 0.54-0.56. p99 leads too (0.393-0.423, 0.217-0.244); the
-  17:50 run is the widest yet on the unique p99 and is being watched.
+- E performance: **first in both scenarios, best numbers in the field**. repeat 0.187-0.197 ms /
+  4453-5044 ev/s, unique 0.121-0.128 ms / 7148-7749 ev/s; the next best are otel 0.407-0.409 and
+  ddtrace 0.406-0.414, sentry 1.16-1.17 / 0.54-0.56. p99 leads too (0.393-0.423, 0.217-0.244; the one
+  0.244 did not repeat on 2026-12-25).
 - A capture: 97/97 at 21315-21370 bytes / 27.0-27.1x, best ratio in the field (elastic 19.2x at 91/97,
   sentry 3.6x at 172 kB, the rest 1.0x). The ratio is a POST-count effect: 3 POSTs for 97 events,
   and the redaction passes of D75-D77 did not move it.

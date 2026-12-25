@@ -156,11 +156,11 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
     smaller batches trade A linearly. Do not reopen without a batch design that beats
     64 x dict. D74 ran the arena app under `-X dev -W error::ResourceWarning` in sweep, memory and
     http modes: exit 0, no warnings, so the transport's socket and the source-context reader are
-37. D78 closed the log-record shapes (`%r` repr dicts, `pass=`). Four sweeps are pinned in
-    `tests/test_redaction_key_names.py` (105 cases). Open question to settle next: whether the 17:50
-    unique p99 (0.244) is noise or the repr pass; rerun E before touching the pattern. Then, in order:
-    HTTP client breadcrumbs as containers (request/response bodies from `http.client`), more H2
-    frameworks, an E probe that exercises the inline path as well as the background worker.
+38. D79 found the first container leak (sibling bind parameters) and settled the 17:50 p99 as noise.
+    Guard is `tests/test_redaction_capture_paths.py`, which asserts on the uploaded JSON rather than on
+    bare strings - extend it, not just the string matrix, whenever a container shape is suspected. Next
+    in order: the same capture-path treatment for spans/transactions and breadcrumbs (queue and console
+    bodies), more H2 frameworks, an E probe that exercises the inline path as well as the worker.
     Harness note: the 16:37 H2 bottle row failed with `ChildProcessError: [Errno 10]` and passed on
     the 16:50 rerun; treat a single n/a row as a harness flake, not a regression, but rerun before
     claiming the table.

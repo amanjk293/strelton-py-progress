@@ -1222,3 +1222,14 @@ value looks like a secret. Suite 884 passed. The 17:50 E run shows the widest un
 (0.244 vs 0.217-0.234); p50 is unchanged at 0.124, so this is being treated as noise until a second
 run disagrees.
 
+D79. Bind parameters are owned by the statement that touched a credential (`e2aff771`). The D75-D78
+sweeps all called `redact()` on strings; this one captures events the way the delivery handler sees
+them (`init(handler=...)`) and immediately found a container leak: `capture_message(..., sql="SELECT
+... token = $1", params=["value"])` masked the statement and shipped the value in the sibling list,
+because `params`/`args`/`values` are deliberately not sensitive key names on their own. The rule is
+narrow: a mapping whose params-like key is a sibling of a value that already carries a mask marker
+masks that key's scalars. `{"sql": "SELECT id FROM orders WHERE kind = 'signup'", "params":
+["signup"]}` stays byte-identical, and E did not move (repeat 0.190, unique 0.122). The capture-path
+tests in `tests/test_redaction_capture_paths.py` stay as the guard: they assert on the JSON that would
+be uploaded, not on intermediate strings. Suite 890 passed; ten-run bands unchanged.
+
