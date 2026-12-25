@@ -4,7 +4,7 @@ import pytest
 
 pytest.importorskip("langchain_core")
 
-from langchain_core.callbacks.manager import CallbackManager
+from langchain_core.callbacks.manager import BaseCallbackManager, CallbackManager
 from langchain_core.outputs import Generation, LLMResult
 
 from strelton.ai.langchain import StreltonLangChainHandler, instrument_langchain
@@ -18,7 +18,8 @@ def test_real_langchain_callback_manager_attaches_and_emits():
     configure_tracing(True, 1.0)
     set_span_sink(spans.append)
     try:
-        assert "BaseCallbackManager" in instrument_langchain(handler)
+        instrument_langchain(handler)
+        assert getattr(BaseCallbackManager, "__strelton_langchain__", False)
         manager = CallbackManager(handlers=[])
         assert handler in manager.handlers
         run_id = uuid.uuid4()
@@ -39,3 +40,10 @@ def test_real_langchain_callback_manager_attaches_and_emits():
     assert events[-1]["output_tokens"] == 3
     assert events[-1]["run_id"] == str(run_id)
     assert spans[-1]["op"] == "ai.llm"
+
+
+def test_handler_registered_after_instrumentation_still_attaches():
+    late = StreltonLangChainHandler(lambda event: None)
+    instrument_langchain(late)
+    manager = CallbackManager(handlers=[])
+    assert late in manager.handlers

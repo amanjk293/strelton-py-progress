@@ -227,7 +227,16 @@ class StreltonLangChainHandler:
         )
 
 
-def _patch_manager(cls: Any, handler: StreltonLangChainHandler) -> bool:
+_HANDLERS: list[StreltonLangChainHandler] = []
+_DEFAULT_HANDLER: Optional[StreltonLangChainHandler] = None
+
+
+def _register_handler(handler: StreltonLangChainHandler) -> None:
+    if not any(existing is handler for existing in _HANDLERS):
+        _HANDLERS.append(handler)
+
+
+def _patch_manager(cls: Any) -> bool:
     if getattr(cls, "__strelton_langchain__", False):
         return False
     original = cls.__init__
@@ -235,11 +244,12 @@ def _patch_manager(cls: Any, handler: StreltonLangChainHandler) -> bool:
     def patched_init(self: Any, *args: Any, **kwargs: Any) -> None:
         original(self, *args, **kwargs)
         handlers = getattr(self, "handlers", None)
-        if isinstance(handlers, list) and handler not in handlers:
-            handlers.append(handler)
         inheritable = getattr(self, "inheritable_handlers", None)
-        if isinstance(inheritable, list) and handler not in inheritable:
-            inheritable.append(handler)
+        for active in _HANDLERS:
+            if isinstance(handlers, list) and active not in handlers:
+                handlers.append(active)
+            if isinstance(inheritable, list) and active not in inheritable:
+                inheritable.append(active)
 
     cls.__init__ = patched_init
     cls.__strelton_langchain__ = True
@@ -262,11 +272,16 @@ def instrument_langchain(
             manager = importlib.import_module("langchain_core.callbacks.manager")
         except ImportError:
             return []
-    active = handler or StreltonLangChainHandler()
+    global _DEFAULT_HANDLER
+    if handler is None:
+        if _DEFAULT_HANDLER is None:
+            _DEFAULT_HANDLER = StreltonLangChainHandler()
+        handler = _DEFAULT_HANDLER
+    _register_handler(handler)
     patched: list[str] = []
     for name in ("BaseCallbackManager", "CallbackManager", "AsyncCallbackManager"):
         cls = getattr(manager, name, None)
-        if cls is not None and _patch_manager(cls, active):
+        if cls is not None and _patch_manager(cls):
             patched.append(name)
     return patched
 

@@ -145,6 +145,36 @@ def test_langchain_manager_patch_is_idempotent():
     assert instrument_langchain(handler, manager=manager_module) == []
 
 
+def test_handler_registered_after_patching_still_attaches():
+    from strelton.ai import langchain as langchain_module
+    from strelton.ai.langchain import (
+        StreltonLangChainHandler,
+        instrument_langchain,
+    )
+
+    class Manager:
+        def __init__(self, handlers=None):
+            self.handlers = list(handlers or [])
+            self.inheritable_handlers = list(self.handlers)
+
+    manager_module = SimpleNamespace(BaseCallbackManager=Manager)
+    first = StreltonLangChainHandler()
+    instrument_langchain(first, manager=manager_module)
+
+    late = StreltonLangChainHandler()
+    assert instrument_langchain(late, manager=manager_module) == []
+
+    instance = Manager()
+    assert first in instance.handlers
+    assert late in instance.handlers
+    assert late in instance.inheritable_handlers
+
+    instrument_langchain(manager=manager_module)
+    registered = list(langchain_module._HANDLERS)
+    instrument_langchain(manager=manager_module)
+    assert registered == langchain_module._HANDLERS
+
+
 def test_vector_store_class_instrumentation_and_idempotence():
     from strelton.ai.vector_stores import (
         VectorStoreTelemetry,
@@ -219,6 +249,28 @@ def test_llamaindex_dispatcher_instrumentation_and_idempotence():
     assert events[-1]["output_tokens"] == 2
     assert spans[-1]["op"] == "ai.llamaindex"
     assert instrument_llamaindex(handler, dispatcher=dispatcher) == []
+
+
+def test_llamaindex_handler_registered_after_patching_still_attaches():
+    from strelton.ai.llamaindex import (
+        StreltonLlamaIndexHandler,
+        instrument_llamaindex,
+    )
+
+    class Dispatcher:
+        def __init__(self):
+            self.handlers = []
+
+        def add_event_handler(self, handler):
+            self.handlers.append(handler)
+
+    dispatcher = Dispatcher()
+    first = StreltonLlamaIndexHandler()
+    instrument_llamaindex(first, dispatcher=dispatcher)
+
+    late = StreltonLlamaIndexHandler()
+    assert instrument_llamaindex(late, dispatcher=dispatcher) == ["Dispatcher"]
+    assert dispatcher.handlers == [first, late]
 
 
 def test_agent_framework_auto_instrumentation_and_idempotence():

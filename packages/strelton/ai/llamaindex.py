@@ -121,6 +121,9 @@ class StreltonLlamaIndexHandler:
         )
 
 
+_DEFAULT_HANDLER: Optional[StreltonLlamaIndexHandler] = None
+
+
 def _on_llamaindex_import(name: str) -> None:
     if name.split(".", 1)[0] in _LLAMA_ROOTS:
         instrument_llamaindex()
@@ -141,13 +144,22 @@ def instrument_llamaindex(
         if not callable(get_dispatcher):
             return []
         dispatcher = get_dispatcher()
-    if getattr(dispatcher, "__strelton_llamaindex__", False):
-        return []
-    active = handler or StreltonLlamaIndexHandler()
     add_event_handler = getattr(dispatcher, "add_event_handler", None)
     if not callable(add_event_handler):
         return []
-    add_event_handler(active)
+    global _DEFAULT_HANDLER
+    if handler is None:
+        if _DEFAULT_HANDLER is None:
+            _DEFAULT_HANDLER = StreltonLlamaIndexHandler()
+        handler = _DEFAULT_HANDLER
+    attached = getattr(dispatcher, "__strelton_llamaindex_handlers__", None)
+    if attached is None:
+        attached = []
+        dispatcher.__strelton_llamaindex_handlers__ = attached
+    if any(existing is handler for existing in attached):
+        return []
+    add_event_handler(handler)
+    attached.append(handler)
     dispatcher.__strelton_llamaindex__ = True
     return [type(dispatcher).__name__]
 
