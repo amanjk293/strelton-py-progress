@@ -1,5 +1,18 @@
 # STATE.md
 
+## G priced, and closed as a design question (2026-12-25, D107)
+- Phase split of first event (local sink, 7 spawns): spawn->interpreter 22, `import strelton` 2.9,
+  `init()` **75-78**, capture 0.3, capture->POST **31-32** ms. Arena's 136 has the same shape.
+- The 32 ms is `http.client`/`email.parser` import in the worker plus TCP connect - **not** the batch
+  window (`STRELTON_BATCH_WINDOW=0` measures 31.4, immediate `flush()` 31.9).
+- A lazy-`urllib`/lazy-`ssl` prototype of `_http_stack()` measured 132.1/133.8 against 134.0/135.5
+  baseline: inside noise, reverted (default path is `_request_reused`, urllib is fallback only).
+- Init bill: 157 modules, stdlib 67.9 / strelton 34.4 / third-party 0.0 ms instrumented (~50/25 real).
+  Only `sqlite3` (diskqueue, off by default) is removable; socket/inspect/logging/base64/json are all on
+  the path to the first POST.
+- Field: strelton init 84.6 ms / 169 modules, bugsnag 54.7 / 133, sentry 253 / 425 - bugsnag wins G by
+  doing less, and strelton already leads import (6 vs 58 ms) and dists (7 vs 10-29).
+- Next: land the eager-import removal only if first event improves >= 8 ms; otherwise stop touching G.
 ## Full nine-target arena rerun (2026-12-25, D106)
 - G strelton **6 / 136 / 153 ms** - low end of the 5-8 / 136-141 / 154-159 band, against 140.0 / 158.7
   in the same-session A/B before D102/D103. The 22 ms init saving reads as 4-6 ms at first event.

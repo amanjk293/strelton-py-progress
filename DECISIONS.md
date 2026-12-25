@@ -1747,3 +1747,48 @@ the field comparison stands as recorded.
 
 `.agent/SCORES.md` and `.agent/SCORES.json.gz` are the regenerated artifacts; the narrative in "state of
 this table" was updated to replace the "full rerun still owed" caveat with these numbers.
+
+### D107 - G priced: 75 ms of init and 32 ms of first POST, and neither moves by deferral
+
+D106 left G at 6 / 136 / 153 ms against bugsnag's 58 / 83 / 96. The open question was whether the G
+subsystem redesign (Dwalkthrough in D104) would close the first-event column. It will not, and the
+measurement says why.
+
+**Where the 133 ms goes.** A local sink plus per-phase timestamps in the child process (7 spawns each,
+medians): parent spawn to interpreter start 22 ms, `import strelton` 2.9 ms, `init()` **75-78 ms**,
+capture 0.3 ms, capture to POST arrival **31-32 ms**. The arena's 136 ms is the same shape.
+
+**The 32 ms after capture is not the batch window.** `STRELTON_BATCH_WINDOW=0` gives 31.4 ms and an
+immediate `flush()` gives 31.9; default is 31.5. It is `http.client` plus `email.parser` being imported
+in the worker on the first POST, then TCP connect and the request. That work has to happen before the
+first delivery whatever we do with it.
+
+**Deferral was tested and rejected on measurement, not on taste.** `_http_stack()` imported
+`http.client`, `ssl`, `urllib.error` and `urllib.request` together; a prototype that left only
+`http.client` in the stack and imported `ssl` at the HTTPS branch and urllib in the fallback path
+measured 132.1 / 133.8 ms first event against a 134.0 / 135.5 baseline - inside noise, because the
+default send path is `_request_reused` and the urllib path is only the proxy/no-reuse fallback. Reverted;
+an unmeasured change that adds a second stack helper is worse than no change.
+
+**The init bill, classed.** `-X importtime` differences between `import strelton` and
+`import strelton + init`: 157 modules, 102.3 ms instrumented self time, of which **stdlib 67.9 ms,
+strelton 34.4 ms, third-party 0.0 ms**. Instrumentation runs about 1.3x slow, so the real split of the
+75-85 ms init is roughly 50 ms stdlib and 25 ms our code. Individual stdlib blocks, measured by
+pre-importing them before `import strelton` (7 spawns): socket chain 12.3, `ssl` 10.1 (the same chain),
+`inspect` 11.3 (pulled by `dataclasses`), `logging` 8.2, `sqlite3` 3.5, `base64 + urllib.parse` 4.2,
+all of those together 29.6. Only `sqlite3`, pulled by `diskqueue`, belongs to a feature that is off by
+default; everything else is on the path to the first POST.
+
+**Comparison with the winner.** Same technique, same host: strelton init 84.6 ms / 169 modules, bugsnag
+54.7 / 133, sentry 253.0 / 425. bugsnag is 30 ms faster at init because it has no redaction, no disk
+queue, no green-runtime probe and far less configuration validation - it does not do the work we do.
+Its G win is a smaller product, not a better schedule, and the arena measures the schedule.
+
+**Decision.** G's first-event column is not winnable by moving work: every remaining block is required
+before the first POST, so deferral trades init for first event and moves the column by nothing. The two
+levers that survive measurement are (a) removing eager subsystem imports that the arena path never
+touches - upper bound measured at 10-12 ms real, mostly `diskqueue`/`sqlite3` and the `ai.*` /
+`integrations.*` modules `_facade` pulls in, and (b) nothing else. Land (a) only if a full first-event
+measurement shows at least 8 ms, and record that strelton already leads G's other two sub-columns
+(import 6 ms against bugsnag 58, dists 7 against 10-29). P5 closes as a design question; the remaining
+G delta is the price of the features, and that is a product statement, not a performance bug.

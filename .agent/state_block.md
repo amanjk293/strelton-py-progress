@@ -78,3 +78,10 @@ D106: full nine-target rerun on the same host and pins. G strelton 6 / 136 / 153
 unique 0.130 / 0.221 - the 0.459 repeat p99 did not repeat, so it was noise. A 27.1x, D 0.89 MB, H2
 fifteen clean rows, setup 7 dists / 2.1 MB. Eight competitor rows unaffected. SCORES.md and
 SCORES.json.gz regenerated; the "full rerun owed" caveat is gone.
+
+D107: G priced. First event = 22 spawn + 2.9 import + 75-78 init + 31-32 first POST. The 32 ms is
+http.client/email.parser import in the worker plus connect, NOT the batch window (BATCH_WINDOW=0: 31.4
+vs 31.5). Lazy-urllib/lazy-ssl _http_stack prototype: 132.1/133.8 vs 134.0/135.5 baseline, inside noise,
+reverted. Init bill 157 modules: stdlib 67.9 / strelton 34.4 / third-party 0 ms instrumented (~50/25
+real); only sqlite3-diskqueue removable. Field: strelton 84.6 ms/169 modules, bugsnag 54.7/133, sentry
+253/425. Only remaining lever: drop eager _facade imports (bound 10-12 ms), land only at >=8 ms win.

@@ -65,6 +65,14 @@ F. ~~**suite order-dependence / flakiness**~~ MEASURED AND FIXED (D105). Four fu
    that mutate process globals (django settings, contextvars, `sys.excepthook`, sinks), rerun
    `pytest $(ls -r tests/test_*.py)` and one `pytest-randomly` seed.
 
+G. ~~**G subsystem redesign**~~ PRICED AND CLOSED (D107). First event = 22 spawn + 2.9 import + 75-78
+   init + 31-32 first POST. The batch window is exonerated (`BATCH_WINDOW=0` 31.4 ms against 31.5
+   default), a lazy-urllib/lazy-ssl `_http_stack` prototype was inside noise and was reverted, and the
+   init bill is 50 ms stdlib / 25 ms our code with everything except `sqlite3`/`diskqueue` needed before
+   the first POST. **Only remaining attempt worth making:** drop eager `_facade` imports of `ai.*`,
+   `integrations.*`, `runtime.ml_jobs` and `diskqueue` (upper bound 10-12 ms measured). Land only with a
+   full first-event measurement >= 8 ms better; otherwise G stays as the price of the feature set.
+
 ## Gap queue (user harm order)
 1. ~~H — extra `type: request` event per HTTP request~~ DONE (e03824e7).
 2. ~~Phase 2 — wire rollbar, bugsnag, honeybadger, elastic, ddtrace, otel into the report~~ DONE:
