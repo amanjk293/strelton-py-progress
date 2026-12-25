@@ -51,6 +51,17 @@ def test_handled_ninja_exception_is_reported():
     assert outcome["leaked"] is False
 
 
+def test_handled_ninja_exception_is_reported_through_asgi():
+    outcome = _run("handled_asgi")
+    assert outcome["status"] == 500
+    assert outcome["events"] == 1, outcome
+    assert outcome["exception_type"] == "ValueError"
+    assert outcome["framework"] == "django-ninja"
+    assert outcome["route"] == "/api/orders/<order_id>"
+    assert outcome["method"] == "GET"
+    assert outcome["leaked"] is False
+
+
 def test_reraised_ninja_exception_is_reported_once():
     outcome = _run("reraised")
     assert outcome["status"] == 500

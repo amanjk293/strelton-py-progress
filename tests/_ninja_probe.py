@@ -11,6 +11,47 @@ import sys
 import types
 
 
+def _drive_asgi() -> int:
+    import asyncio
+
+    from django.core.asgi import get_asgi_application
+
+    app = get_asgi_application()
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.3"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "http",
+        "path": "/api/orders/42",
+        "raw_path": b"/api/orders/42",
+        "query_string": b"token=planted-secret-token",
+        "root_path": "",
+        "headers": [(b"host", b"probe.local"), (b"x-request-id", b"req-77")],
+        "client": ("127.0.0.1", 5555),
+        "server": ("probe.local", 80),
+    }
+    sent: dict = {}
+    body_sent = False
+
+    async def receive() -> dict:
+        nonlocal body_sent
+        if not body_sent:
+            body_sent = True
+            return {"type": "http.request", "body": b"", "more_body": False}
+        await asyncio.sleep(0.05)
+        return {"type": "http.disconnect"}
+
+    async def send(message: dict) -> None:
+        sent.setdefault("status", message.get("status"))
+
+    async def run() -> None:
+        await app(scope, receive, send)
+
+    asyncio.run(run())
+    return int(sent.get("status") or 0)
+
+
 def main(scenario: str) -> int:
     import strelton
 
@@ -47,7 +88,7 @@ def main(scenario: str) -> int:
 
     api = NinjaAPI()
 
-    if scenario == "handled":
+    if scenario in {"handled", "handled_asgi"}:
 
         @api.exception_handler(ValueError)
         def handle(request, exc):
@@ -65,10 +106,14 @@ def main(scenario: str) -> int:
     urlconf.urlpatterns = [path("api/", api.urls)]
     sys.modules["ninja_probe_urls"] = urlconf
 
-    from django.test import Client
+    if scenario == "handled_asgi":
+        status = _drive_asgi()
+        response = type("Response", (), {"status_code": status})()
+    else:
+        from django.test import Client
 
-    client = Client(raise_request_exception=False)
-    response = client.get("/api/orders/42?token=planted-secret-token")
+        client = Client(raise_request_exception=False)
+        response = client.get("/api/orders/42?token=planted-secret-token")
     strelton.flush(5.0)
     captured = events[0] if events else {}
     request = captured.get("request") or {}
