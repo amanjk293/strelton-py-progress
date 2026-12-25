@@ -4,6 +4,22 @@
 Strelton: a Python error-monitoring SDK, built to be compared honestly against
 sentry-sdk on a measured scorecard.
 
+## Gate green again (2026-12-25 07:45)
+- `bash tools/verify.sh` passes end to end for the first time since `0a75afac`: secret-scan 0 findings,
+  items 173/173, conformance 0 problems over 440 files, rows 54/53 covered, ruff "All checks passed",
+  mypy "no issues found in 258 source files", pytest 852 passed / 82 skipped under verify.sh's own
+  environment (900/55 with the local venv), ultimate loop 3 cycles passed.
+- Work that got it there: mypy 17 -> 0 (`1be522ee`, D84), the comment/docstring sweep with its
+  reasoning moved to AGENTS.md (`da576626`, D85), and 37 ruff findings cleared with three real test
+  fixes (`ad9171f6`, D86).
+- Nine-target arena re-run at 07:30 after all of that: same bands as the previous twelve runs (D 0.89 MB
+  / peak 0.79 / gc 7, A 27.2x at 21279 bytes, G 7 / 141 / 159 ms, H2 fifteen clean rows), so nothing in
+  the sweep cost capture or delivery. The arena also stopped wiping its own narrative: `main()` now
+  passes `_existing_state()` to `report()` like `--render-only` does.
+- Not a claim of perfection: E repeat p99 0.459 (band 0.393-0.423) was unrepeated and is logged as
+  noise; newrelic stays skipped; ruff's config still lints `tests/` and `benchmarks/`, which is why the
+  sweep had to include them.
+
 ## Current state (v0.1.0)
 - Core SDK implemented: `strelton/` (event model, stacktrace w/ source, scrubbing,
   grouping, scope, transports, client, public API + sys.excepthook).

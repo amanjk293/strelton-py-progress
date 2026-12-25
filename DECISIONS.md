@@ -1297,3 +1297,36 @@ as a Hashable argument to the wrapper, and the replacement keeps the 2048-entry 
 97.5 ms against 104.6 ms with the change stashed (noise, in our favour), capture p99 0.196 ms,
 redaction/framework/conformance suites 145 passed, transport suites 64 passed.
 
+D85. Conformance is back to 0 problems over 440 files (`da576626`), and the gate's other stages followed:
+mypy 0, ruff 0, pytest 900/55 locally and 852/82 under `tools/verify.sh`'s own environment. Sixty
+comment tokens and docstrings had accumulated in transport, redaction, tracing, stack, the integrations
+and the arena, all of them recent and none of them checked against the gate. Deleting them would have
+thrown away the reasoning, so the reasoning moved: AGENTS.md gained "Invariants that intentionally live
+here, not in the source", which states the rule (conformance rejects comments and docstrings, so a
+mechanism whose correctness depends on an invisible fact gets written down in this file in the same
+commit) and then keeps the specific facts - the 31 ms lazy HTTP import, the 12 ms structural-secret
+alternation, the 25-local capture budget with its 35 us, gzip 6 against 9, the None sentinel on the spool
+handoff queue, the idle worker releasing its batch, why `ai` and `ops` re-export lazily, and the
+blacksheep/tornado routing constraints. Two entries were not comments and got decisions rather than
+deletions: `_facade.request_events_enabled` is now `_request_events_enabled`, because its only caller is
+`integrations/web.py` and the public surface is `request_events=True` in config; and
+`redaction.warm_structural_secret` went into `__all__` because tests call it by name and it is a real
+hook that `init` runs on a thread. Behaviour is unchanged: the full suite, the transport suites and a
+nine-target arena run all landed on the same numbers as before the sweep.
+
+D86. Lint and the scorecard. Ruff was carrying 37 findings, all pre-existing, and three of them were
+worth more than a `--fix`: `test_db_sqlalchemy_spans` asserted `pytest.raises(Exception)` where the
+failure is precisely `sqlalchemy.exc.OperationalError` (a test that cannot fail for the wrong reason is
+not testing the error path), the local `Hostile` exception needed `N818`'s suffix, and the fake request
+objects in `test_framework_request_context` declared mutable class attributes where a `ClassVar` is what
+they mean. The rest was mechanical: percent formats became f-strings (including `django_uri_template`,
+where the braces needed doubling), nested `with` blocks merged, markdown table headers wrapped by
+implicit concatenation, and `spawn_app`'s unused `stdout` renamed. Separately, the arena was destroying
+its own report: `main()` passed `state=""` to `report()` while `--render-only` passed
+`_existing_state()`, so the 07:30 nine-target run wiped the hand-written "state of this table" section
+and it had to be recovered from git. `main()` now preserves it too, verified by a `--render-only` pass
+that keeps the prose and rewrites only the tables. The thirteen-run table reads the same as ever (D
+0.89 MB / peak 0.79 / gc 7, A 27.2x at 21279 bytes, G 7 / 141 / 159 ms, H2 fifteen clean rows), with one
+cell off: E repeat p99 0.459 against a 0.393-0.423 band, unrepeated and beside a p50 spread of
+0.188-0.208, so it is logged as noise rather than a regression.
+

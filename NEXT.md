@@ -156,13 +156,16 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
     smaller batches trade A linearly. Do not reopen without a batch design that beats
     64 x dict. D74 ran the arena app under `-X dev -W error::ResourceWarning` in sweep, memory and
     http modes: exit 0, no warnings, so the transport's socket and the source-context reader are
-43. `tools/verify.sh` is now red only on conformance: 61 problems left, mypy 0 (D84), pytest green.
-    The list is dominated by comment tokens and docstrings, so it is a mechanical sweep, not a redesign:
-    `python3 tools/conformance.py` prints `file:line: reason`; fix one file at a time and re-run, so the
-    count only falls. Two entries are not comments and need thought first -
-    `_facade.request_events_enabled` missing from `__all__` (add it, then regenerate the reference docs)
-    and any `pragma: no cover` that a coverage run actually needs. Leave benchmarks/ alone only if every
-    other entry is done and the sweep is honestly reported as partial.
+43. `tools/verify.sh` should now be green on every stage (conformance 0/440 files, mypy 0/258, ruff
+    clean, pytest 900 passed). Read `/tmp/verify2.log` to confirm the whole chain rather than the parts;
+    if a stage regressed, fix the stage before anything else, and if it is green, update STATE.md's gate
+    line with the commit that proved it.
+44. The arena narrative only survives a run because `_existing_state()` now feeds `main()` as well as
+    `--render-only`. If a future edit to `report()` reorders sections, check a full run does not drop the
+    "state of this table" block: it is hand-written prose that no run can regenerate.
+45. `newrelic` is still skipped in the arena (collector redirect), so the field is eight targets measured
+    and nine named. Emulating its redirect is the only way to a nine-target table; otherwise say "eight
+    measured" whenever the table is quoted.
 42. Highest-value hygiene item, unclaimed by any earlier session: `tools/verify.sh` is red from before
     this branch (D83 - 62 conformance problems, 17 mypy errors, pytest already green at 900/55). A green
     gate is worth more than another score row: start with the mypy errors in `transport.py` (two
