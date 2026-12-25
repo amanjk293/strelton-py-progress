@@ -1899,3 +1899,11 @@ recorded in all three places, stays retryable, and stays out of `_DONE`; and `_f
 the recorded reason. Registry state is saved and restored in `finally` blocks so the tests do not depend on
 suite order (D105). Full suite 947 passed, 47 skipped; conformance file 10 passed, 22 skipped in the
 framework venv; secret scan 0 findings. SDK commit `57bc0073` pushed.
+
+**Gate.** The first draft of the new code failed the repo's own rules, which is exactly what they are for:
+conformance rejects every comment and docstring under `packages/`, ruff flags the capitalised `App` local,
+and mypy rejects the `robyn.App` None fallback. The fallback was for a module layout robyn no longer
+ships, so it is gone and the installer reads `robyn.Robyn` directly - if that ever fails, `_note_failure`
+now records it instead of silence, which is the whole point of this decision. Rationale that cannot live in
+the source lives here (D109/D110) and in `docs/guides/test-suite.md`. Gate after the fix: ruff clean, mypy
+259 files clean, conformance 443 files 0 problems, suite 947 passed / 47 skipped, commit `c1d568e7`.

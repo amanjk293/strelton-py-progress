@@ -8,7 +8,10 @@
   `X auto-instrumentation failed: <reason>` instead of a bare `failed`.
 - Failure stays non-fatal and retryable; success overwrites FAILED with INSTRUMENTED.
 - Tests: 2 new (fault injection into our own registry, state restored in `finally`). Suite 947 passed /
-  47 skipped; SDK commit `57bc0073` pushed; secret scan clean.
+  47 skipped; SDK commits `57bc0073` (feature) and `c1d568e7` (gate) pushed; secret scan clean.
+- Gate is green on this tree: ruff clean, mypy 259 files clean, conformance 443 files 0 problems. Note for
+  future edits: conformance rejects *all* comments and docstrings under `packages/`, so rationale goes in
+  DECISIONS/docs, not inline.
 - NEXT 18 probe queue updated: hug/robyn/reflex done (D109); `verify` confirmed already covered by
   `tests/test_verify.py` (7 tests) plus a live CLI run; only the live
   streamlit/gradio/dash/panel run remains.
