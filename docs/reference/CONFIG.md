@@ -39,5 +39,6 @@ Generated from `strelton.Config` by `tools/gen_reference.py`.
 | `breadcrumbs_logging` | `bool` | `True` | `STRELTON_BREADCRUMBS_LOGGING` | Capture logging breadcrumbs |
 | `breadcrumbs_http` | `bool` | `True` | `STRELTON_BREADCRUMBS_HTTP` | Capture HTTP breadcrumbs |
 | `breadcrumbs_db` | `bool` | `True` | `STRELTON_BREADCRUMBS_DB` | Capture database breadcrumbs |
+| `request_events` | `bool` | `False` | `STRELTON_REQUEST_EVENTS` |  |
 | `max_breadcrumbs` | `int` | `100` | `STRELTON_MAX_BREADCRUMBS` | Maximum stored breadcrumbs |
 | `connection` | `Optional[Connection]` | `None` | `STRELTON_DSN` or `STRELTON_KEY` | Parsed DSN connection |

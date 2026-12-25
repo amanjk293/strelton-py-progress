@@ -157,6 +157,49 @@ def test_django_native_signal(events):
     assert _errors(events) == []
 
 
+def _django_ready() -> None:
+    django = pytest.importorskip("django")
+    from django.conf import settings
+
+    if not settings.configured:
+        settings.configure(
+            DEBUG=False,
+            ALLOWED_HOSTS=["*"],
+            ROOT_URLCONF=__name__,
+            SECRET_KEY="test",
+            MIDDLEWARE=[],
+            INSTALLED_APPS=[],
+            DATABASES={
+                "default": {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"}
+            },
+        )
+        django.setup()
+
+
+def test_django_asgi_native_signal(events):
+    _django_ready()
+    from django.core.asgi import get_asgi_application
+    from django.http import Http404
+    from django.urls import path
+
+    def boom(request):
+        raise RuntimeError("boom")
+
+    def missing(request):
+        raise Http404("nope")
+
+    globals()["urlpatterns"] = [path("boom", boom), path("missing", missing)]
+    from strelton.integrations.frameworks import django_asgi_instrument
+
+    app = django_asgi_instrument(get_asgi_application(), handler=events.append, tracing=False)
+    assert _asgi(app, "/boom") == 500
+    assert len(_errors(events)) == 1
+    _assert_error_contract(events, "django", "/boom")
+    events.clear()
+    assert _asgi(app, "/missing") == 404
+    assert _errors(events) == []
+
+
 def test_flask_native_signal(events):
     pytest.importorskip("flask")
     from flask import Flask, abort

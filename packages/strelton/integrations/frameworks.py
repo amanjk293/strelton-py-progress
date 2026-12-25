@@ -987,6 +987,16 @@ def django_instrument(
     return WSGIMiddleware(app, handler=handler, framework="django", tracing=tracing)
 
 
+def django_asgi_instrument(
+    app: Any,
+    *,
+    handler: Optional[Callable[[dict[str, Any]], None]] = None,
+    tracing: Optional[bool] = None,
+) -> Any:
+    install_django()
+    return ASGIMiddleware(app, handler=handler, framework="django", tracing=tracing)
+
+
 def flask_instrument(
     app: Any,
     *,
@@ -1464,6 +1474,7 @@ __all__ = [
     "bottle_instrument",
     "cherrypy_instrument",
     "detect_framework",
+    "django_asgi_instrument",
     "django_instrument",
     "falcon_instrument",
     "fastapi_instrument",
