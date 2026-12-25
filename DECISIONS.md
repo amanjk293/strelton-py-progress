@@ -1256,3 +1256,14 @@ event does not); (e) queue and console breadcrumbs are masked (`{"api_token": "[
 `connecting with password=[Filtered]`). The remaining weak spot found and fixed this session was the
 span-attribute URL query (D80).
 
+D82. A django-asgi row in H2 (`efe38f48`). `get_asgi_application()` is wrapped separately from
+`get_wsgi_application()` (`frameworks_auto.py`), so the ASGI path had no row even though it is the
+Django 4+ deployment path. Behind the ASGI call the WSGI row's `got_request_exception` receiver gives
+the same template (`/orders/<str:order_id>`) because Django sends the signal on both handlers, so this
+is a coverage row rather than an SDK change. Two harness fixes were needed and are worth remembering:
+the receive channel must answer `http.request` once and then `http.disconnect` (Django asserts on a
+second `http.request`), and the disconnect must be delayed 50 ms, otherwise Django's
+`listen_for_disconnect` cancels the response and nothing is sent at all (the first attempt produced an
+AssertionError event with a `path` route instead of the template). H2 is now 15 rows / 14 frameworks;
+06:38 arena run: A 27.2x at 21255 bytes, H2 all clean.
+

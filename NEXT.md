@@ -156,6 +156,11 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
     smaller batches trade A linearly. Do not reopen without a batch design that beats
     64 x dict. D74 ran the arena app under `-X dev -W error::ResourceWarning` in sweep, memory and
     http modes: exit 0, no warnings, so the transport's socket and the source-context reader are
+41. D82 added the django-asgi row (H2 now 15 paths / 14 frameworks, all clean). The django ASGI probe
+    is a template for other dual-path frameworks: check `sanitize_statement`-style safe shapes before
+    adding a row, because a row that reports `path` instead of a template is a regression to the claim.
+    Next: an ASGI host with the middleware installed the way a deployment does it (`ASGI_APPLICATION`
+    plus a real server), then the E inline-path probe.
 40. D81 audited every self-emitted container (db statements sanitize to `?`, queue proxies carry
     attributes only, bodies are length-only, AI content passes through `_deliver`, breadcrumbs masked).
     G headroom measured: init is 88-100 ms and is ~85% imports, integration imports are 11 ms in total

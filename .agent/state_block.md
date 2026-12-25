@@ -1,11 +1,12 @@
 
 ## state of this table
 
-Eleven full nine-target runs on `redaction/platform-tokens` (`e8a70a7f`, one delivery worker by
+Twelve full nine-target runs on `redaction/platform-tokens` (`efe38f48`, one delivery worker by
 default) at 2026-12-24 13:59, 14:14, 14:35, 15:59, 16:19, 16:50, 17:08, 17:30, 17:50 and 2026-12-25
-05:44, 06:05 agree on D, A and G (D 0.84-0.89 MB, peak 0.75-0.78, gc 7/3; A 27.0-27.2x at
-21268-21370 bytes; G 5-6 / 136-140 / 154-158 ms) and E to 0.011 ms, so these rows are reproducible
-rather than lucky samples. The 17:50 unique p99 of 0.244 did not repeat (05:44: p50 0.122, spread
+05:44, 06:05, 06:38 agree on D, A and G (D 0.84-0.89 MB, peak 0.75-0.78, gc 7/3; A 27.0-27.2x at
+21255-21370 bytes; G 5-8 / 136-141 / 154-159 ms) and E to 0.011 ms, so these rows are reproducible
+rather than lucky samples. The 06:38 G spike (8 / 141 / 159) ran beside a concurrent test suite, which
+is why the band is wider than the 5-6 / 136-138 / 154-157 it had held for nine runs. The 17:50 unique p99 of 0.244 did not repeat (05:44: p50 0.122, spread
 0.121-0.124), so it was noise.
 
 Where strelton stands, per section:
@@ -43,8 +44,9 @@ Where strelton stands, per section:
 - H: four of eight produce an event with their own flask integration enabled; strelton and sentry
   carry all four fields, rollbar drops query, otel drops headers, elastic no context,
   bugsnag/honeybadger/ddtrace nothing.
-- H2: all fourteen auto-instrumented frameworks give one ValueError with full request context, a
-  route template, and no leaked token. Tornado and cherrypy have no rule table, so both templates
+- H2: all fifteen auto-instrumented framework paths give one ValueError with full request context, a
+  route template, and no leaked token (fourteen frameworks; django is driven twice, WSGI and ASGI,
+  because `get_asgi_application()` is wrapped separately, D82). Tornado and cherrypy have no rule table, so both templates
   are reconstructed: tornado's positional groups are named `{arg}`, `{arg2}` (`/orders/{arg}` instead
   of `([^/]+)`, D70), and cherrypy's segments are named after the handler parameters the dispatcher
   passed them to (`/orders/48213` -> `/orders/{order_id}`, D72).
