@@ -186,6 +186,14 @@ SQLite persists tenants, projects and audit; tenant export/delete, retention pur
 
 Queue memory: large pending events are stored as raw deflate frames once the queue reaches `queue_compact_after`. Tune with `queue_encoding`, `queue_compact_min_bytes` and `queue_wait_sample_limit`, and measure with `PYTHONPATH=packages python3 tools/bench_queue_memory.py`; evidence lives in `docs/benchmarks/queue-memory.json`. Envelope batches serialize each item once and reuse the body across retries. `close()` clears the isolation scope so attachments and request context do not leak into a later `init()`.
 
+Stage budgets, measured with `tools/bench_capture_stages.py` (`docs/benchmarks/capture-stages.json`):
+the caller pays 0.089 ms p50 / 0.163 ms p99 for a realistic 3.7 KB event, and the largest slice is JSON
+encoding at 0.037 ms, paid only when the queue passes `queue_compact_after=16` or the event passes
+`queue_compact_min_bytes=2048`; the worker pays 0.367 ms of redaction per event (92% of
+`_finalize_event`, ~234 nodes and ~211 `_key_is_sensitive` calls), so delivery tail latency under load
+is a worker-throughput problem, not a transport-queue problem, and the transport should not be tuned
+for it.
+
 Capture fast path: disabled dedupe skips fingerprint computation entirely, and redaction dispatches exact built-in types before falling back to `Mapping`/sequence checks. The benchmark gate measures p50 capture around 0.056-0.058 ms and 18-20k events/s on this host; keep redaction corpus tests green when changing that path.
 
 Asynchronous finalization (1.5.7): capture enqueues enriched events, and transport workers run redaction, event scrubbers, processors, `before_send` and handlers. Finalization runs once per event across retries; the transport strips the internal finalized marker before wire serialization. A scrubber or `before_send` that raises or returns a non-dict drops the event, matching 1.5.5. Processor exceptions skip that processor; handler exceptions do not drop the event. Spool and at-exit paths finalize before persisting. Hooks run on transport threads, so producer thread-locals and context variables are not available inside them; pass request context through event fields or `set_extra`. Test with `tests/test_finalization_semantics.py` and the finalizer tests in `tests/test_transport_reliability.py`.

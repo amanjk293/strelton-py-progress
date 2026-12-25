@@ -1,0 +1,151 @@
+{
+  "byte_ceiling_extra_p50_ms": 0.7311,
+  "caller_path_p50_sum_ms": 0.0177,
+  "captures": {
+    "byte_ceiling": {
+      "bytes_overflow": 1720,
+      "dropped": 0,
+      "max_ms": 2.1821,
+      "mean_ms": 0.7494,
+      "p50_ms": 0.8202,
+      "p95_ms": 1.0035,
+      "p99_ms": 1.2327,
+      "queue_depth_at_measure": 20,
+      "queue_max_bytes": 262144,
+      "queued_bytes": 262090,
+      "samples": 2000,
+      "spooled": 1720
+    },
+    "compacted": {
+      "bytes_overflow": 0,
+      "dropped": 0,
+      "max_ms": 1.6967,
+      "mean_ms": 0.1047,
+      "p50_ms": 0.0885,
+      "p95_ms": 0.1552,
+      "p99_ms": 0.2017,
+      "queue_depth_at_measure": 20,
+      "queue_max_bytes": 0,
+      "queued_bytes": 7579006,
+      "samples": 2000,
+      "spooled": 0
+    },
+    "defaults": {
+      "bytes_overflow": 0,
+      "dropped": 0,
+      "max_ms": 1.1866,
+      "mean_ms": 0.0954,
+      "p50_ms": 0.0891,
+      "p95_ms": 0.1189,
+      "p99_ms": 0.1626,
+      "queue_depth_at_measure": 20,
+      "queue_max_bytes": 0,
+      "queued_bytes": 7567238,
+      "samples": 2000,
+      "spooled": 0
+    },
+    "idle": {
+      "bytes_overflow": 0,
+      "dropped": 0,
+      "max_ms": 0.2405,
+      "mean_ms": 0.0935,
+      "p50_ms": 0.0845,
+      "p95_ms": 0.1517,
+      "p99_ms": 0.1717,
+      "queue_depth_at_measure": 5,
+      "queue_max_bytes": 0,
+      "queued_bytes": 7522914,
+      "samples": 2000,
+      "spooled": 0
+    }
+  },
+  "compacted_extra_p50_ms": -0.0006,
+  "count": 2000,
+  "default_capture_p50_ms": 0.0891,
+  "event_json_bytes": 3738,
+  "mode": "thread transport to a refused port, worker 1, queue 10000",
+  "schema": "strelton-capture-stages/1",
+  "stages": {
+    "breadcrumb": {
+      "max_ms": 0.1527,
+      "mean_ms": 0.0203,
+      "p50_ms": 0.0188,
+      "p95_ms": 0.0283,
+      "p99_ms": 0.0336,
+      "samples": 2000
+    },
+    "dedupe": {
+      "max_ms": 0.0284,
+      "mean_ms": 0.0088,
+      "p50_ms": 0.0082,
+      "p95_ms": 0.0128,
+      "p99_ms": 0.0163,
+      "samples": 2000
+    },
+    "encode_exact": {
+      "max_ms": 0.1453,
+      "mean_ms": 0.0541,
+      "p50_ms": 0.0519,
+      "p95_ms": 0.066,
+      "p99_ms": 0.0836,
+      "samples": 2000
+    },
+    "encode_passthrough": {
+      "max_ms": 0.0099,
+      "mean_ms": 0.0005,
+      "p50_ms": 0.0005,
+      "p95_ms": 0.0006,
+      "p99_ms": 0.0006,
+      "samples": 2000
+    },
+    "enrich": {
+      "max_ms": 0.0205,
+      "mean_ms": 0.0067,
+      "p50_ms": 0.0065,
+      "p95_ms": 0.007,
+      "p99_ms": 0.0109,
+      "samples": 2000
+    },
+    "filter": {
+      "max_ms": 0.0161,
+      "mean_ms": 0.0017,
+      "p50_ms": 0.0016,
+      "p95_ms": 0.0026,
+      "p99_ms": 0.0031,
+      "samples": 2000
+    },
+    "finalize_redaction": {
+      "max_ms": 0.6672,
+      "mean_ms": 0.3805,
+      "p50_ms": 0.3671,
+      "p95_ms": 0.4839,
+      "p99_ms": 0.588,
+      "samples": 2000
+    },
+    "json_dumps": {
+      "max_ms": 0.1353,
+      "mean_ms": 0.0378,
+      "p50_ms": 0.0369,
+      "p95_ms": 0.0445,
+      "p99_ms": 0.0549,
+      "samples": 2000
+    },
+    "snapshot_deep_30": {
+      "max_ms": 0.4213,
+      "mean_ms": 0.2196,
+      "p50_ms": 0.2082,
+      "p95_ms": 0.3079,
+      "p99_ms": 0.3307,
+      "samples": 2000
+    },
+    "snapshot_terminal": {
+      "max_ms": 0.0252,
+      "mean_ms": 0.0093,
+      "p50_ms": 0.0091,
+      "p95_ms": 0.0101,
+      "p99_ms": 0.0156,
+      "samples": 2000
+    }
+  },
+  "unattributed_p50_ms": 0.0714
+}

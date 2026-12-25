@@ -45,6 +45,44 @@ strelton.init(
   queued payload bytes, not the transient event dict. `queue_max_bytes=0`, the
   default, keeps count-based admission.
 
+## Where the time goes
+
+`tools/bench_capture_stages.py` times each stage on a realistic event (3.7 KB JSON: 20 breadcrumbs,
+tags, user, three-frame traceback). Numbers are `--count 2000` on this host; the JSON is in
+`docs/benchmarks/capture-stages.json`.
+
+| Stage | p50 | p99 |
+|---|---|---|
+| `exception_snapshot`, 3 frames | 0.009 ms | 0.016 ms |
+| `exception_snapshot`, 30 frames | 0.208 ms | 0.331 ms |
+| `_enrich` | 0.007 ms | 0.011 ms |
+| filter classify + prune | 0.002 ms | 0.003 ms |
+| dedupe fingerprint (window on) | 0.008 ms | 0.016 ms |
+| JSON encode, standalone | 0.037 ms | 0.055 ms |
+| queue payload, passthrough (under 2 KB or a shallow queue) | 0.0005 ms | 0.0006 ms |
+| queue payload, exact (`queue_max_bytes`) | 0.052 ms | 0.084 ms |
+| `capture_exception`, end to end | 0.089 ms | 0.163 ms |
+| `capture_exception`, `queue_max_bytes` on, spooling | 0.820 ms | 1.233 ms |
+| redaction, on the worker | 0.367 ms | 0.588 ms |
+
+Read it as two budgets. The caller pays about 0.09 ms for a realistic event, and the largest single
+slice is JSON encoding at 0.037 ms once the queue is deeper than `queue_compact_after` (16) or the
+event is over `queue_compact_min_bytes` (2048); a small event on a shallow queue skips that entirely
+and costs 0.0005 ms for the payload. No other caller stage dominates, so there is no cheap win hiding
+in the capture path.
+
+The worker pays 0.367 ms of redaction per event, 92% of `_finalize_event`, walking about 234 nodes and
+making about 211 `_key_is_sensitive` calls per event. One worker therefore tops out near 2,700
+events/s, which is what turns a slow receiver into a deep queue and a p99 tail. That is the number to
+attack for throughput, and it is why `workers` is the setting that moves delivery tail latency.
+
+Two costs are worth knowing before you turn a knob on. `queue_max_bytes` encodes and compresses every
+admission, which is 0.052 ms against 0.0005 ms, and once the ceiling is reached the overflow path
+spools to disk at 0.82 ms p50: a 2000-capture run held 262,090 of 262,144 bytes (about 320 queued
+events), spooled 1,720 and dropped none. Compression returns 3.7 KB to 0.8 KB, so the trade is 4.6x
+more events per byte of queue against that admission cost. A 30-frame traceback costs 23x a 3-frame
+one (0.208 vs 0.009 ms), so locals and deep recursion dominate the snapshot stage, not the queue.
+
 ## Tuning checklist
 
 1. Start with `profile="latency"` for request-serving processes.
