@@ -1,8 +1,8 @@
 # State block
 
-Gate: `bash tools/verify.sh` green at `ad9171f6` (2026-12-25 07:45) - secret-scan 0, items 173/173,
-conformance 0/440 files, ruff clean, mypy clean over 258 files, pytest 852 passed / 82 skipped
-(900/55 in the local venv), ultimate loop 3 cycles.
+Gate: `bash tools/verify.sh` green at `b2b3d3db` (2026-12-23) - secret-scan 0, items 173/173,
+conformance 0/440 files, ruff clean, mypy clean over 258 files, pytest 853 passed / 82 skipped,
+ultimate loop 3 cycles, exit 0.
 
 Scores: `/workspace/project/.agent/SCORES.md` is the single source for the arena narrative - thirteen
 nine-target runs, strelton first on E, A2 coverage complete with sentry, no secrets leaked, D 0.89 MB,
