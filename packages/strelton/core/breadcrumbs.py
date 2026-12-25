@@ -4,15 +4,18 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable
-from typing import Any, Optional
+from typing import Any, Optional, Protocol
 
-from .redaction import Redactor
 from .safe_value import sanitize
+
+
+class _Redacts(Protocol):
+    def redact(self, value: Any) -> Any: ...
 
 _DEFAULT_MAX = 100
 _LOCK = threading.RLock()
 _BUFFER: deque[dict[str, Any]] = deque(maxlen=_DEFAULT_MAX)
-_REDACTOR = Redactor()
+_REDACTOR: Optional[_Redacts] = None
 _LOGGING_ENABLED = True
 _HTTP_ENABLED = True
 _DB_ENABLED = True
@@ -20,10 +23,23 @@ _BEFORE_HOOK: Optional[Callable[..., Any]] = None
 _BEFORE_TIMEOUT = 0.0
 
 
+def _redactor_instance() -> _Redacts:
+    global _REDACTOR
+    redactor = _REDACTOR
+    if redactor is None:
+        from .redaction import Redactor
+
+        with _LOCK:
+            if _REDACTOR is None:
+                _REDACTOR = Redactor()
+            redactor = _REDACTOR
+    return redactor
+
+
 def configure_breadcrumbs(
     *,
     max_items: int = _DEFAULT_MAX,
-    redactor: Optional[Redactor] = None,
+    redactor: Optional[_Redacts] = None,
     logging: bool = True,
     http: bool = True,
     db: bool = True,
@@ -33,7 +49,7 @@ def configure_breadcrumbs(
     with _LOCK:
         kept = list(_BUFFER)[-limit:] if limit else []
         _BUFFER = deque(kept, maxlen=limit)
-        _REDACTOR = redactor or Redactor()
+        _REDACTOR = redactor
         _LOGGING_ENABLED = bool(logging)
         _HTTP_ENABLED = bool(http)
         _DB_ENABLED = bool(db)
@@ -69,7 +85,7 @@ def add_breadcrumb(
         }
         if data is not None:
             record["data"] = sanitize(data)
-        redacted = _REDACTOR.redact(record)
+        redacted = _redactor_instance().redact(record)
         if isinstance(redacted, dict):
             record = redacted
         hook = _BEFORE_HOOK

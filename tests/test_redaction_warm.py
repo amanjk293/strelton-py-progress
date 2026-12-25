@@ -1,15 +1,21 @@
-"""init() warms the structural-secret regex off the caller's thread.
+"""Redaction loads on first use, not during init.
 
-Compiling that pattern costs a couple of milliseconds of GIL. Paying it inside
-init is fine; paying it on first delivery is not, because it stalls whichever
-capture is in flight (it showed up as a 10 ms capture p99).
+The facade and the breadcrumb buffer each built a `Redactor` at import, and `init()` warmed the
+structural-secret alternation eagerly, so `strelton.core.redaction` - 27 ms of module plus its regex
+constants - sat on the init path. Both construction sites are lazy now: init leaves the module
+unimported and the first delivery pays the import once on the transport worker, never on the thread
+that captured.
 """
 
+import os
+import subprocess
+import sys
 import threading
 import time
+from pathlib import Path
 
 import strelton
-from strelton.core import redaction
+from strelton.core import breadcrumbs, redaction
 
 
 def _wait_for_compile(deadline_seconds: float = 2.0) -> bool:
@@ -21,18 +27,51 @@ def _wait_for_compile(deadline_seconds: float = 2.0) -> bool:
     return redaction._STRUCTURAL_SECRET is not None
 
 
-def test_init_compiles_the_structural_secret_without_blocking_capture():
-    redaction._STRUCTURAL_SECRET = None
-    redaction._WARMED = False
+def test_init_does_not_import_redaction(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    env = {**os.environ, "PYTHONPATH": f"{root}{os.pathsep}{root / 'packages'}"}
+    script = "\n".join(
+        (
+            "import sys",
+            "import strelton",
+            "strelton.init(dsn='http://bra_test_' + 'f' * 24 + '@127.0.0.1:9/1', dry_run=True)",
+            "print('redaction-loaded:', 'strelton.core.redaction' in sys.modules)",
+            "strelton.close(0.2)",
+        )
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        timeout=180,
+        env=env,
+        cwd=str(tmp_path),
+    )
+    assert result.returncode == 0, result.stderr[-2000:]
+    assert result.stdout.strip().splitlines()[-1] == "redaction-loaded: False"
 
-    started = time.perf_counter()
-    strelton.init(dsn="http://pub@strelton.invalid/1", dry_run=True)
-    init_ms = (time.perf_counter() - started) * 1000
+
+def test_breadcrumb_redactor_is_built_on_first_use():
+    breadcrumbs.configure_breadcrumbs(redactor=None)
+    assert breadcrumbs._REDACTOR is None
+    breadcrumbs.add_breadcrumb("navigation", message="hello")
+    assert breadcrumbs._REDACTOR is not None
+
+
+def test_state_redactor_builds_at_first_delivery():
+    delivered = threading.Event()
+    strelton.init(
+        dsn="http://bra_test_" + "f" * 24 + "@127.0.0.1:9/1",
+        handler=lambda event: delivered.set(),
+    )
     try:
-        assert _wait_for_compile()
-        assert init_ms < 500
+        state = strelton._facade._state
+        assert state.redactor._redactor is None
+        strelton.capture_message("hello")
+        assert delivered.wait(5)
+        assert state.redactor._redactor is not None
     finally:
-        strelton.close(0.1)
+        strelton.close(0.5)
 
 
 def test_warm_runs_at_most_once():

@@ -9,7 +9,6 @@ from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
 from strelton.core.import_hook import register_import_callback
-from strelton.core.redaction import redact
 from strelton.observability.tracing import start_span
 
 _AI_MARKER = "__strelton_ai__"
@@ -188,6 +187,8 @@ def _finish_reason(response: Any) -> Optional[str]:
 
 
 def _content(value: Any, limit: int) -> str:
+    from strelton.core.redaction import redact
+
     text = str(redact(str(value)))
     return text[:limit] + ("...[truncated]" if len(text) > limit else "")
 

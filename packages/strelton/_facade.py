@@ -30,7 +30,6 @@ from .core.dedupe import Deduplicator, event_fingerprint
 from .core.filters import ErrorFilter
 from .core.hooks import Hooks, install_hooks
 from .core.hooks import capture_message as message_snapshot
-from .core.redaction import Redactor
 from .core.safe_value import safe_text, sanitize
 from .core.scopes import (
     Scope,
@@ -52,6 +51,30 @@ if TYPE_CHECKING:
     from .ops.remote_config import RemoteConfig
 from .runtime.process import install_fork_handler, process_identity
 from .runtime.reloader import detect_reloader
+
+
+class _LazyRedactor:
+    def __init__(self, config: Config) -> None:
+        self._config = config
+        self._lock = threading.Lock()
+        self._redactor: Optional[Any] = None
+
+    def _build(self) -> Any:
+        redactor = self._redactor
+        if redactor is None:
+            with self._lock:
+                if self._redactor is None:
+                    from .core.redaction import Redactor
+
+                    self._redactor = Redactor.from_config(self._config)
+                redactor = self._redactor
+        return redactor
+
+    def redact(self, value: Any) -> Any:
+        return self._build().redact(value)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._build(), name)
 
 
 def _event_text(value: Any) -> str:
@@ -496,7 +519,7 @@ class _State:
         transport: Transport,
         hooks: Hooks,
         handler: Optional[Callable[[dict[str, Any]], None]],
-        redactor: Redactor,
+        redactor: Any,
         error_filter: ErrorFilter,
         deduplicator: Deduplicator,
         breadcrumb_handler: Optional[StreltonLoggingHandler] = None,
@@ -871,7 +894,7 @@ def _init_impl(
             _deliver(state, event, _priority(event))
 
     hooks = install_hooks(sink)
-    redactor = Redactor.from_config(config)
+    redactor = _LazyRedactor(config)
     configure_breadcrumbs(
         max_items=breadcrumb_limit,
         redactor=redactor,
@@ -2522,12 +2545,7 @@ def init(
     }
     _validate_init_options(validation, strict=False)
     _validate_init_options(validation, strict=True)
-    try:
-        from .core.redaction import warm_structural_secret
 
-        warm_structural_secret()
-    except Exception:
-        pass
     try:
         initialized = _init_impl(
             dsn,

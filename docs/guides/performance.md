@@ -87,6 +87,27 @@ events), spooled 1,720 and dropped none. Compression returns 3.7 KB to 0.8 KB, s
 more events per byte of queue against that admission cost. A 30-frame traceback costs 23x a 3-frame
 one (0.208 vs 0.009 ms), so locals and deep recursion dominate the snapshot stage, not the queue.
 
+## Startup cost
+
+`init()` is module import, not regexes. Measured on this host with the facade already importable,
+median of 11 fresh processes per column:
+
+| Stage | before | after |
+|---|---|---|
+| `init()` | 114.4 ms | 98.1 ms |
+| process start to first delivered event | 121.1 ms | 120.2 ms |
+
+The 16 ms came out of the init path, not out of the work, which is why the first-event row does not
+move. `strelton.core.redaction` - 27 ms of module plus its regex constants - used to load during init
+because the facade and the breadcrumb buffer each built a `Redactor` at import; both are lazy now and
+the module is imported by the first delivery instead. `tests/test_redaction_warm.py` pins that with a fresh-process assertion that
+`strelton.core.redaction` is absent from `sys.modules` after `init()`.
+
+What is left is import: 157 modules during init, `strelton._facade` alone 78 ms, the optional
+integration modules another 11 ms. Lazy imports move cost to first capture rather than removing it, so
+the next step is a per-module budget over `_facade`'s eager imports with the first-event number above
+as the guard.
+
 ## Tuning checklist
 
 1. Start with `profile="latency"` for request-serving processes.
