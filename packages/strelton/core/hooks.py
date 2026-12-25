@@ -3,8 +3,9 @@ from __future__ import annotations
 import contextlib
 import sys
 import threading
+import weakref
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, Optional, cast
 
 if TYPE_CHECKING:
     import asyncio
@@ -25,6 +26,9 @@ class Hooks:
         self._original_unraisable_hook: Optional[Callable[[Any], Any]] = None
         self._loop: Optional[Any] = None
         self._original_loop_handler: Optional[Callable[[Any, dict[str, Any]], Any]] = None
+        self._loop_handlers: weakref.WeakKeyDictionary[Any, Any] = weakref.WeakKeyDictionary()
+        self._loop_factory_wrapper: Optional[Callable[..., Any]] = None
+        self._patched_loop_modules: list[tuple[Any, Any]] = []
         self._excepthook_bound = self._excepthook
         self._threading_hook_bound = self._threading_hook
         self._unraisable_hook_bound = self._unraisable_hook
@@ -54,7 +58,36 @@ class Hooks:
                 self._loop = loop
                 self._original_loop_handler = loop.get_exception_handler()
                 loop.set_exception_handler(self._asyncio_handler_bound)
+            if asyncio_module is not None:
+                self._patch_new_loops(asyncio_module)
             self._installed = True
+
+    def _patch_new_loops(self, asyncio_module: Any) -> None:
+        events = getattr(asyncio_module, "events", None)
+        factory = getattr(events, "new_event_loop", None)
+        if events is None or not callable(factory):
+            return
+        if getattr(factory, "_strelton_hooks", None) is self:
+            return
+        handler = self._asyncio_handler_bound
+        remembered = self._loop_handlers
+        original = factory
+
+        def new_event_loop(*args: Any, **kwargs: Any) -> Any:
+            loop = original(*args, **kwargs)
+            with contextlib.suppress(Exception):
+                remembered[loop] = loop.get_exception_handler()
+                loop.set_exception_handler(handler)
+            return loop
+
+        cast(Any, new_event_loop)._strelton_hooks = self
+        patched: list[tuple[Any, Any]] = [(events, original)]
+        if getattr(asyncio_module, "new_event_loop", None) is original:
+            patched.append((asyncio_module, original))
+        for module, _ in patched:
+            module.new_event_loop = new_event_loop
+        self._loop_factory_wrapper = new_event_loop
+        self._patched_loop_modules = patched
 
     def uninstall(self) -> None:
         with self._lock:
@@ -79,6 +112,12 @@ class Hooks:
                 and loop.get_exception_handler() is self._asyncio_handler_bound
             ):
                 loop.set_exception_handler(self._original_loop_handler)
+            wrapper = self._loop_factory_wrapper
+            for module, original in self._patched_loop_modules:
+                if getattr(module, "new_event_loop", None) is wrapper:
+                    module.new_event_loop = original
+            self._loop_factory_wrapper = None
+            self._patched_loop_modules = []
             self._installed = False
 
     def _emit(self, exc: BaseException, mechanism: str, **extra: Any) -> None:
@@ -169,7 +208,7 @@ class Hooks:
                         "message": message,
                     }
                 )
-        original = self._original_loop_handler
+        original = self._loop_handlers.get(loop, self._original_loop_handler)
         if original is not None:
             original(loop, context)
         else:

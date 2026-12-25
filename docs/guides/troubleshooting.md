@@ -47,6 +47,15 @@ configuration in the environment.
 - Check that a fork or reloader is not starting a second transport.
 - Confirm the receiver is not retrying accepted requests.
 
+## Asyncio tasks after `init`
+
+Strelton attaches its handler to the loop that is running when `init` is called
+and to every loop created afterwards through `asyncio.new_event_loop` or
+`asyncio.run`, so an ASGI server or a worker that builds its loop later still
+reports unretrieved task errors. A loop that was already running in another
+thread when `init` ran is not touched; call `init` from inside that thread to
+cover it.
+
 ## Eventlet, gevent and green threads
 
 `python -m strelton doctor` reports a `green_runtime` block: the library that

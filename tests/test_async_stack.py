@@ -57,3 +57,43 @@ def test_asyncio_handler_marks_cancelled_tasks() -> None:
     asyncio.run(run())
     assert events[0]["cancelled"] is True
     assert events[0]["task"] == "cancelled-worker"
+
+
+def test_loop_created_after_install_reports_an_unretrieved_task_error() -> None:
+    import gc
+
+    events: list[dict] = []
+    hooks = Hooks(events.append)
+    hooks.install()
+    loop = asyncio.new_event_loop()
+    try:
+
+        async def boom() -> None:
+            raise ValueError("nobody awaited me")
+
+        task = loop.create_task(boom(), name="late-loop-worker")
+        loop.run_until_complete(asyncio.sleep(0.01))
+        assert task.done()
+        del task
+        gc.collect()
+        loop.run_until_complete(asyncio.sleep(0))
+    finally:
+        loop.close()
+        hooks.uninstall()
+    assert len(events) == 1
+    event = events[0]
+    assert event["mechanism"] == {"type": "asyncio", "handled": False}
+    assert event["task"] == "late-loop-worker"
+    assert event["type"] == "ValueError"
+    assert event["message"] == "Task exception was never retrieved"
+
+
+def test_uninstall_puts_the_event_loop_factory_back() -> None:
+    from asyncio import events as asyncio_events
+
+    original = asyncio_events.new_event_loop
+    hooks = Hooks(lambda event: None)
+    hooks.install()
+    assert asyncio_events.new_event_loop is not original
+    hooks.uninstall()
+    assert asyncio_events.new_event_loop is original
