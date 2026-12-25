@@ -75,6 +75,12 @@ G. ~~**G subsystem redesign**~~ PRICED AND CLOSED (D107). First event = 22 spawn
    load. **G is closed: do not reopen without new information.**
 
 ## Gap queue (user harm order)
+0. Auto-instrumentation audit (D112): every installed `frameworks_auto` root was checked with a
+   subprocess probe; seven were failing on `partially initialized module`. Next in this line: drive quart,
+   litestar, sanic, blacksheep and falcon through init-then-import-then-request the way
+   `tests/test_zero_config_auto.py` does for flask/fastapi/starlette, and consider the same probe for the
+   `*_auto` families (`messaging_auto`, `orchestration_auto`, `ai`) where nothing is installed here.
+
 1. ~~H — extra `type: request` event per HTTP request~~ DONE (e03824e7).
 2. ~~Phase 2 — wire rollbar, bugsnag, honeybadger, elastic, ddtrace, otel into the report~~ DONE:
    all seven decoded, 97 unique events each. newrelic parked as skipped.

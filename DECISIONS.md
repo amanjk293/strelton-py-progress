@@ -1948,3 +1948,44 @@ conformance 443 files 0 problems; ruff and mypy clean. SDK commit `fd859106` pus
 
 **Venv.** The four runtimes live in `/tmp/da` (streamlit 1.x, dash, gradio 6.34, panel) and are not dev
 dependencies; the probes were run by hand, so nothing in the gate depends on a server or a port.
+
+### D112 - auto-instrumentation fired on submodules, so init-before-import looked broken
+
+Next question after D110: are the *other* installers actually running? Method: a subprocess per installed
+integration - `init(dry_run=True)`, then `importlib.import_module(name)`, then read
+`registry.integration_status(name)`. Sixteen of the nineteen `frameworks_auto` roots are installed here.
+Result on the untouched tree: **seven came back FAILED**, all with the same shape -
+`ImportError: cannot import name 'Flask' from partially initialized module 'flask' (most likely due to a
+circular import)`, and the same for fastapi, quart, litestar, sanic, blacksheep, plus falcon's
+`RuntimeError: falcon is not ready`.
+
+Cause: `core/import_hook._CallbackLoader.exec_module` notifies **after each module executes**, and
+`frameworks_auto._on_import` took the root of any name. `import flask` executes `flask/globals.py`,
+`flask/json/provider.py`, ... first, so the installer for `flask` ran while `flask/__init__.py` was still
+half-executed and could not import `Flask` from it. Only the top-level name means "the package is ready".
+
+How bad was it? Capture did **not** break: a failed attempt is discarded from `_DONE`, so the retry when
+the root module finally notified succeeded. A/B on the same probe - before: `state=VERIFIED`,
+`failed={'flask': "ImportError: cannot import name 'Flask' ..."}`, after: `state=VERIFIED`, `failed={}`.
+So the harm was three-fold and none of it was silence: doctor's integrations block and `strelton verify
+--framework flask` reported a **false** `FAILED: partially initialized module` for a framework that
+instrumented and verified a moment later; every init-before-import paid a wasted failed attempt per
+framework with debug noise; and an installer that patches several classes before failing could leave a
+half-applied patch, because the retry's `_strelton_auto` guards would skip what the first attempt had
+already patched. The last one is the D109 shape (a patch that exists but does not run), so it is worth
+fixing even though today's installers happen to be single-shot.
+
+Fix, two lines of policy: `_on_import` returns unless `name` is the top-level module, and a successful
+attempt pops the root out of `_FAILED` so a stale record cannot outlive a working install.
+
+**Tests.** `test_submodule_import_does_not_run_an_installer_early` (a submodule notification must not call
+the installer and must not consume the `_DONE` slot), `test_success_after_a_failure_clears_the_failure_record`,
+and a new `tests/test_zero_config_auto.py` that runs flask, fastapi and starlette in subprocesses through
+the documented order - init, then import, then a request that raises - asserting a 500, exactly one captured
+`ValueError` carrying a `/boom` url, and `failed_installers() == {}`. That guard fails on the old code for
+flask and fastapi (starlette's installer happened to tolerate the partial import) and passes now. Suite 955
+passed / 47 skipped; conformance 443 files 0 problems; ruff and mypy clean. SDK commit `af2652b1` pushed.
+
+**Not verified here.** quart, litestar, sanic, blacksheep and falcon now reach DETECTED instead of FAILED but
+were not driven end to end in this pass - the zero-config guard covers the three with the widest user base,
+and H2's arena rows already cover all of them in import-before-init order.

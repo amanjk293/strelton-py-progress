@@ -1,5 +1,15 @@
 # STATE.md
 
+## Auto-instrumentation now waits for the top-level package (2026-12-25, D112)
+- Audited all 16 installed auto integrations with one subprocess each (init, import, read registry). Seven
+  came back FAILED with `partially initialized module` - the import hook notified on submodules, so
+  installers ran against a half-built package.
+- Capture recovered by retry, but doctor/verify reported a false FAILED after the framework worked. Fixed:
+  `_on_import` only reacts to the top-level name and a success clears the failure record.
+- New subprocess guard `tests/test_zero_config_auto.py` (flask/fastapi/starlette, init-then-import-then-
+  request); it fails on the old code for flask and fastapi. Suite 955 passed / 47 skipped; conformance
+  443/0; ruff + mypy clean; SDK commit `af2652b1` pushed.
+- Untested end to end this pass: quart, litestar, sanic, blacksheep, falcon (now DETECTED, not FAILED).
 ## Data-app decorators now capture (2026-12-25, D111)
 - Probed streamlit (AppTest script thread), a live dash server + callback POST, a live gradio 6.34 server +
   event API with an async handler, and a live panel/bokeh page GET. Before: every decorated render captured
