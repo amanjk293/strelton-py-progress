@@ -67,7 +67,7 @@ is a design task, not a one-line guard, and a wrong bound is worse than none.
 
 | Item | Status | Evidence |
 | --- | --- | --- |
-| asyncio unretrieved task errors | **PRESENT, WITH A GAP** | `core/hooks.py` installs `loop.set_exception_handler` and emits mechanism `asyncio`; tests in `tests/test_async_stack.py`. Gap: the handler is bound to the loop running at `install()`. A loop created later (uvicorn worker started after `init()`) is not instrumented. |
+| asyncio unretrieved task errors | **DONE** | `core/hooks.py` sets the handler on the running loop and on every loop created later, by wrapping `asyncio.events.new_event_loop` and `asyncio.new_event_loop` at `install()` and restoring both at `uninstall()`; each late loop keeps its own previous handler through a weak map, so delegation stays correct. `tests/test_async_stack.py` proves a task that nobody awaits on a loop created after `init` is reported, and that uninstall puts the factory back. Loops already running in another thread are still out of reach by design. |
 | RQ worker failures | **PRESENT** | `integrations/queues.py`; `tests/test_integrations_real.py::test_rq_real` (needs redis/fakeredis). |
 | Huey immediate mode | **PRESENT** | `integrations/queues.py`; real test gated on `huey`. Immediate mode specifically: not isolated by a test. |
 | APScheduler | **PRESENT** | `integrations/apscheduler.py` + real test. |
@@ -136,8 +136,9 @@ one matrix. Independent clean-agent rerun: not done.
    the only capture item verified absent.
 2. P2 byte ceiling: design first (size tracking strategy), then the xfail-style
    backlog test, then the guard.
-3. P4 asyncio: instrument loops created after `init()` (patch
-   `asyncio.events.new_event_loop` or install from the task factory).
+3. ~~P4 asyncio: instrument loops created after `init()`~~ DONE (D95): both
+   `asyncio.events.new_event_loop` and `asyncio.new_event_loop` are wrapped at
+   install and restored at uninstall.
 4. P5 dedupe: decide whether the count-preserving suppression becomes the
    default; it is implemented and off.
 5. P0: stage-timing profile of the p99 request path before touching the

@@ -1444,3 +1444,19 @@ and a half-working shutdown is worse than a loud, correct warning. Eventlet 0.41
 interpreter, so the tests for it run: `tests/test_green_runtime.py` drives real `eventlet.monkey_patch()`
 and `gevent.monkey.patch_all()` in subprocesses (skipped where the libraries are absent) and asserts the
 exact warning count, the facts and the doctor block.
+
+D95. Asyncio: patch the loop factory, not just the loop that happens to be running.
+The brief's remaining asyncio gap was real: `Hooks.install` bound the handler to `get_running_loop()`, so a
+uvicorn worker or a thread that called `asyncio.run` after `init` was never instrumented. Fixing it by
+patching `asyncio.events.new_event_loop` alone was not enough, and that is worth recording: `asyncio`
+does `from .events import *`, so `asyncio.new_event_loop` is a separate binding to the original function.
+The first attempt patched only `events.new_event_loop`, the test drove `asyncio.new_event_loop()`, the
+loop came back unpatched and the task error fell through to the default handler. `_patch_new_loops` now
+rebinds both when they refer to the same function, marks the wrapper with `_strelton_hooks` so a second
+`init` cannot wrap a wrapper, and `uninstall` restores only bindings that still point at our wrapper. Each
+late loop remembers its own previous handler in a `WeakKeyDictionary`, so `_asyncio_handler` delegates to
+the right thing per loop instead of the install-time loop's handler. Still out of reach, and documented in
+`docs/guides/troubleshooting.md`: a loop already running in a different thread before `init`, since the
+only honest fix there is to call `init` from that thread. No `asyncio` import is added on the init path -
+`_patch_new_loops` runs off `sys.modules.get("asyncio")`, so a WSGI app that never imports asyncio pays
+nothing.

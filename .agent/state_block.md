@@ -1,7 +1,7 @@
 # State block
 
-Gate: `bash tools/verify.sh` green at `b2b3d3db` (2026-12-23) - secret-scan 0, items 173/173,
-conformance 0/440 files, ruff clean, mypy clean over 258 files, pytest 853 passed / 82 skipped,
+Gate: `bash tools/verify.sh` green at `931c74ca` (2026-12-23) - secret-scan 0, items 173/173,
+conformance 0/441 files, ruff clean, mypy clean over 259 files, pytest 857 passed / 85 skipped,
 ultimate loop 3 cycles, exit 0.
 
 Scores: `/workspace/project/.agent/SCORES.md` is the single source for the arena narrative - thirteen
@@ -30,3 +30,6 @@ gitignored, used per invocation (D93).
 Green runtimes (2026-12-23): eventlet/gevent are detected in `runtime/green.py`; only "threads green, sockets
 blocking" is warned about, because only that case stalls the hub. `stats()` and `doctor` carry the facts, and
 the eventlet `AttributeError` in `stats()` is fixed (D94).
+
+Asyncio late loops (2026-12-23, D95): loops created after `init` are instrumented through a wrapped
+`new_event_loop`; both bindings patched, uninstall restores, per-loop handlers in a weak map.

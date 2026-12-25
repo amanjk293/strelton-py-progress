@@ -767,3 +767,10 @@ blocking (the worker stalls the hub). The unsafe case now warns once with the fi
 `stats()` and `doctor`. Found and fixed a real defect on the way: `stats()` crashed with `AttributeError`
 under eventlet because it reached for `PriorityQueue.mutex`, which eventlet's queue does not have (D94).
 Six green-runtime tests, three of which run real eventlet/gevent in subprocesses.
+
+2026-12-23 (asyncio late loops, brief gap C): `Hooks.install` now wraps the event-loop factory, so loops
+created after `init` get the exception handler. Both `asyncio.events.new_event_loop` and
+`asyncio.new_event_loop` are rebound because asyncio's star import leaves two independent names; the first
+attempt patched one and silently missed (D95). Uninstall restores only our wrapper, and per-loop previous
+handlers live in a weak map. Two tests: a task nobody awaits on a post-`init` loop is reported, and the
+factory comes back on uninstall. 907 passed, 58 skipped.
