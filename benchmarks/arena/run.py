@@ -418,6 +418,7 @@ PARITY_FRAMEWORKS = (
     "starlette",
     "fastapi",
     "django",
+    "django-asgi",
     "bottle",
     "cherrypy",
     "falcon",
@@ -859,7 +860,10 @@ NOTES: tuple[str, ...] = (
     "gave the SDK no matched rule to report. tornado and cherrypy have no rule table at all: the "
     "first reports the matched regex with its groups named after nothing, so the SDK names "
     "positional groups `{arg}`/`{arg2}`; the second dispatches over an object tree, so the SDK "
-    "rebuilds the template from the handler it called and the segments it passed as arguments.",
+    "rebuilds the template from the handler it called and the segments it passed as arguments. "
+    "django-asgi drives the same view through `get_asgi_application()`, a separate code path from "
+    "the WSGI row: the probe feeds the ASGI scope by hand and ends the body with a delayed "
+    "`http.disconnect`, because Django drops a response whose client disappears first.",
     "E rollbar ~50 ms per capture is rollbar's own request pacing "
     "(api.request_timeout/50 ms interval), not capture CPU cost.",
     "G `import ms` is a cold `import` of the SDK entry module and `first event ms` is process "

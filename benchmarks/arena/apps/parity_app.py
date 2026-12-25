@@ -1,5 +1,8 @@
 """Request-context parity probe for strelton across the frameworks it auto-instruments.
 
+Django is driven twice, once through get_wsgi_application() and once through
+get_asgi_application(), because the two deployment paths are instrumented separately.
+
 Needs flask, starlette, fastapi and django in the running interpreter. bottle,
 cherrypy, falcon, pyramid, aiohttp and tornado are covered when installed (the
 runner reports anything missing as "not installed"). The native-server probes
@@ -155,9 +158,19 @@ def _drive(app: Any) -> Any:
             "server": ("parity.local", 80),
         }
         sent: dict[str, Any] = {}
+        body_sent = False
 
         async def receive() -> dict[str, Any]:
-            return {"type": "http.request", "body": b"", "more_body": False}
+            # Django's ASGI handler asserts on a second `http.request` after the body, so the
+            # stream has to end the way a real server ends it.
+            nonlocal body_sent
+            if not body_sent:
+                body_sent = True
+                return {"type": "http.request", "body": b"", "more_body": False}
+            # A disconnect before the response is queued makes Django drop the response, which
+            # is what a real client does not do.
+            await asyncio.sleep(0.05)
+            return {"type": "http.disconnect"}
 
         async def send(message: dict[str, Any]) -> None:
             sent.setdefault("status", message.get("status"))
@@ -320,8 +333,7 @@ def _tornado() -> Any:
     return asyncio.run(drive())
 
 
-def _django() -> Any:
-    """Drive the real deployment path: get_wsgi_application() behind a WSGI call."""
+def _django_setup() -> None:
     from django.conf import settings
 
     if not settings.configured:
@@ -340,9 +352,22 @@ def _django() -> Any:
 
     urlpatterns.append(path("orders/<str:order_id>", _django_view))
     django.setup()
+
+
+def _django() -> Any:
+    """Drive the real deployment path: get_wsgi_application() behind a WSGI call."""
+    _django_setup()
     from django.core.wsgi import get_wsgi_application
 
     return _wsgi_call(get_wsgi_application())
+
+
+def _django_asgi() -> Any:
+    """The same view behind get_asgi_application(), the Django 4+ deployment path."""
+    _django_setup()
+    from django.core.asgi import get_asgi_application
+
+    return _drive(get_asgi_application())
 
 
 urlpatterns: list[Any] = []
@@ -357,6 +382,7 @@ RUNNERS: dict[str, Callable[[], Any]] = {
     "fastapi": lambda: _drive(_fastapi()),
     "starlette": lambda: _drive(_starlette()),
     "django": _django,
+    "django-asgi": _django_asgi,
     "bottle": _bottle,
     "cherrypy": _cherrypy,
     "falcon": _falcon,
