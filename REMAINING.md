@@ -82,7 +82,7 @@ is a design task, not a one-line guard, and a wrong bound is worse than none.
 
 | Item | Status | Evidence |
 | --- | --- | --- |
-| De-duplicate identical repeated errors, keep a count | **OFF BY DEFAULT** | `core/dedupe.py` exists with `DedupeResult`, `get_dedupe_stats`, `clear_dedupe`; `dedupe_window` defaults to `0.0`, i.e. suppression off. Turning it on is a one-option change, but the brief's default behaviour does not happen. |
+| De-duplicate identical repeated errors, keep a count | **DECIDED: OFF BY DEFAULT** | `core/dedupe.py` with `DedupeResult`, `get_dedupe_stats`, `clear_dedupe`; `dedupe_window=1.0` collapses 120 identical captures to 1 delivered event. Measured across the field (`benchmarks/arena/dedupe.py` -> `docs/benchmarks/dedupe-defaults.json`): sentry, rollbar, bugsnag, honeybadger and strelton each deliver 120/120 identical repeats, so no competitor suppresses by default and the default stays `0.0` (D97). elastic/ddtrace/otel deliver only the 20 warmup captures in that harness regardless of iteration count, so they are excluded with a stated reason rather than counted as dedupe. |
 | Reject or warn on an invalid plan value | **OPEN** | Unknown `init()` options warn (and raise under `strict=True`), but a bad value inside a known option is not validated as "invalid plan" in any code path found. |
 | Source context lines in frames, redacted and cached | **PRESENT** | Frames carry source context; redaction applies to locals/messages. Cache behaviour not measured. |
 | Grouping test set: false merges and false splits | **PARTIAL** | Grouping tests exist; no labelled false-merge/false-split corpus found. |

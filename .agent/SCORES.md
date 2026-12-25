@@ -4,6 +4,15 @@ generated 2026-12-25 07:30:26 by `python -m benchmarks.arena.run`
 
 pins: blinker 1.9.0, bugsnag 4.9.2, bytecode 0.19.3, certifi 2026.11.20, charset-normalizer 3.5.3, click 8.5.1, ddtrace 4.18.0, ddtrace-internal 0.3.0, ecs-logging 2.3.0, elastic-apm 6.26.3, envier 0.6.1, flask 3.1.0, googleapis-common-protos 1.76.0, honeybadger 1.3.0, idna 3.22, itsdangerous 2.2.0, jinja2 3.1.6, legacy-cgi 2.6.4, markupsafe 3.0.4, newrelic 14.5.0, opentelemetry-api 1.46.2, opentelemetry-exporter-http-transport 0.67b2, opentelemetry-exporter-otlp-common 0.67b2, opentelemetry-exporter-otlp-proto-common 1.46.2, opentelemetry-exporter-otlp-proto-http 1.46.2, opentelemetry-instrumentation 0.67b2, opentelemetry-instrumentation-flask 0.67b2, opentelemetry-instrumentation-wsgi 0.67b2, opentelemetry-proto 1.46.2, opentelemetry-sdk 1.46.2, opentelemetry-semantic-conventions 0.67b2, opentelemetry-util-http 0.67b2, packaging 26.4, protobuf 7.37.1, psutil 7.2.2, requests 2.34.2, rollbar 1.5.0, sentry-sdk 3.1.0, six 1.17.0, typing_extensions 4.16.0, urllib3 2.8.1, webob 1.8.11, werkzeug 3.1.9, wrapt 2.5.2
 
+## queue byte ceiling (not an arena column)
+
+`queue_max_bytes` is off by default, so no cell in the table moves. Its isolated measurement lives in
+`docs/benchmarks/queue-memory.json` (schema `strelton-queue-memory/2`, produced by
+`tools/bench_queue_memory.py --count 400`): 200 realistic error events, worker pinned so admission is
+what is measured - count mode retains 9,031 KB (45.2 KB/event), byte mode with a 256 KiB ceiling
+retains 386 KB (3.3 KB/event), 118 queued and 82 spooled to disk. 23x lower resident queue footprint
+for the same 200 events, at one encoded-size comparison per event.
+
 ## state of this table
 
 Thirteen full nine-target runs on `redaction/platform-tokens` (`efe38f48` through `da576626`, one

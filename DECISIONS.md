@@ -1460,3 +1460,69 @@ the right thing per loop instead of the install-time loop's handler. Still out o
 only honest fix there is to call `init` from that thread. No `asyncio` import is added on the init path -
 `_patch_new_loops` runs off `sys.modules.get("asyncio")`, so a WSGI app that never imports asyncio pays
 nothing.
+D96. P2 byte ceiling: exact bytes at admission, and the handoff queue cannot be the spill target.
+`queue_max_bytes` bounds the queue by payload bytes. The hard part is that admission only sees a dict,
+while delivery serialises. The first draft estimated dict size from an EWMA of observed JSON sizes
+(`_event_json_bytes`, seeded at 1024); that made the ceiling meaningless for cold queues and let 400
+events of 2 KB sit under a 64 KB ceiling because the estimate was still near the seed. The fix is
+`_encode_queue_payload(..., exact=True)`, used only when `queue_max_bytes > 0`: the event is serialised
+at admission and stored as `b"\x00"+raw` or `b"\x01"+zlib` (whichever is smaller), so `len(payload)` is
+the real queued size. Accounting lives in `_queue_encoded_bytes`/`_queue_encoded_items`, incremented in
+`_track_queue_payload` and released in `_untrack_queue_payload`, which is called from the single decode
+funnel `_decode_queue_payload` and from `_drop_oldest`; `_queued_json_bytes` reconciles to zero whenever
+`qsize()` is zero, so a `purge()` or a full drain cannot leak the counter. Second finding: the generic
+overflow path hands events to `_spool_handoff`, an in-memory queue sized by `spool_max_events`, which
+would happily absorb 400 rejected events and defeat the whole ceiling. The byte-ceiling branch therefore
+spools straight to disk with `_spool_event` (memory-flat, correct) and only falls back to `queue_policy`
+when no `queue_dir` is configured. Default `0` keeps count-based admission untouched, and
+`stats()` gained `queue_max_bytes`, `queued_bytes`, `queued_bytes_overflow` and `event_json_bytes` so the
+decision is observable. Tests: `tests/test_queue_bytes.py` (7 cases), including a test that pins the
+worker by holding `_batch_lock` so admission is measured, not raced.
+Measured, `tools/bench_queue_memory.py` (schema `strelton-queue-memory/2`), 200 realistic error events
+(47.9 KB JSON, 1.88 KB compressed each), worker pinned with `_batch_lock` so admission is what gets
+measured: count mode (`queue_max_bytes=0`) retains 9,031 KB, 45.2 KB per event; byte mode
+(`queue_max_bytes=262144`) retains 386 KB total, 3.3 KB per event, with `queued_bytes` 261 KB under a
+262 KB ceiling, 118 queued and 82 spooled to disk. That is a 23x lower resident queue footprint for the
+same 200 events. The 11.7 MB transient peak in the same run is the benchmark holding all 200 input
+dicts alive, not the queue; a real caller drops each dict as it returns.
+D97. Dedupe stays off by default, because the field is off and the option already works.
+The brief asked for identical repeated errors to be de-duplicated with a kept count. The code has done
+that since `core/dedupe.py` landed; only the default was open, and "decide, do not silently flip" is the
+rule. So I measured the field instead of arguing. `benchmarks/arena/dedupe.py` spawns the arena's own
+`perf` mode - the same plant ValueError captured 120 times (20 warmup + 100 timed) - against a collector,
+then decodes what arrived. sentry 120/120, rollbar 120/120, bugsnag 120/120, honeybadger 120/120,
+strelton 120/120. strelton with `dedupe_window=1.0` delivers 1/120. Nothing in the field suppresses
+client-side by default, so switching the default on would make a retry storm show one event where every
+other SDK shows 120, and the "count" would live in an extra field the receiver may not render. That is a
+silent data difference in exchange for wire savings nobody asked for; the escape hatch is one option and
+now documented in `docs/guides/troubleshooting.md`. Recorded in `docs/benchmarks/dedupe-defaults.json`.
+Worth stating plainly: elastic, ddtrace and otel deliver exactly 20/120 in this harness at iterations=30
+and iterations=130 alike, i.e. only the warmup batch, which is their own buffering/agent semantics under
+`perf` mode, not dedupe (dedupe would deliver 1). They are excluded from the conclusion with that reason
+rather than counted either way. The harness itself needed two small changes to be honest: the arena
+adapter forwards `dedupe_window` and `cli_app` reads `ARENA_DEDUPE_WINDOW`, both defaulting to 0 so no
+existing arena row moves.
+D98. The p99 tail is redaction-bound on the worker, not the transport, so the transport stays alone.
+The brief's P0 item said: profile the p99 path before touching the transport. `tools/bench_capture_stages.py`
+times each stage on one realistic event (3.7 KB JSON, 20 breadcrumbs, tags, user, 3-frame traceback), 2000
+samples per stage, and records `docs/benchmarks/capture-stages.json`. Caller path, p50 / p99 in ms:
+snapshot 0.009 / 0.016, enrich 0.007 / 0.011, filter 0.002 / 0.003, dedupe fingerprint 0.008 / 0.016, JSON
+encode 0.037 / 0.055, queue payload passthrough 0.0005, end-to-end 0.089 / 0.163. JSON encoding is the
+largest caller slice and it only appears once the queue passes `queue_compact_after=16` or the event passes
+`queue_compact_min_bytes=2048`; nothing else dominates, so there is no cheap win in the capture path and the
+transport's admission is not where the p99 goes. The worker is another story: redaction costs 0.367 / 0.588
+per event, 92% of `_finalize_event`, ~234 nodes walked and ~211 `_key_is_sensitive` calls per event (that
+call does a `fullmatch`, a `search`, an `isidentifier` and a `replace`). One worker therefore tops out near
+2,700 events/s, which is exactly what turns a slow receiver into a deep queue and a p99 tail. Conclusion: do
+not touch the transport for the p99; the lever today is `workers`, and the next engineering target is
+redaction cost.
+Side measurements worth keeping. A 30-frame traceback costs 0.208 ms against 0.009 ms for three frames, 23x,
+so locals and recursion depth own the snapshot stage. `queue_max_bytes` costs 0.052 ms per admission against
+0.0005 ms passthrough, and once the ceiling is reached the overflow path spools to disk at 0.82 ms p50: a
+2000-capture run held 262,090 of 262,144 bytes (about 320 events queued), spooled 1,720, dropped 0, so D96's
+exact bound holds under pressure. Compression is 3.7 KB to 0.8 KB, 4.6x the events per byte for that
+admission cost.
+Correction to my own first pass: the capture rows initially read 0.041 ms because the capture session had no
+breadcrumbs, i.e. a ~700-byte event that never reaches `queue_compact_min_bytes`. The realistic 3.7 KB event
+is where the JSON cost shows up. The bench now adds the same context to that session, and the number quoted
+above is the corrected one.

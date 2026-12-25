@@ -1,5 +1,57 @@
 # STATE.md
 
+## p99 stage profile (2026-12-23)
+- D98: profiled instead of guessing. `tools/bench_capture_stages.py` (new) times every stage of one
+  realistic 3.7 KB event, 2000 samples each, and writes `docs/benchmarks/capture-stages.json`.
+  Caller path 0.089 ms p50 / 0.163 p99: snapshot 0.009, enrich 0.007, filter 0.002, dedupe
+  fingerprint 0.008, JSON encode 0.037 (the largest slice, only once the queue passes
+  `queue_compact_after` or the event passes 2048 bytes), payload passthrough 0.0005.
+  Worker redaction 0.367 ms p50 / 0.588 p99, 92% of `_finalize_event`, ~234 nodes and ~211
+  `_key_is_sensitive` calls per event; one worker tops out near 2,700 events/s.
+- Therefore the p99 tail is worker throughput, not the transport queue: transport untouched, `workers`
+  is the lever until redaction gets cheaper.
+- Side numbers: 30-frame traceback 0.208 ms vs 0.009 ms for three frames; `queue_max_bytes` 0.052 ms
+  per admission and 0.82 ms p50 while spooling, with a 2000-capture run holding 262,090 of 262,144
+  bytes, 1,720 spooled, 0 dropped.
+- Corrected mid-flight: the first capture rows read 0.041 ms because that session carried no
+  breadcrumbs (~700 B) and never reached `queue_compact_min_bytes`. Bench now seeds context there.
+- `docs/guides/performance.md` gained the measured "Where the time goes" table; AGENTS.md records the
+  stage budgets so nobody tunes the transport for this again.
+- Gate green after the change: ruff clean (259 files), refs current, drifts 173/173, conformance 443
+  files/0 problems, pytest 866 passed / 85 skipped, ultimate loop 3/3 (seeds 20261213-20261215).
+  Committed `00e700fa`, pushed to `fork` (origin pointed at the upstream repo and returns 403, so
+  pushes go to `fork` = amanjk293/strelton-py-progress).
+
+## Dedupe default decided (2026-12-23)
+- D97: `dedupe_window` stays `0.0`. Measured with a new arena probe (`benchmarks/arena/dedupe.py`,
+  120 identical captures through the arena's own `perf` mode): sentry, rollbar, bugsnag, honeybadger
+  and strelton each deliver 120/120; strelton with `dedupe_window=1.0` delivers 1/120. No competitor
+  suppresses client-side by default, so flipping the default would make retry storms under-count
+  against every other dashboard. Evidence: `docs/benchmarks/dedupe-defaults.json`.
+- elastic, ddtrace and otel deliver only the 20 warmup captures in that harness at 30 and 130
+  iterations alike - their buffering under `perf` mode, not dedupe - so they are excluded with the
+  reason written down instead of counted as suppression.
+- Harness changes are opt-in: the arena adapter forwards `dedupe_window` and `cli_app` reads
+  `ARENA_DEDUPE_WINDOW`, both defaulting to 0, so no existing arena row moves.
+
+## Byte ceiling shipped (2026-12-23)
+- P2/C18 is done (D96, commit `f68929f9`, pushed to `redaction/platform-tokens`):
+  `queue_max_bytes` bounds the queue by payload bytes. Admission serialises the event
+  when the ceiling is on (`b"\x00"+raw` or `b"\x01"+zlib`), so `len(payload)` is exact;
+  accounting is `_queue_encoded_bytes`/`_queue_encoded_items` with one untrack point in
+  `_decode_queue_payload` and one in `_drop_oldest`, reconciled to zero when `qsize()` is 0.
+  Overflow spills to disk via `_spool_event`, not the in-memory handoff queue, which would
+  have absorbed the overflow and made the ceiling cosmetic.
+- Measured (`tools/bench_queue_memory.py`, schema `strelton-queue-memory/2`, 200 realistic
+  error events, worker pinned with `_batch_lock`): count mode retains 9,031 KB (45.2 KB/event),
+  byte mode with a 256 KiB ceiling retains 386 KB (3.3 KB/event) - 23x less resident memory,
+  with 118 events queued and 82 spooled.
+- Gate green after the change: `bash tools/verify.sh` - items 173/173, conformance 441 files
+  0 problems, rows 54/53 covered, ruff clean, mypy 0 issues (259 files), pytest 866 passed /
+  85 skipped, ultimate loop 3 cycles.
+- `stats()` now reports `queue_max_bytes`, `queued_bytes`, `queued_bytes_overflow` and
+  `event_json_bytes`; `init(queue_max_bytes=...)` and `STRELTON_QUEUE_MAX_BYTES` both work.
+
 ## What this is
 Strelton: a Python error-monitoring SDK, built to be compared honestly against
 sentry-sdk on a measured scorecard.

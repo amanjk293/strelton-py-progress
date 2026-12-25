@@ -15,16 +15,38 @@ A. ~~**eventlet**~~ DONE (D94): `runtime/green.py` detects the patch, separates 
    `AttributeError` under eventlet. **A2 (open):** route the worker through `eventlet.tpool` /
    `gevent` threadpool so the unsafe case delivers without stalling the hub; needs a greenlet
    adapter with a `close()` that cannot hang.
-B. **P2 byte ceiling** — design first: events enter the queue as raw dicts and are serialised only
-   when the queue is deep, so size is unknown at admission. Needs a size-tracking decision, then the
-   backlog test, then the guard.
+B. ~~**P2 byte ceiling**~~ DONE (D96): `queue_max_bytes` encodes at admission when set, so
+   `len(payload)` is exact; the guard spills to disk (`_spool_event`) instead of the in-memory
+   handoff queue, and `stats()` reports `queue_max_bytes`, `queued_bytes`,
+   `queued_bytes_overflow`, `event_json_bytes`. Tests in `tests/test_queue_bytes.py`.
 C. ~~**asyncio loops created after `init()`**~~ DONE (D95): `install` wraps both
    `asyncio.events.new_event_loop` and `asyncio.new_event_loop`, uninstall restores them, and each
    late loop keeps its own previous handler in a weak map. Remaining limit, documented: a loop
    already running in another thread before `init`.
-D. **dedupe on by default?** — implemented (`core/dedupe.py`) and `dedupe_window=0.0` turns it off;
-   the brief's default behaviour does not happen. Decide, do not silently flip.
-E. **p99 tail (P0)** — no stage-timing profile exists; profile before touching the transport.
+D. ~~**dedupe on by default?**~~ DECIDED (D97): stays off. Measured across the field with
+   `benchmarks/arena/dedupe.py`: sentry, rollbar, bugsnag, honeybadger and strelton each deliver
+   120/120 identical repeats; `dedupe_window=1.0` delivers 1/120. Evidence in
+   `docs/benchmarks/dedupe-defaults.json`.
+E. ~~**p99 tail (P0)**~~ PROFILED (D98): `tools/bench_capture_stages.py` ->
+   `docs/benchmarks/capture-stages.json`. Caller path is 0.041 ms p50 / 0.110 p99 with no stage
+   above a quarter of it; the worker pays 0.360 ms of redaction per event (92% of `_finalize_event`,
+   ~234 nodes and ~211 `_key_is_sensitive` calls), which caps one worker near 2,700 events/s and is
+   what turns a slow receiver into a p99 tail. Transport untouched, per the evidence.
+E2. **Redaction throughput** — the one measured lever left, and it needs a rule audit, not a patch.
+   Measured inside `_finalize_event`: 112 `_string_value` calls per event at 1.35 us each = 0.151 ms
+   of the 0.367 ms; `_redact_entropy` is never reached on this event (0 calls), so the cost is the
+   ~30 substring tests and regex attempts in the `_string_value` chain plus `_walk`'s per-node
+   overhead over 234 nodes. The key-sensitivity cache already exists (`_key_cache`, keyed on the raw
+   key), so that idea is spent. The promising shape is one conservative prefilter: strings whose
+   characters cannot begin any rule and that contain none of the ~12 keyword anchors return early.
+   Doing that safely means auditing every rule in `redaction.py` first, which is a design task, not
+   a heartbeat patch. Do the audit, write the prefilter, and prove it with the corpus tests plus a
+   differential run over a large real event set, not by eyeballing the chain.
+E3. ~~**Loose end**~~ RESOLVED (same sitings as D98): `stats()['queue_depth']` is `_queue.qsize()`,
+   and the encoder's compact path does fire past `queue_compact_after=16`. The flat capture p50 was
+   an artifact: that session carried no breadcrumbs, so the ~700 B event never passed
+   `queue_compact_min_bytes=2048`. Instrumenting the encoder showed 500/500 byte payloads for a
+   3.7 KB event at depth 20-40 and 489/500 at depth 5 (the loop itself pushes depth past 16).
 
 ## Gap queue (user harm order)
 1. ~~H — extra `type: request` event per HTTP request~~ DONE (e03824e7).
