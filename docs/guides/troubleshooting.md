@@ -41,6 +41,12 @@ in that case; pass `strict=True` to get the exception instead.
 4. Check `sample_rate` and the active profile.
 5. Check `before_send`; returning `None` drops the event by design.
 6. Check the receiver's response code and the SDK's `rejected` counter.
+7. `tracing=True` alone keeps the documented default `traces_sample_rate` of `0.1`, so nine of
+   ten traces are dropped by design. Use `traces_sample_rate=1.0` while reproducing a missing
+   span; a request that is not sampled produces no span and no error.
+8. A span with no parent transaction is never exported. That is why the data-app decorators
+   (`streamlit_app`, `gradio_app`, `dash_app`, `panel_app`) start a transaction when nothing is
+   being traced, and why a hand-rolled `start_span` outside a transaction captures nothing.
 
 ## Sparse traffic is slow
 

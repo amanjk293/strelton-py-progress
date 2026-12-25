@@ -5,7 +5,22 @@ import inspect
 import time
 from typing import Any, Callable, Optional
 
-from strelton.observability.tracing import start_span
+from strelton.observability.tracing import current_span, start_span, start_transaction
+
+
+def _start(kind: str, app_name: str) -> Any:
+    name = f"data_app {kind} {app_name}"
+    if current_span() is None:
+        return start_transaction(name, op="data_app")
+    return start_span(name, op="data_app")
+
+
+def _report(error: BaseException, parented: bool) -> None:
+    if parented:
+        return
+    from strelton import capture_exception
+
+    capture_exception(error)
 
 
 def instrument_data_app(
@@ -36,7 +51,8 @@ def instrument_data_app(
             @functools.wraps(func)
             async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
                 started = time.perf_counter()
-                span = start_span(f"data_app {kind} {app_name}", op="data_app")
+                parented = current_span() is not None
+                span = _start(kind, app_name)
                 with span:
                     span.set_attribute("data_app.kind", kind)
                     span.set_attribute("data_app.name", app_name)
@@ -45,6 +61,7 @@ def instrument_data_app(
                     except Exception as exc:
                         span.set_status("error", type(exc).__name__)
                         emit(started, exc)
+                        _report(exc, parented)
                         raise
                     emit(started)
                     return result
@@ -54,7 +71,8 @@ def instrument_data_app(
         @functools.wraps(func)
         def wrapper(*args: Any, **kwargs: Any) -> Any:
             started = time.perf_counter()
-            span = start_span(f"data_app {kind} {app_name}", op="data_app")
+            parented = current_span() is not None
+            span = _start(kind, app_name)
             with span:
                 span.set_attribute("data_app.kind", kind)
                 span.set_attribute("data_app.name", app_name)
@@ -63,6 +81,7 @@ def instrument_data_app(
                 except Exception as exc:
                     span.set_status("error", type(exc).__name__)
                     emit(started, exc)
+                    _report(exc, parented)
                     raise
                 emit(started)
                 return result

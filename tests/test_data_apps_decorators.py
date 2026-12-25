@@ -72,3 +72,79 @@ def test_sync_app_keeps_return_value_and_attributes(spans):
     assert events[0]["app"] == "render"
     span = next(span for span in spans if span.get("op") == "data_app")
     assert span["attributes"]["data_app.kind"] == "panel"
+
+
+@pytest.fixture()
+def delivered():
+    import strelton
+
+    events: list[dict] = []
+    assert strelton.init(
+        dsn="https://bra_test_ffffffffffffffffffffffff@localhost/1",
+        dry_run=True,
+        handler=events.append,
+        tracing=True,
+        traces_sample_rate=1.0,
+        environment="test",
+        release="test",
+    )
+    try:
+        yield events
+    finally:
+        strelton.close(1.0)
+        configure_tracing(False)
+
+
+def _renders(events):
+    return [event for event in events if event.get("op") == "data_app"]
+
+
+def test_bare_render_reaches_the_transport_without_a_handler(delivered):
+    import strelton
+
+    @streamlit_app()
+    def page():
+        raise RuntimeError("streamlit boom")
+
+    with pytest.raises(RuntimeError):
+        page()
+    strelton.flush(5.0)
+    spans = _renders(delivered)
+    assert [span["status"] for span in spans] == ["error"]
+    assert spans[0]["name"] == "data_app streamlit page"
+    assert any(event.get("type") == "RuntimeError" for event in delivered)
+
+
+def test_bare_async_render_reaches_the_transport(delivered):
+    import strelton
+
+    @gradio_app("handler")
+    async def handler():
+        raise RuntimeError("gradio boom")
+
+    with pytest.raises(RuntimeError):
+        asyncio.run(handler())
+    strelton.flush(5.0)
+    spans = _renders(delivered)
+    assert [span["status"] for span in spans] == ["error"]
+    error_types = [event.get("type") for event in delivered]
+    assert "RuntimeError" in error_types
+
+
+def test_render_inside_a_traced_request_is_a_child_span_and_not_reported_twice(delivered):
+    import strelton
+    from strelton.observability.tracing import start_transaction
+
+    @panel_app()
+    def page():
+        raise RuntimeError("panel boom")
+
+    with start_transaction("GET /render", op="http.server"), pytest.raises(RuntimeError):
+        page()
+    strelton.flush(5.0)
+    spans = _renders(delivered)
+    assert [span["status"] for span in spans] == ["error"]
+    assert spans[0]["parent_span_id"] == next(
+        span["span_id"] for span in delivered if span.get("op") == "http.server"
+    )
+    assert not any(event.get("type") == "RuntimeError" for event in delivered)
