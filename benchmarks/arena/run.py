@@ -1207,7 +1207,7 @@ def main(argv: list[str]) -> int:
             setup,
             frameworks,
             memory,
-            state="",
+            state=_existing_state(),
             generated=generated_at,
         )
     )
