@@ -674,7 +674,9 @@ def decode_otel(records: list[dict[str, Any]], python: Any = None) -> list[dict[
     wire_bytes = sum(record["wire_bytes"] for record in records)
     events: list[dict[str, Any]] = []
     for span in spans:
-        exceptions = span.get("exceptions") or [{"type": None, "message": span.get("status"), "stacktrace": ""}]
+        exceptions = span.get("exceptions") or [
+            {"type": None, "message": span.get("status"), "stacktrace": ""}
+        ]
         resource = span.get("resource") or {}
         frames = _ddtrace_frames(exceptions[0].get("stacktrace") or "")[:MAX_FRAMES]
         events.append(

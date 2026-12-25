@@ -20,7 +20,7 @@ class CeleryError(ValueError):
 
 
 _SIGNAL_CONNECTED = False
-_OWNER: dict[str, "CeleryInstrumentation"] = {}
+_OWNER: dict[str, CeleryInstrumentation] = {}
 _OWNER_LOCK = threading.Lock()
 
 

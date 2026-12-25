@@ -110,7 +110,7 @@ def perf(adapter: Any, iterations: int) -> None:
 
 
 def _rss_kb() -> int:
-    with open("/proc/self/statm", "r") as handle:
+    with open("/proc/self/statm") as handle:
         return int(handle.read().split()[1]) * (os.sysconf("SC_PAGE_SIZE") // 1024)
 
 

@@ -33,9 +33,9 @@ def test_the_message_matches_the_object_walk_for_common_exceptions() -> None:
 
 
 def test_an_exception_with_a_hostile_args_property_still_reports() -> None:
-    class Hostile(Exception):
+    class HostileError(Exception):
         @property
         def args(self) -> Any:
             raise RuntimeError("unreadable")
 
-    assert _safe_type_and_message(Hostile(), DEFAULT_POLICY) == _reference(Hostile())
+    assert _safe_type_and_message(HostileError(), DEFAULT_POLICY) == _reference(HostileError())

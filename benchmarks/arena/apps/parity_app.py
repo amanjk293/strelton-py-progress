@@ -268,13 +268,12 @@ def _aiohttp() -> Any:
         port = site._server.sockets[0].getsockname()[1]
         captured: dict[str, Any] = {}
         try:
-            async with aiohttp.ClientSession() as session:
-                async with session.get(
-                    f"http://127.0.0.1:{port}{PATH}?{QUERY.decode()}",
-                    headers=CLIENT_HEADERS,
-                ) as response:
-                    captured["status"] = response.status
-                    captured["bytes"] = len(await response.read())
+            async with aiohttp.ClientSession() as session, session.get(
+                f"http://127.0.0.1:{port}{PATH}?{QUERY.decode()}",
+                headers=CLIENT_HEADERS,
+            ) as response:
+                captured["status"] = response.status
+                captured["bytes"] = len(await response.read())
         finally:
             await runner.cleanup()
         return captured
@@ -331,7 +330,6 @@ def _django_setup() -> None:
             INSTALLED_APPS=[],
         )
     import django
-
     from django.urls import path
 
     urlpatterns.append(path("orders/<str:order_id>", _django_view))

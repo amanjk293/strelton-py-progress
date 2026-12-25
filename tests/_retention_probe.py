@@ -50,11 +50,11 @@ def ids_in(value: object) -> set[int]:
 def main() -> None:
     server = ThreadingHTTPServer(("127.0.0.1", 0), Recorder)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    dsn = "http://bra_test_%s@127.0.0.1:%d/1" % ("f" * 24, server.server_address[1])
+    dsn = f"http://bra_test_{'f' * 24}@127.0.0.1:{server.server_address[1]}/1"
     strelton.init(dsn=dsn, environment="retention", release="retention@1.0", mode="thread")
     for index in range(300):
         try:
-            raise ValueError("retention probe %d" % index)
+            raise ValueError(f"retention probe {index}")
         except ValueError as exc:
             strelton.capture_exception(exc)
     flushed = strelton.flush(10.0)

@@ -240,4 +240,5 @@ def test_idle_workers_do_not_retain_delivered_events(tmp_path):
     report = json.loads(result.stdout.strip().splitlines()[-1])
     assert report["flushed"] is True
     assert report["delivered"] > 0
-    assert report["retained"] <= 8, f"{report['retained']} captured events stay reachable while idle"
+    retained = report["retained"]
+    assert retained <= 8, f"{retained} captured events stay reachable while idle"

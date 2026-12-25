@@ -31,7 +31,10 @@ strelton.init(
     default_integrations=False,
 )
 
-report = {"imported_at_init": "http.client" in sys.modules, "patched_at_init": "http.client" in tracing._instrumented}
+report = {
+    "imported_at_init": "http.client" in sys.modules,
+    "patched_at_init": "http.client" in tracing._instrumented,
+}
 if mode == "late":
     import http.client  # noqa: F401
 
@@ -90,7 +93,15 @@ for thread in threads:
     thread.start()
 for thread in threads:
     thread.join(30)
-print(json.dumps({"errors": errors, "alive": [t.is_alive() for t in threads], "patched": "http.client" in tracing._instrumented}))
+print(
+    json.dumps(
+        {
+            "errors": errors,
+            "alive": [t.is_alive() for t in threads],
+            "patched": "http.client" in tracing._instrumented,
+        }
+    )
+)
 """
 
 

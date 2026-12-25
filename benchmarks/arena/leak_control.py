@@ -26,11 +26,11 @@ def disabled_query_redaction() -> Iterator[None]:
 
 
 def main(argv: list[str]) -> int:
-    _, _, framework = (argv + ["", "", "blacksheep"])[:3]
+    _, _, framework = [*argv, "", "", "blacksheep"][:3]
     with disabled_query_redaction():
-        from benchmarks.arena.apps import parity_app
-
         import os
+
+        from benchmarks.arena.apps import parity_app
 
         os.environ.setdefault("ARENA_FRAMEWORK", framework)
         return parity_app.main(argv)

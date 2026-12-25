@@ -87,7 +87,10 @@ SDK_SPECS: dict[str, dict[str, Any]] = {
         "decoder": "newrelic",
         "module": "newrelic",
         "dist": "newrelic",
-        "skip": "agent resolves its collector through New Relic's API redirect; local handshake not emulated",
+        "skip": (
+            "agent resolves its collector through New Relic's API redirect; "
+            "local handshake not emulated"
+        ),
     },
     "otel": {
         "pip": [
@@ -369,9 +372,9 @@ print(json.dumps(sizes))
 
 def measure_import_ms(python: Path, module: str, samples: int = 3) -> Optional[float]:
     code = (
-        "import time;t=time.perf_counter();import {module};"
+        f"import time;t=time.perf_counter();import {module};"
         "print((time.perf_counter()-t)*1000.0)"
-    ).format(module=module)
+    )
     values: list[float] = []
     for _ in range(samples):
         out = _run_command_capture([str(python), "-c", code])
@@ -466,7 +469,7 @@ def run_http_frameworks(
             continue
         with arena_collector.collect() as collector:
             try:
-                code, stdout, stderr = spawn_app(
+                code, _stdout, stderr = spawn_app(
                     "strelton",
                     python,
                     "single",
@@ -909,7 +912,8 @@ def report(
     lines.append("## A. capture (planted failures)")
     lines.append("")
     lines.append(
-        "| sdk | captured | unique events | wire bytes (compressed) | json bytes | ratio | exit | error |"
+        "| sdk | captured | unique events | wire bytes (compressed) | json bytes | ratio "
+        "| exit | error |"
     )
     lines.append("| --- | --- | --- | --- | --- | --- | --- | --- |")
     for result in results:
@@ -1037,7 +1041,8 @@ def report(
     lines.append("## G. setup cost (cold install footprint, time to first event)")
     lines.append("")
     lines.append(
-        "| sdk | import ms | first event ms | process ms | sdk MB | deps MB | dists | exit | error |"
+        "| sdk | import ms | first event ms | process ms | sdk MB | deps MB | dists | exit "
+        "| error |"
     )
     lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
     for sdk, info in setup.items():
@@ -1072,7 +1077,10 @@ def report(
     lines.append("")
     lines.append("## H2. request context parity across strelton's auto-instrumented frameworks")
     lines.append("")
-    lines.append("| framework | events | types | request events | url | method | headers | query | route | secret | exit | error |")
+    lines.append(
+        "| framework | events | types | request events | url | method | headers | query | route "
+        "| secret | exit | error |"
+    )
     lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
     for framework, info in frameworks.items():
         if not info or "exit_code" not in info:

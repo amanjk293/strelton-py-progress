@@ -20,8 +20,8 @@ from .web import (
     ASGIMiddleware,
     WSGIMiddleware,
     _emit_event,
-    _route_from_scope,
     _request_details,
+    _route_from_scope,
     _should_emit,
     report_exception,
     request_context,
@@ -500,7 +500,7 @@ def _replace_plain_groups(template: str) -> str:
             index += 1
             continue
         counter += 1
-        parts.append("{arg}" if counter == 1 else "{arg%d}" % counter)
+        parts.append("{arg}" if counter == 1 else f"{{arg{counter}}}")
         index = end + 1
         while index < length and template[index] in "+*?":
             index += 1
@@ -692,7 +692,7 @@ def _cherrypy_route(request: Any, route: str) -> str:
     tail = segments[len(segments) - len(args) :]
     if [str(arg) for arg in args] != tail:
         return route
-    segments[len(segments) - len(args) :] = ["{%s}" % name for name in named[: len(args)]]
+    segments[len(segments) - len(args) :] = [f"{{{name}}}" for name in named[: len(args)]]
     return "/".join(segments)
 
 

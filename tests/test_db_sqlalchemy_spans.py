@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 
 sqlalchemy = pytest.importorskip("sqlalchemy")
+from sqlalchemy import exc as sa_exc  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 
 
@@ -35,9 +36,11 @@ def test_span_names_the_dialect_and_scrubs_literals(engine, spans):
     from strelton.observability.tracing import start_transaction
 
     spans.clear()
-    with start_transaction("GET /orders", op="http.server") as request:
-        with engine.connect() as conn:
-            conn.execute(text("select * from orders where id = 42 and secret = 'hunter2'"))
+    with (
+        start_transaction("GET /orders", op="http.server") as request,
+        engine.connect() as conn,
+    ):
+        conn.execute(text("select * from orders where id = 42 and secret = 'hunter2'"))
     span = _db_spans(spans)[0]
     assert span["name"] == "SELECT sqlite"
     assert "None" not in span["name"]
@@ -52,10 +55,12 @@ def test_failed_query_reports_an_error_span(engine, spans):
     from strelton.observability.tracing import start_transaction
 
     spans.clear()
-    with start_transaction("GET /orders", op="http.server") as request:
-        with engine.connect() as conn:
-            with pytest.raises(Exception):
-                conn.execute(text("select * from missing_table"))
+    with (
+        start_transaction("GET /orders", op="http.server") as request,
+        engine.connect() as conn,
+        pytest.raises(sa_exc.OperationalError),
+    ):
+        conn.execute(text("select * from missing_table"))
     db_spans = _db_spans(spans)
     assert len(db_spans) == 1
     assert db_spans[0]["status"] == "error"
@@ -73,11 +78,10 @@ def test_timing_state_lives_on_the_execution_context(engine, spans):
 
     sqlalchemy.event.listen(engine, "before_cursor_execute", capture, insert=True)
     try:
-        with start_transaction("GET /orders", op="http.server"):
-            with engine.connect() as conn:
-                for _ in range(3):
-                    with pytest.raises(Exception):
-                        conn.execute(text("select * from missing_table"))
+        with start_transaction("GET /orders", op="http.server"), engine.connect() as conn:
+            for _ in range(3):
+                with pytest.raises(sa_exc.OperationalError):
+                    conn.execute(text("select * from missing_table"))
     finally:
         sqlalchemy.event.remove(engine, "before_cursor_execute", capture)
     assert seen

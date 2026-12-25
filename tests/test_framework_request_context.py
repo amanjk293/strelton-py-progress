@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -111,7 +111,7 @@ class _MountRelativeRequest:
     scheme = "http"
     content_length = 0
     content_type = ""
-    headers = {"Host": "parity.local"}
+    headers: ClassVar[dict[str, str]] = {"Host": "parity.local"}
 
     def __iter__(self) -> Any:
         return iter(self.headers.items())
@@ -149,7 +149,7 @@ class _UrlObjectRequest:
     scheme = "http"
     content_length = 0
     content_type = ""
-    headers = {"Host": "127.0.0.1:8080"}
+    headers: ClassVar[dict[str, str]] = {"Host": "127.0.0.1:8080"}
 
 
 class _HostOnlyRequest:
@@ -161,7 +161,7 @@ class _HostOnlyRequest:
     host = "parity.local"
     content_length = 0
     content_type = ""
-    headers = {"Host": "parity.local", "X-Forwarded-Proto": "https"}
+    headers: ClassVar[dict[str, str]] = {"Host": "parity.local", "X-Forwarded-Proto": "https"}
 
     def __iter__(self) -> Any:
         return iter(self.headers.items())
@@ -273,7 +273,7 @@ def test_tornado_route_recovers_template_from_matched_rule():
         matcher = Matcher()
 
     class Router:
-        rules = [Rule()]
+        rules: ClassVar[list[Rule]] = [Rule()]
 
     class Handler:
         request = Request()
@@ -325,7 +325,7 @@ def test_tornado_route_names_positional_groups():
         matcher = Matcher()
 
     class Router:
-        rules = [Rule()]
+        rules: ClassVar[list[Rule]] = [Rule()]
 
     class Handler:
         request = Request()
@@ -359,7 +359,7 @@ def test_headers_decodes_byte_pairs():
     from strelton.integrations.frameworks import _headers
 
     class Request:
-        headers = {"items": None}
+        headers: ClassVar[dict[str, Any]] = {"items": None}
 
         def __init__(self) -> None:
             self.headers = self

@@ -7,7 +7,7 @@ import functools
 import inspect
 import time
 import uuid
-from collections.abc import Awaitable, Callable, Mapping, Iterator
+from collections.abc import Awaitable, Callable, Iterator, Mapping
 from typing import Any, Optional
 
 from strelton.core.scopes import isolation
