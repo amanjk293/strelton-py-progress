@@ -565,6 +565,9 @@ def test_cherrypy_tool(events):
 
 
 def test_hug_exception_handler(events):
+    from strelton.integrations import frameworks_auto
+
+    frameworks_auto._DISABLED.add("hug")  # this test covers the explicit instrumentation
     hug = pytest.importorskip("hug")
 
     from strelton.integrations.frameworks import hug_instrument
@@ -585,6 +588,9 @@ def test_hug_exception_handler(events):
 
 
 def test_robyn_exception_handler(events):
+    from strelton.integrations import frameworks_auto
+
+    frameworks_auto._DISABLED.add("robyn")  # this test covers the explicit instrumentation
     pytest.importorskip("robyn")
     httpx = pytest.importorskip("httpx")
     import socket
@@ -595,7 +601,7 @@ def test_robyn_exception_handler(events):
 
     from strelton.integrations.frameworks import robyn_instrument
 
-    app = robyn.Robyn(__file__)
+    app = robyn.Robyn("robyn_auto_probe")
 
     @app.get("/boom")
     async def boom(request):
@@ -622,6 +628,10 @@ def test_robyn_exception_handler(events):
 
 
 def test_reflex_api_transformer(events):
+    from strelton.integrations import frameworks_auto
+
+    # explicit instrumentation under test, and the inner starlette app must not report too
+    frameworks_auto._DISABLED.update({"reflex", "starlette"})
     pytest.importorskip("reflex")
     pytest.importorskip("starlette")
     import reflex
@@ -835,3 +845,166 @@ def test_tornado_auto_hook(events):
     assert asyncio.run(run()) == 500
     assert len(_errors(events)) == 1
     _assert_error_contract(events, "tornado", "/boom")
+
+
+def test_hug_auto_instrumentation(events):
+    pytest.importorskip("hug")
+    import hug
+
+    from strelton.integrations import frameworks_auto
+
+    frameworks_auto._INSTALLERS["hug"]()
+    # hug.API is a metaclass singleton, so the patch lands on the metaclass __call__; patching
+    # API.__init__ is undone by the rest of hug's own import.
+    assert getattr(type(hug.API).__call__, "_strelton_auto", False)
+    frameworks_auto._INSTALLERS["hug"]()
+    assert getattr(type(hug.API).__call__, "_strelton_auto", False)
+
+    api = hug.API("auto")
+    router = hug.route.API(api)
+
+    @router.get("/boom")
+    def boom():
+        raise RuntimeError("boom")
+
+    assert _wsgi(api.http.server(), "/boom") == 500
+    _assert_error_contract(events, "hug", "/boom")
+
+
+def _run_child(script: str) -> None:
+    """Run a scenario in a fresh interpreter.
+
+    robyn.start() spawns a process pool and reflex allows one App per process, so a second
+    server in the same pytest process aborts the whole run (observed as "Fatal Python
+    error: Aborted" from robyn/processpool.py).
+    """
+    import subprocess
+    import sys
+
+    completed = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        env={"PYTHONPATH": "packages:.", "PATH": "/usr/bin:/bin:/usr/local/bin"},
+    )
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+
+
+_ROBYN_AUTO_SCRIPT = """
+import socket, threading, time
+import strelton
+
+events = []
+strelton.init(
+    dsn="https://bra_test_""" + "f" * 24 + """@localhost/1",
+    dry_run=True,
+    handler=events.append,
+    tracing=False,
+    environment="test",
+    release="test",
+)
+import robyn
+from strelton.integrations import frameworks_auto
+
+assert getattr(robyn.Robyn.start, "_strelton_auto", False), "robyn not auto-instrumented"
+app = robyn.Robyn("robyn_auto_probe")
+
+@app.get("/boom")
+async def boom(request):
+    raise RuntimeError("boom")
+
+sock = socket.socket()
+sock.bind(("127.0.0.1", 0))
+port = sock.getsockname()[1]
+sock.close()
+threading.Thread(target=lambda: app.start(host="127.0.0.1", port=port), daemon=True).start()
+import httpx
+
+response = None
+for _ in range(50):
+    try:
+        response = httpx.get("http://127.0.0.1:%d/boom" % port, timeout=2)
+        break
+    except Exception:
+        time.sleep(0.2)
+assert response is not None and response.status_code == 500, response
+errors = [e for e in events if e.get("framework") == "robyn"]
+assert len(errors) == 1, errors
+event = errors[0]
+assert event["method"] == "GET" and event["status"] == 500, event
+assert event["route"] == "/boom" and event["transaction"] == "GET /boom", event
+assert event["request"]["path"] == "/boom", event
+print("OK")
+"""
+
+_REFLEX_AUTO_SCRIPT = """
+import asyncio
+import strelton
+
+events = []
+strelton.init(
+    dsn="https://bra_test_""" + "f" * 24 + """@localhost/1",
+    dry_run=True,
+    handler=events.append,
+    tracing=False,
+    environment="test",
+    release="test",
+)
+import reflex
+from strelton.integrations import frameworks_auto
+
+assert getattr(reflex.app.App.__init__, "_strelton_auto", False), "reflex not auto-instrumented"
+from starlette.applications import Starlette
+from starlette.responses import PlainTextResponse
+from starlette.routing import Route
+
+async def boom(request):
+    raise RuntimeError("boom")
+
+async def missing(request):
+    return PlainTextResponse("nope", status_code=404)
+
+inner = Starlette(routes=[Route("/boom", boom), Route("/missing", missing)])
+asgi = reflex.App().api_transformer(inner)
+
+scope = {"type": "http", "method": "GET", "path": "/boom", "raw_path": b"/boom",
+         "query_string": b"", "headers": [], "scheme": "http", "server": ("test", 80),
+         "client": ("127.0.0.1", 1), "http_version": "1.1"}
+
+async def call(scope):
+    messages = []
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message):
+        messages.append(message)
+
+    try:
+        await asgi(scope, receive, send)
+    except RuntimeError:
+        messages.append({"type": "http.response.start", "status": 500, "headers": []})
+    return messages
+
+messages = asyncio.run(call(dict(scope)))
+status = [m for m in messages if m["type"] == "http.response.start"][0]["status"]
+assert status == 500, status
+errors = [e for e in events if e.get("framework") == "reflex"]
+assert len(errors) == 1, errors
+event = errors[0]
+assert event["route"] == "/boom" and event["transaction"] == "GET /boom", event
+assert event["request"]["path"] == "/boom", event
+print("OK")
+"""
+
+
+def test_robyn_auto_instrumentation():
+    pytest.importorskip("robyn")
+    pytest.importorskip("httpx")
+    _run_child(_ROBYN_AUTO_SCRIPT)
+
+
+def test_reflex_auto_instrumentation():
+    pytest.importorskip("reflex")
+    pytest.importorskip("starlette")
+    _run_child(_REFLEX_AUTO_SCRIPT)

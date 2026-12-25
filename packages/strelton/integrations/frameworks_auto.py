@@ -180,6 +180,17 @@ def _install_sqlalchemy() -> None:
     install_sqlalchemy()
 
 
+_INSTALLING = threading.local()
+
+
+def _begin_install() -> bool:
+    """True when this thread is not already inside an installer."""
+    if getattr(_INSTALLING, "depth", 0):
+        return False
+    _INSTALLING.depth = 1
+    return True
+
+
 def _patch_init(cls: Any, installer: Any) -> None:
     original = cls.__init__
     if getattr(original, "_strelton_auto", False):
@@ -289,18 +300,50 @@ def _install_hug() -> None:
 
     from .frameworks import install_hug
 
-    _patch_init(hug.API, install_hug)
+    meta = type(hug.API)
+    original = meta.__call__
+    if getattr(original, "_strelton_auto", False):
+        return
+
+    @functools.wraps(original)
+    def _call(cls: Any, *args: Any, **kwargs: Any) -> Any:
+        instance = original(cls, *args, **kwargs)
+        # install_hug builds a second hug.API through hug.route.API, which would re-enter
+        # this wrapper and install again, forever.
+        if _begin_install():
+            try:
+                install_hug(instance)
+            finally:
+                _INSTALLING.depth = 0
+        return instance
+
+    _call._strelton_auto = True
+    meta.__call__ = _call
 
 
 def _install_robyn() -> None:
-    from robyn.app import App
+    import robyn
 
     from .frameworks import robyn_instrument
 
-    _patch_init(
-        App,
-        lambda app: robyn_instrument(app, handler=_HANDLER, tracing=_TRACING, auto=True),
-    )
+    App = getattr(robyn, "Robyn", None)
+    if App is None:  # robyn < 0.60 exposed the class only as robyn.app.App
+        from robyn.app import App
+
+    # install_robyn walks app.router.routes and wraps each handler, so it has to run once the
+    # routes exist. Patching App.__init__ instrumented nothing and the exception handler it
+    # registered had no request context, which showed up as an error event with no method.
+    original_start = App.start
+    if getattr(original_start, "_strelton_auto", False):
+        return
+
+    @functools.wraps(original_start)
+    def _start(self: Any, *args: Any, **kwargs: Any) -> Any:
+        robyn_instrument(self, handler=_HANDLER, tracing=_TRACING, auto=True)
+        return original_start(self, *args, **kwargs)
+
+    _start._strelton_auto = True
+    App.start = _start
 
 
 def _install_reflex() -> None:

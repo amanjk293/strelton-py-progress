@@ -39,6 +39,22 @@ $ PYTHONPATH=packages:. uv run --with pytest --with tornado --with falcon \
 4 passed, 25 deselected in 0.34s
 ```
 
+hug, robyn and reflex were probed on 2026-12-25 with hug 2.7.0, robyn 0.88.0, reflex 0.12.1.post1 and
+httpx 0.29.0 installed:
+
+```
+$ PYTHONPATH=packages:. <venv>/bin/python -m pytest tests/test_framework_error_conformance.py \
+    -q -k "hug or robyn or reflex"
+6 passed, 26 deselected
+```
+
+Six, not three: each of the three now has an explicit-instrumentation test and an
+auto-instrumentation test. The auto tests were added because the auto path was dead code - hug's patch
+was silently undone by hug's own import and robyn's installer imported a module that no longer exists
+(D109). robyn and reflex auto tests run their scenario in a child interpreter: robyn starts a process
+pool and reflex allows one `App` per process, so a second one inside pytest aborts the whole run
+(`Fatal Python error: Aborted` from `robyn/processpool.py`).
+
 ## Order and flakiness
 
 The suite is order-dependent by accident, not by design, so it is worth knowing what was measured.

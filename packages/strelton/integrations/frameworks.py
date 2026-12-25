@@ -1324,7 +1324,10 @@ def reflex_instrument(
     slow_ms: float = 500.0,
     auto: bool = False,
 ) -> Any:
+    if _app_instrumented(app):
+        return app
     _mark_instrumented("reflex")
+    _mark_app_instrumented(app)
     previous = getattr(app, "api_transformer", None)
 
     def _transformer(asgi_app: Callable[..., Awaitable[Any]]) -> Any:
