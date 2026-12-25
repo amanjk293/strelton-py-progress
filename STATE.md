@@ -1,5 +1,20 @@
 # STATE.md
 
+## Observability exports lazy; init 114.4 -> 91.8 ms cumulative (2026-12-23)
+- D103: `observability/__init__.py` eager re-exports (`remote_profile`, `session_replay`) replaced with
+  the `__getattr__` pattern already used by `ai` and `ops`. `init()` **94.6 -> 91.8 ms** (median of 11
+  fresh processes). Cumulative with D102: **114.4 -> 91.8 ms (-19.7%)**, first delivered event flat at
+  ~120 ms.
+- `tests/test_lazy_package_exports.py`: export identity, AttributeError for unknown names, and a
+  fresh-process pin that `strelton.observability.remote_profile` is absent from `sys.modules` after
+  `init()`. Gate **887 passed / 81 skipped**.
+- AGENTS.md lists all three lazy packages and records why `session_replay` stays eager (the facade
+  builds a `ReplayRecorder` at init).
+- P5 status: `_facade` import is 67 ms over 157 modules and the tail is flat (transport 5.7 ms self,
+  config 3.4, hashlib 2.9). Further gains need a redesign (defer transport/tracing/diskqueue as
+  subsystems), not another slice - priced in D103, guarded by the arena G column.
+- Commit `9f21953b`, pushed to `fork`.
+
 ## First module off the init budget: redaction is lazy (2026-12-23)
 - D102: `init()` **114.4 -> 98.1 ms** (median of 11 fresh processes), first delivered event
   **121.1 -> 120.2 ms** (unchanged). `strelton.core.redaction` (27 ms) no longer loads at init: it was

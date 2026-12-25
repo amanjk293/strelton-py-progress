@@ -1637,3 +1637,26 @@ Pinned by `tests/test_redaction_warm.py`: a fresh process asserts `strelton.core
 from `sys.modules` after `init()`, and both construction sites are asserted to build on first use. The
 old test asserting init warms the structural secret is gone because that is no longer true; the reason
 is in AGENTS.md as an invariant so the next module-scope import of redaction is caught in review.
+
+### D103 - Observability exports are lazy: init 94.6 -> 91.8 ms, cumulative 114.4 -> 91.8
+
+After D102 the profile showed no module worth more than 5.7 ms of self time except the ones init needs,
+but one structural wart was left: `observability/__init__.py` re-exported `remote_profile` and
+`session_replay` eagerly, so every process touching any `strelton.observability` submodule pulled the
+remote-profiling stack. `ai/__init__.py` and `ops/__init__.py` already resolved exports through
+`__getattr__`; observability now does the same.
+
+Measured, median of 11 fresh processes: **94.6 -> 91.8 ms** init, i.e. 2.8 ms for a change whose
+mechanism is already an established pattern in the tree. Cumulative for the day: **114.4 -> 91.8 ms
+(-19.7%)**, first delivered event flat at ~120 ms.
+
+`tests/test_lazy_package_exports.py` pins the export identity, the AttributeError path, and the
+fresh-process absence of `strelton.observability.remote_profile` after `init()`. AGENTS.md now lists
+all three lazy packages and says why `session_replay` stays eager (the facade constructs a
+`ReplayRecorder` at init, so deferring it would only move the cost).
+
+Where P5 stands: `_facade`'s import is 67 ms over 157 modules, and the tail is flat - transport 5.7 ms
+of self time, config 3.4, hashlib 2.9. Reaching 50 ms from here means deferring whole subsystems the
+facade uses at init (transport, tracing, diskqueue), which is a design change with a first-capture and
+instrumentation-coverage risk, not a slice. That is the honest stopping point for micro-slicing; the
+next attempt should be priced as a redesign with the arena G column as the guard.

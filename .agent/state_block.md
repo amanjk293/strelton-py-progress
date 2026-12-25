@@ -1,7 +1,7 @@
 # State block
 
-Gate: `bash tools/verify.sh` green at `bb9f4dc8` (2026-12-23) - secret-scan 0, items 173/173,
-conformance 0/443 files, ruff clean, mypy clean over 259 files, pytest 884 passed / 81 skipped,
+Gate: `bash tools/verify.sh` green at `9f21953b` (2026-12-23) - secret-scan 0, items 173/173,
+conformance 0/443 files, ruff clean, mypy clean over 259 files, pytest 887 passed / 81 skipped,
 ultimate loop 3 cycles, exit 0.
 
 Scores: `/workspace/project/.agent/SCORES.md` is the single source for the arena narrative - thirteen
@@ -23,7 +23,7 @@ all executed first (`da7e7290`, D90). Open and needing design, not patches: the 
 (A2). The `dedupe_window` default question is settled (D97: off, field-measured 120/120 for sentry,
 rollbar, bugsnag, honeybadger and strelton) and the p99 profile is done (D98): caller path 0.041 ms p50
 with no stage above a quarter of it, worker redaction 0.360 ms per event, so the tail is worker
-throughput and the transport is not the place to fix it. HEAD `bb9f4dc8`, pushed to `fork`. Closed since: eventlet detection (D94), asyncio loops
+throughput and the transport is not the place to fix it. HEAD `9f21953b`, pushed to `fork`. Closed since: eventlet detection (D94), asyncio loops
 created after init (D95), the P2 byte ceiling (D96, `queue_max_bytes`, 23x lower queue footprint at a
 256 KiB ceiling, measured in `tools/bench_queue_memory.py`) invalid option values (D99: the
 enumerable options and the `envelope_type` prefix raise `ValueError` naming the option instead of
@@ -50,3 +50,9 @@ D102: `init()` 114.4 -> 98.1 ms (median of 11 fresh processes), first delivered 
 init was measured at 116.6-118.7 ms init against 92.5-101.2 without, so `warm_structural_secret` is
 opt-in and the first finalize pays the compile. Invariant: nothing on the init path may import
 `core.redaction` at module scope - it re-adds 27 ms. `tests/test_redaction_warm.py` pins all of it.
+
+D103: `observability/__init__.py` resolves its exports through `__getattr__` (like `ai` and `ops`), so
+`remote_profile` is no longer on the init path: `init()` 94.6 -> 91.8 ms, cumulative 114.4 -> 91.8 ms
+with the first event flat at ~120 ms. P5's remaining gap needs a subsystem redesign - the tail is flat
+(transport 5.7 ms self, config 3.4, hashlib 2.9) - so do not spend another cycle on per-module
+deferrals without new measurements; guard any redesign with the arena G column.
