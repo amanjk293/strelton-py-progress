@@ -1,0 +1,81 @@
+"""End-to-end redaction: what the delivery handler sees, not just `redact()` on a bare string."""
+
+from __future__ import annotations
+
+import json
+import logging
+
+import pytest
+
+import strelton
+
+VALUE = "zzz-plain-value-9931"
+ENDPOINT = "http://bra_test_" + "a" * 24 + "@127.0.0.1:9/api/1/envelope/"
+
+
+@pytest.fixture()
+def captured():
+    events: list[dict] = []
+    strelton.init(dsn=ENDPOINT, mode="inline", handler=events.append, send_default_pii=False)
+    try:
+        yield events
+    finally:
+        strelton.close(2.0)
+
+
+def _wire(events: list[dict]) -> str:
+    return json.dumps(events, default=str)
+
+
+def test_sql_message_container_is_masked(captured):
+    strelton.capture_message(
+        f"INSERT INTO users (email, password_hash) VALUES ('ann@b.co', '{VALUE}')"
+    )
+    wire = _wire(captured)
+    assert VALUE not in wire
+    assert "INSERT INTO users" in wire
+
+
+def test_sql_params_extra_is_masked(captured):
+    strelton.capture_message(
+        "query failed",
+        sql="SELECT * FROM t WHERE token = $1",
+        params=[VALUE],
+        query={"sql": "SELECT * FROM t WHERE token = $1", "params": [VALUE]},
+    )
+    assert VALUE not in _wire(captured)
+
+
+def test_connection_string_in_exception_is_masked(captured):
+    try:
+        raise RuntimeError(f"could not connect: postgres://app:{VALUE}@db:5432/orders")
+    except RuntimeError as exc:
+        strelton.capture_exception(exc)
+    wire = _wire(captured)
+    assert VALUE not in wire
+    assert "postgres://app:" in wire
+
+
+def test_logging_bridge_repr_dict_is_masked(captured):
+    logger = logging.getLogger("redaction-capture-path")
+    logger.error("payload %r", {"password": VALUE, "user": "ann"})
+    strelton.capture_message("after the log line")
+    wire = _wire(captured)
+    assert VALUE not in wire
+    assert "ann" in wire
+
+
+def test_unlabelled_params_stay_readable(captured):
+    strelton.capture_message(
+        "order created",
+        query={"sql": "SELECT id FROM orders WHERE kind = 'signup'", "params": ["signup"]},
+    )
+    wire = _wire(captured)
+    assert "params" in wire and "signup" in wire
+
+
+def test_request_url_query_in_extra_is_masked(captured):
+    strelton.capture_message(
+        "call failed", request={"url": f"https://api.example/orders?token={VALUE}"}
+    )
+    assert VALUE not in _wire(captured)

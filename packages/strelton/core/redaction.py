@@ -22,6 +22,7 @@ _MAX_DEPTH = 8
 _MAX_ITEMS = 200
 _BUDGET_SECONDS = 0.05
 
+_PARAM_KEYS = frozenset({"args", "bindings", "binds", "parameters", "params", "values"})
 _VALUE_SAFE_KEYS = frozenset(
     {
         "arch",
@@ -738,6 +739,19 @@ class Redactor:
                             depth + 1,
                             normalized in _VALUE_SAFE_KEYS,
                         )
+                param_keys = [
+                    name for name in result if _normalize_key(name) in _PARAM_KEYS
+                    or _normalize_key(name).endswith("params")
+                ]
+                if param_keys and any(
+                    _holds_marker(item) for name, item in result.items() if name not in param_keys
+                ):
+                    # The bind parameters of a statement whose text was just masked.
+                    for name in param_keys:
+                        result[name] = self._redact_sensitive(
+                            result[name], context, depth + 1
+                        )
+                        context.stats["keys"] += 1
             finally:
                 context.seen.discard(marker)
             return result
@@ -1419,6 +1433,18 @@ def _truncate_string(text: str, limit: int, context: _Context) -> str:
         context.stats["truncated"] += 1
         return text[:limit] + _TRUNCATED
     return text
+
+
+def _holds_marker(value: Any, depth: int = 0) -> bool:
+    if depth > 6:
+        return False
+    if isinstance(value, str):
+        return _MARKER in value
+    if isinstance(value, Mapping):
+        return any(_holds_marker(item, depth + 1) for item in value.values())
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return any(_holds_marker(item, depth + 1) for item in value)
+    return False
 
 
 def _key_text(key: Any) -> str:
