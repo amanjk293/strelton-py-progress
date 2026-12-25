@@ -2078,3 +2078,29 @@ langchain and llamaindex tests. Those assertions are gone; the marker checks on 
 hold whether this call or an earlier one did the patching.
 
 Suite 965 passed / 47 skipped; conformance 443 files 0 problems; ruff and mypy clean. SDK commit `f88da5d2`.
+
+### D116 - same handler-replacement bug in messaging and orchestration, plus a raising subscriber broke publishes
+
+NEXT asked for the D115 audit on the remaining handler-carrying installers. `install_messaging_instrumentation`
+and `install_orchestration_instrumentation` both had `_patch` in the same shape as agent frameworks before D115:
+keep the wrapper if the handler is `None` or equal, otherwise unwrap and re-wrap with the new handler. Since
+`strelton.init` passes its own sink, a user calling either installer with their own callback stopped automatic
+delivery silently. Both now use `integrations/_handlers.py` (`HandlerRegistry`): wrap once, hold a keyed
+dispatcher, fan out to every registered handler on each call, suppress per-handler exceptions. A subscriber that
+raised used to propagate out of `client.publish()` or a task's `execute()`.
+
+The module is private and lists `__all__ = ["HandlerRegistry"]`; the repo forbids docstrings and comments
+(`tools/conformance.py` flags both), so the rationale lives here.
+
+One behaviour change to keep in mind: `_emit` short-circuited on `handler is None`, and wrappers now always hold a
+dispatcher, so `record_queue` records breadcrumbs even for explicit `handler=None` installs. In the auto path the
+sink was always present, so real users see no change.
+
+Test hygiene: nine real-package files asserted `"<module>.<Class>.<method>" in patched`. That is only true if no
+earlier test instrumented the class, so the whole group was order dependent exactly like the D114 language tests.
+They now assert the marker on the class, and the first-call/idempotence contract stays pinned by the fake-module
+tests (`test_messaging_auto`, `test_orchestration_auto`, `test_ai_instrumentation`) that run without any package
+installed. New tests pin late-join and exception safety for both installers.
+
+All twelve real-package files in one session: 21 passed, 16 skipped. Suite 967 passed / 47 skipped; conformance
+444 files 0 problems; ruff and mypy clean. SDK commit `d57435ca`.

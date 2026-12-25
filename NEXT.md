@@ -89,9 +89,11 @@ G. ~~**G subsystem redesign**~~ PRICED AND CLOSED (D107). First event = 22 spawn
    is one more chance to find an installer that has drifted.
 3. ~~agent framework late-handler audit~~ DONE (D115): handlers accumulate, exceptions are suppressed, and
    repeated init no longer multiplies delivery.
-4. Same audit for the other handler-carrying installers: `messaging_auto` (`handler=`), `data_apps`,
-   `integrations/http`, `orchestration_auto`. D114/D115 both found real bugs, so check each for "second install
-   with a different handler silently wins or is dropped".
+4. ~~other handler-carrying installers~~ DONE for messaging_auto and orchestration_auto (D116), which shared the
+   bug. Remaining to check: `integrations/http` (`handler=`/sink), `data_apps`, `integrations/langgraph`,
+   `integrations/celery`-style wrappers, `observability/*` sinks (span/http/breadcrumb sinks: `set_span_sink`
+   looks single-slot, so a second set replaces the first - check who does that and whether it loses the SDK's
+   own sink).
 5. `_HANDLERS` in both AI installers and `_HANDLERS` in agent_frameworks are process-global and never cleared;
    `strelton.close()` does not unregister. A long-lived process that inits/closes repeatedly keeps every sink it
    ever registered alive (the sink itself is now a singleton, but user callbacks are not). Worth a

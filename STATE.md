@@ -1,5 +1,14 @@
 # STATE.md
 
+## Messaging/orchestration handlers join too (2026-12-25, D116)
+- Same replace-on-different-handler bug as D115 in `install_messaging_instrumentation` and
+  `install_orchestration_instrumentation`; both now use a shared `HandlerRegistry` (`integrations/_handlers.py`),
+  wrap once, fan out at call time, suppress handler exceptions.
+- Breadcrumbs (`record_queue`) now recorded even for explicit `handler=None` installs, because the wrapper always
+  holds a dispatcher; no change for the auto path where the sink is always registered.
+- Nine real-package test files dropped their order-dependent `"x.y.z" in patched` assertions.
+- 12 real-package files together: 21 passed / 16 skipped. Suite 967 passed / 47 skipped; conformance 444/0;
+  ruff + mypy clean; `d57435ca` pushed.
 ## Agent framework handlers accumulate, never break the call (2026-12-25, D115)
 - Mirror of D114: `_install_method` re-wrapped on a different handler, so `init`'s sink and any later
   `instrument_agent_frameworks(handler=cb)` fought; the last one won and automatic delivery could stop silently.
