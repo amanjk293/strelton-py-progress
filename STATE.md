@@ -12,7 +12,7 @@
   (field typed `str | int`). New `tests/test_init_option_values.py` (10 tests);
   `docs/guides/troubleshooting.md` gained a section on the two failure shapes.
 - Gate green: ruff clean, mypy 259 files, refs current, drifts 173/173, conformance 443/0, pytest
-  **876 passed / 85 skipped (247 s)**, ultimate loop 3/3. Commit `0d64d649`, pushed to `fork`.
+  **876 passed / 85 skipped (247 s)**, ultimate loop 3/3. Commits `0d64d649` and `324c4dc9` (AGENTS.md invariant), pushed to `fork`.
 - Note for next time: the first gate run failed on ruff SIM105 in the new test and the second on mypy
   unreachable-code after narrowing `wire_version`; both were caught by the gate, not by the probes.
 
