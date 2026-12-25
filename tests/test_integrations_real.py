@@ -277,7 +277,9 @@ def test_django_orm_real(events: list[dict[str, Any]]) -> None:
 
     if not settings.configured:
         settings.configure(
-            DEBUG=True,
+            DEBUG=False,
+            ALLOWED_HOSTS=["*"],
+            SECRET_KEY="test",
             DATABASES={
                 "default": {
                     "ENGINE": "django.db.backends.sqlite3",

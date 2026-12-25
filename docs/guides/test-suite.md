@@ -7,7 +7,7 @@ PYTHONPATH=packages:. uv run --with pytest --with requests --with httpx \
   --with flask --with bottle --with fastapi pytest -q
 ```
 
-On this host that is **882 passed, 81 skipped in 246 s**. The five framework and HTTP packages in
+On this host that is **887 passed, 81 skipped in 248 s**. The five framework and HTTP packages in
 that line are the reason flask, bottle and fastapi rows are exercised while django, falcon, tornado
 and the rest are not.
 
@@ -38,6 +38,39 @@ $ PYTHONPATH=packages:. uv run --with pytest --with tornado --with falcon \
     pytest tests/test_framework_error_conformance.py -q -k "falcon or tornado"
 4 passed, 25 deselected in 0.34s
 ```
+
+## Order and flakiness
+
+The suite is order-dependent by accident, not by design, so it is worth knowing what was measured.
+Four runs on 2026-12-23:
+
+| Environment | Order | Result |
+|---|---|---|
+| `.venv` (numpy, django, falcon, ... installed) | file order, twice | 945 passed, 44 skipped, identical both times |
+| `.venv` | files in reverse order | 945 passed, 44 skipped |
+| gate env (the `uv run --with ...` line above) | `pytest-randomly`, seed 20261223 | 857 passed, 111 skipped |
+
+Those are the numbers after two real coupling bugs were fixed, both found by running other orders:
+
+- **Reverse file order failed 5 tests** with a span leaking across tests. `test_flush_waits_for_in_flight_spans`
+  started a span in the main thread and finished it on a worker; `Span.finish()` resets the contextvar with
+  the token it saved, and a token cannot be reset from another context, so the span stayed current for the
+  rest of the session (824 later teardowns saw it). It now starts the span with `bind=False`, and the
+  victims - `test_log_outside_span_has_no_trace_ids`, `test_exception_outside_span_has_no_trace_ids`,
+  `test_distribution_exemplar_has_no_span_outside_trace` - pass again.
+- **Two django tests failed after `tests/test_integrations_real.py` ran first**, `500` where `404` was
+  expected: `test_django_orm_real` was the first to call `settings.configure`, using `DEBUG=True` and no
+  `ROOT_URLCONF`, and every later django test inherited that. It now configures completely, and
+  `test_framework_error_conformance.py::_django_ready` re-asserts the settings it needs instead of
+  trusting whatever is there.
+- **Two tests hard-failed on a machine without optional packages** instead of skipping: the parity check
+  treated a missing `fastapi` as a harness ERROR, and the flask verify test assumed flask was installed.
+  The parity harness now reports `SKIP` for an absent framework and the verify test uses `importorskip`.
+
+To reproduce: `pytest $(ls -r tests/test_*.py)`, or
+`uv run --with pytest-randomly --with pytest python -m pytest tests -p randomly --randomly-seed=<n>`.
+A span leak is visible in one run with a four-line plugin that records `tracing.current_span()` in
+`pytest_runtest_teardown` and prints the node ids that left one behind.
 
 ## Running a skipped group
 

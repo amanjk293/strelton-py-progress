@@ -31,6 +31,7 @@ def test_verify_pipeline_reports_every_stage():
 
 
 def test_verify_reports_framework_stage():
+    pytest.importorskip("flask")
     result = run_verify(framework="flask", timeout=2.0)
     stages = {stage["stage"]: stage for stage in result["stages"]}
     assert "framework" in stages

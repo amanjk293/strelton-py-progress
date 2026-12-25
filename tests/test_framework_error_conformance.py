@@ -119,22 +119,7 @@ def _asgi(
 
 
 def test_django_native_signal(events):
-    django = pytest.importorskip("django")
-    from django.conf import settings
-
-    if not settings.configured:
-        settings.configure(
-            DEBUG=False,
-            ALLOWED_HOSTS=["*"],
-            ROOT_URLCONF=__name__,
-            SECRET_KEY="test",
-            MIDDLEWARE=[],
-            INSTALLED_APPS=[],
-            DATABASES={
-                "default": {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"}
-            },
-        )
-        django.setup()
+    _django_ready()
     from django.core.wsgi import get_wsgi_application
     from django.http import Http404
     from django.urls import path
@@ -174,6 +159,13 @@ def _django_ready() -> None:
             },
         )
         django.setup()
+    settings.DEBUG = False
+    settings.ALLOWED_HOSTS = ["*"]
+    settings.ROOT_URLCONF = __name__
+    try:
+        _secret = settings.SECRET_KEY
+    except Exception:
+        settings.SECRET_KEY = "test"
 
 
 def test_django_asgi_native_signal(events):

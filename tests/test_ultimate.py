@@ -184,7 +184,7 @@ def test_parity_quick_checks_all_pass() -> None:
     failed = [
         {"name": result["name"], "status": result["status"], "errors": result["errors"]}
         for result in results
-        if result["status"] != "PASS"
+        if result["status"] not in ("PASS", "SKIP")
     ]
     assert failed == []
 

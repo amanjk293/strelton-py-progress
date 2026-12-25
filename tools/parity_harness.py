@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import importlib.util
 import inspect
 import json
 import os
@@ -622,6 +623,8 @@ def scenario_sampling(sdk: str) -> Result:
 
 
 def scenario_fastapi(sdk: str) -> Result:
+    if importlib.util.find_spec("fastapi") is None:
+        return Result("fastapi", "SKIP", {"reason": "fastapi is not installed"})
     sink: Any = StreltonSink() if sdk == "strelton" else ReferenceSink()
     try:
         from fastapi import FastAPI

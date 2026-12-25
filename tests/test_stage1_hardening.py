@@ -78,7 +78,7 @@ def test_flush_waits_for_in_flight_spans():
     try:
         tracing.configure_tracing(True, 1.0)
         tracing.set_span_sink(lambda event: None)
-        span = tracing.start_span("slow")
+        span = tracing.start_span("slow", bind=False)
         thread = threading.Thread(target=lambda: (time.sleep(0.05), span.finish()))
         thread.start()
         assert strelton.flush(timeout=2.0) is True
