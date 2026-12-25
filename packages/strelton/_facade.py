@@ -191,6 +191,7 @@ _KNOWN_INIT_OPTIONS = frozenset(
         "queue_compact_after",
         "queue_compact_min_bytes",
         "queue_wait_sample_limit",
+        "queue_max_bytes",
         "reuse_connections",
         "spool_fsync",
         "spool_max_bytes",
@@ -233,6 +234,7 @@ _INIT_OPTION_ENV: dict[str, str] = {
     "queue_compact_after": "STRELTON_QUEUE_COMPACT_AFTER",
     "queue_compact_min_bytes": "STRELTON_QUEUE_COMPACT_MIN_BYTES",
     "queue_wait_sample_limit": "STRELTON_QUEUE_WAIT_SAMPLE_LIMIT",
+    "queue_max_bytes": "STRELTON_QUEUE_MAX_BYTES",
     "batch_window": "STRELTON_BATCH_WINDOW",
     "adaptive_batching": "STRELTON_ADAPTIVE_BATCHING",
     "adaptive_immediate_depth": "STRELTON_ADAPTIVE_IMMEDIATE_DEPTH",
@@ -275,6 +277,7 @@ _INTEGER_OPTIONS = frozenset(
         "queue_compact_after",
         "queue_compact_min_bytes",
         "queue_wait_sample_limit",
+        "queue_max_bytes",
         "wire_version",
         "replay_max_events",
         "replay_max_bytes",
@@ -724,6 +727,7 @@ def _init_impl(
         ("queue_compact_after", "STRELTON_QUEUE_COMPACT_AFTER"),
         ("queue_compact_min_bytes", "STRELTON_QUEUE_COMPACT_MIN_BYTES"),
         ("queue_wait_sample_limit", "STRELTON_QUEUE_WAIT_SAMPLE_LIMIT"),
+        ("queue_max_bytes", "STRELTON_QUEUE_MAX_BYTES"),
     ):
         if options.get(option) is not None:
             env[variable] = str(options[option])
@@ -782,6 +786,7 @@ def _init_impl(
             "queue_compact_after",
             "queue_compact_min_bytes",
             "queue_wait_sample_limit",
+            "queue_max_bytes",
             "reuse_connections",
             "spool_fsync",
             "spool_max_bytes",

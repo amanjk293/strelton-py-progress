@@ -116,6 +116,7 @@ class TransportConfig:
     queue_compact_after: int = 16
     queue_compact_min_bytes: int = 2048
     queue_wait_sample_limit: int = 4096
+    queue_max_bytes: int = 0
     finalize: Optional[Callable[[dict[str, Any]], dict[str, Any]]] = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
@@ -155,6 +156,8 @@ class TransportConfig:
             raise ValueError("queue_compact_min_bytes must not be negative")
         if self.queue_wait_sample_limit < 1:
             raise ValueError("queue_wait_sample_limit must be positive")
+        if self.queue_max_bytes < 0:
+            raise ValueError("queue_max_bytes must not be negative")
 
 
 class Transport:
@@ -229,6 +232,11 @@ class Transport:
         self._queue_encoded = 0
         self._queue_decoded = 0
         self._queue_raw_bytes = 0
+        self._queue_encoded_bytes = 0
+        self._queue_encoded_items = 0
+        self._queue_overflow_bytes = 0
+        self._event_json_bytes = 1024.0
+        self._event_json_samples = 0
         self._queue_compact_bytes = 0
         self._last_status: Optional[int] = None
         self._last_error = ""
@@ -517,40 +525,95 @@ class Transport:
             priority_value = int(priority)
         except Exception:
             priority_value = int(Priority.DEFAULT)
-        item = (priority_value, sequence, self._encode_queue_payload(event))
-        if self._enqueue(item, self._config.enqueue_timeout):
+        exact_bytes = self._config.queue_max_bytes > 0
+        payload = self._encode_queue_payload(event, exact=exact_bytes)
+        item = (priority_value, sequence, payload)
+        blocked_by_bytes = self._byte_ceiling_reached(item[2])
+        if not blocked_by_bytes and self._enqueue(item, self._config.enqueue_timeout):
             with self._lock:
                 self._queue_admitted += 1
                 self._admitted += 1
+                self._track_queue_payload(item[2])
             if self._idle.is_set():
                 self._idle.clear()
             return True
         self._forget_enqueue_time(sequence)
-        if self._handoff_spool_event(event):
+        if blocked_by_bytes:
+            with self._lock:
+                self._queue_overflow_bytes += 1
+            if self._spool_event(event):
+                with self._lock:
+                    self._queue_admitted += 1
+                    self._admitted += 1
+                return True
+        elif self._handoff_spool_event(event):
             with self._lock:
                 self._queue_admitted += 1
                 self._admitted += 1
             return True
         if self._config.queue_policy == "drop_oldest":
             self._drop_oldest()
-            if self._enqueue(item, 0.0):
+            if not blocked_by_bytes and self._enqueue(item, 0.0):
                 with self._lock:
                     self._queue_admitted += 1
                     self._admitted += 1
+                    self._track_queue_payload(item[2])
                 if self._idle.is_set():
                     self._idle.clear()
                 return True
         with self._lock:
             self._never_attempted += 1
             self._queue_rejected += 1
-        self._record_drop("queue_overflow")
+        self._record_drop("queue_overflow_bytes" if blocked_by_bytes else "queue_overflow")
         return False
+
+    def _queued_json_bytes(self) -> float:
+        depth = self._queue.qsize()
+        if depth == 0:
+            self._queue_encoded_bytes = 0
+            self._queue_encoded_items = 0
+            return 0.0
+        encoded_items = min(max(0, self._queue_encoded_items), depth)
+        encoded_bytes = max(0, self._queue_encoded_bytes)
+        return encoded_bytes + (depth - encoded_items) * self._event_json_bytes
+
+    def _byte_ceiling_reached(self, payload: dict[str, Any] | bytes) -> bool:
+        ceiling = self._config.queue_max_bytes
+        if ceiling <= 0:
+            return False
+        if isinstance(payload, (bytes, bytearray)):
+            pending: float = len(payload)
+        else:
+            pending = self._event_json_bytes
+        return self._queued_json_bytes() + pending > ceiling
+
+    def _track_queue_payload(self, payload: dict[str, Any] | bytes) -> None:
+        if isinstance(payload, (bytes, bytearray)):
+            self._queue_encoded_bytes += len(payload)
+            self._queue_encoded_items += 1
+
+    def _untrack_queue_payload(self, payload: Any) -> None:
+        if isinstance(payload, (bytes, bytearray)):
+            self._queue_encoded_bytes = max(0, self._queue_encoded_bytes - len(payload))
+            self._queue_encoded_items = max(0, self._queue_encoded_items - 1)
+
+    def _observe_event_json_bytes(self, size: int) -> None:
+        if size <= 0:
+            return
+        if self._event_json_samples < 64:
+            self._event_json_bytes += (size - self._event_json_bytes) / (
+                self._event_json_samples + 1
+            )
+            self._event_json_samples += 1
+        else:
+            self._event_json_bytes += (size - self._event_json_bytes) * 0.05
 
     def _encode_queue_payload(
         self,
         event: dict[str, Any],
         *,
         force: bool = False,
+        exact: bool = False,
     ) -> dict[str, Any] | bytes:
         encoding = self._config.queue_encoding
         if encoding == "off":
@@ -558,19 +621,21 @@ class Transport:
         if (
             encoding == "auto"
             and not force
+            and not exact
             and self._queue.qsize() < self._config.queue_compact_after
         ):
             return event
         try:
             raw = _json.dumps_bytes(event)
-            if not force and len(raw) < self._config.queue_compact_min_bytes:
+            self._observe_event_json_bytes(len(raw))
+            if not force and not exact and len(raw) < self._config.queue_compact_min_bytes:
                 return event
-            if encoding == "auto" and not force:
+            if encoding == "auto" and not (force or exact):
                 return b"\x00" + raw
             compressor = zlib.compressobj(6 if force else 1, zlib.DEFLATED, -15)
             packed = b"\x01" + compressor.compress(raw) + compressor.flush()
             if len(packed) >= len(raw):
-                return event
+                return b"\x00" + raw if exact else event
             with self._lock:
                 self._queue_encoded += 1
                 self._queue_raw_bytes += len(raw)
@@ -580,6 +645,7 @@ class Transport:
             return event
 
     def _decode_queue_payload(self, payload: Any) -> dict[str, Any]:
+        self._untrack_queue_payload(payload)
         if isinstance(payload, dict):
             return payload
         if not isinstance(payload, (bytes, bytearray)) or not payload:
@@ -614,9 +680,10 @@ class Transport:
 
     def _drop_oldest(self) -> None:
         try:
-            _, sequence, _ = self._queue.get_nowait()
+            _, sequence, payload = self._queue.get_nowait()
         except queue.Empty:
             return
+        self._untrack_queue_payload(payload)
         self._forget_enqueue_time(sequence)
         self._queue.task_done()
         with self._lock:
@@ -1233,6 +1300,10 @@ class Transport:
                     else 1.0
                 ),
                 "queue_wait_sample_limit": self._config.queue_wait_sample_limit,
+                "queue_max_bytes": self._config.queue_max_bytes,
+                "queued_bytes": int(self._queued_json_bytes()),
+                "queued_bytes_overflow": self._queue_overflow_bytes,
+                "event_json_bytes": int(self._event_json_bytes),
                 "breaker_opens": self._breaker_opens,
                 "auth_rejected": self._auth_rejected,
                 "auth_recovered": self._auth_recovered,
@@ -1755,6 +1826,8 @@ class Transport:
         if self._envelope_supported is False:
             return self._send_individual(events)
         prepared = [_prepare_event(event) for event in events]
+        for item in prepared:
+            self._observe_event_json_bytes(len(item.body))
         if len(events) > 1 and sum(len(item.body) for item in prepared) > self._config.batch_bytes:
             midpoint = max(1, len(events) // 2)
             first = self._send_batch(events[:midpoint])

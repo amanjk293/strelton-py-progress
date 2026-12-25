@@ -38,6 +38,12 @@ strelton.init(
   connection use; fewer workers reduce resource use.
 - `max_queue`, `spool_max_events` and `spool_max_bytes` bound memory. Overflow
   is spooled when `spool_on_overflow=True`, otherwise it is counted as dropped.
+- `queue_max_bytes` bounds the queue by bytes instead of event count. When it is
+  set, events are encoded before admission so the accounting is exact, and an
+  event that would cross the ceiling is spooled to disk if a `queue_dir` is
+  configured, otherwise it is dropped by `queue_policy`. The ceiling counts
+  queued payload bytes, not the transient event dict. `queue_max_bytes=0`, the
+  default, keeps count-based admission.
 
 ## Tuning checklist
 

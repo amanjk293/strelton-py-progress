@@ -1,18 +1,40 @@
 {
-  "count": 200,
+  "ceiling": {
+    "byte_mode": {
+      "bytes_overflow": 82,
+      "dropped": 0,
+      "queued_bytes": 261092,
+      "queued_events": 118,
+      "traced_bytes": 385985,
+      "traced_bytes_per_event": 3271.06,
+      "traced_peak_bytes": 11713797
+    },
+    "count": 200,
+    "count_mode": {
+      "bytes_overflow": 0,
+      "dropped": 0,
+      "queued_bytes": 9797443,
+      "queued_events": 200,
+      "traced_bytes": 9030932,
+      "traced_bytes_per_event": 45154.66,
+      "traced_peak_bytes": 9080878
+    },
+    "limit_bytes": 262144
+  },
+  "count": 400,
   "minimal": {
-    "compressed_bytes": 545.0,
-    "json_bytes": 927.0,
-    "object_bytes": 1881.96,
-    "payload_bytes": 586.8,
-    "reduction": 3.21
+    "compressed_bytes": 590.0,
+    "json_bytes": 1028.0,
+    "object_bytes": 2064.98,
+    "payload_bytes": 631.4,
+    "reduction": 3.27
   },
   "realistic": {
-    "compressed_bytes": 1093.0,
-    "json_bytes": 16472.0,
-    "object_bytes": 29866.52,
-    "payload_bytes": 1134.8,
-    "reduction": 26.32
+    "compressed_bytes": 1843.0,
+    "json_bytes": 47882.0,
+    "object_bytes": 69897.54,
+    "payload_bytes": 1884.4,
+    "reduction": 37.09
   },
-  "schema": "strelton-queue-memory/1"
+  "schema": "strelton-queue-memory/2"
 }
