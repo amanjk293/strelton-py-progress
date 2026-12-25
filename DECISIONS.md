@@ -2187,3 +2187,21 @@ the secret value appears nowhere in the span JSON, and that a failing statement 
 
 Fake-client tests in `tests/test_db_async_proxy.py` pin the verb/method split and the error status without a server.
 Suite 980 passed / 47 skipped; conformance 444/0; ruff and mypy clean.
+
+### D122 - six real backends in docker; kafka verified on the wire
+
+Remaining servers started: `mysql:8.4` (root/root, db `strelton`, 3306), `rabbitmq:3-management-alpine` (5672 /
+15672) and `apache/kafka:3.7.0` in KRaft mode (single node, `KAFKA_PROCESS_ROLES=broker,controller`, advertised
+`PLAINTEXT://localhost:9092`). With redis, postgres and mongo from D121 that is every backend the real suite wants.
+
+`kafka-python` and `kafka-python-ng` both fail to import on 3.13 (`cannot import name 'classproperty' from
+'kafka.util'`) - an upstream break, not ours. `uv python install 3.12` + `kafka-python 3.0.13` in `/tmp/da312` runs
+the kafka test. The test now catches that ImportError and skips with the reason instead of failing, so a 3.13 run
+reports a skip and not a red suite.
+
+The kafka test also got real assertions: per-run topic, consume the message back, `existing` header preserved,
+`traceparent` added. That last one is the propagation guarantee - without it traces stop at the producer. Header
+keys are decoded because kafka-python 3.x uses str keys and 2.x bytes.
+
+Real suite: 15 passed / 1 skipped on 3.13 (kafka unusable there), kafka 1 passed on 3.12. Project suite 980
+passed / 47 skipped; conformance 444/0; ruff and mypy clean.

@@ -1,5 +1,17 @@
 # STATE.md
 
+## All six real backends (2026-12-25, D122)
+- Docker containers on this host (all `Up`): `strelton-redis` (6379), `strelton-pg` / postgres 16 (5432,
+  postgres/strelton, db app), `strelton-mongo` (27017), `strelton-mysql` (3306, root/root, db strelton),
+  `strelton-rabbit` (5672/15672), `strelton-kafka` (KRaft, 9092).
+- Env for the real suite: `STRELTON_TEST_REDIS_URL=redis://localhost:6379/0`,
+  `STRELTON_TEST_POSTGRES_DSN` and `STRELTON_TEST_POSTGRES_URL=postgresql://postgres:strelton@localhost:5432/app`,
+  `STRELTON_TEST_MONGO_URI=mongodb://localhost:27017`, `STRELTON_TEST_MYSQL_HOST=127.0.0.1`,
+  `STRELTON_TEST_MYSQL_PASSWORD=root`, `STRELTON_TEST_RABBITMQ_URL=amqp://guest:guest@localhost:5672/%2F`,
+  `STRELTON_TEST_KAFKA_BOOTSTRAP=localhost:9092`.
+- kafka client import is broken on 3.13 upstream (`classproperty`); use `/tmp/da312` (Python 3.12 + kafka-python
+  3.0.13 + pytest) for the kafka test. The test skips with that reason on 3.13.
+- Real suite 15 passed / 1 skipped on 3.13; kafka 1 passed on 3.12. Project suite 980 passed / 47 skipped.
 ## Async db verbs and live servers (2026-12-25, D121)
 - asyncpg spans now report `db.operation` from the statement (SELECT/INSERT/UPDATE) with the driver call in
   `db.method` (fetchval/fetch/executemany), matching psycopg and sqlalchemy grouping.

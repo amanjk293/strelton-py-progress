@@ -86,10 +86,10 @@ G. ~~**G subsystem redesign**~~ PRICED AND CLOSED (D107). First event = 22 spawn
 2. ~~`*_auto` families never exercised~~ DONE (D114 + D119): every integration family has a real library
    installed in `/tmp/da` and passing, including airflow 3, dagster, weaviate 4.25, crewai, autogen-agentchat and
    semantic-kernel. D119 found airflow's deprecated patch path logging a warning on every init.
-   Live servers (D120/D121): redis 7, postgres 16 and mongo 7 are up in docker on default ports with
-   `STRELTON_TEST_REDIS_URL` / `STRELTON_TEST_POSTGRES_DSN` / `STRELTON_TEST_POSTGRES_URL` /
-   `STRELTON_TEST_MONGO_URI` exported; 13 real db/redis tests pass. Next servers if wanted: mysql, rabbitmq
-   (`rabbitmq:3-management` on 5672) and kafka (`bitnami/kafka` KRaft) - same recipe.
+   Live servers (D121/D122): all six are up in docker on default ports - redis 7, postgres 16, mongo 7, mysql 8.4,
+   rabbitmq 3 and kafka 3.7 (KRaft). Real suite 15 passed / 1 skipped on 3.13; the skip is kafka, whose client
+   cannot import on 3.13 (upstream), and it passes on `/tmp/da312` (3.12 + kafka-python 3.0.13).
+   Next real-backend work: point more of the arena targets at these servers, not just the db/queue helpers.
 3. ~~agent framework late-handler audit~~ DONE (D115): handlers accumulate, exceptions are suppressed, and
    repeated init no longer multiplies delivery.
 4. ~~other handler-carrying installers~~ DONE: messaging/orchestration (D116), celery + data_apps (D117). Audit
