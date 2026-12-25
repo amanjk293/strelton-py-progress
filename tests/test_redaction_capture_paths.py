@@ -16,7 +16,14 @@ ENDPOINT = "http://bra_test_" + "a" * 24 + "@127.0.0.1:9/api/1/envelope/"
 @pytest.fixture()
 def captured():
     events: list[dict] = []
-    strelton.init(dsn=ENDPOINT, mode="inline", handler=events.append, send_default_pii=False)
+    strelton.init(
+        dsn=ENDPOINT,
+        mode="inline",
+        handler=events.append,
+        send_default_pii=False,
+        tracing=True,
+        traces_sample_rate=1.0,
+    )
     try:
         yield events
     finally:
@@ -79,3 +86,13 @@ def test_request_url_query_in_extra_is_masked(captured):
         "call failed", request={"url": f"https://api.example/orders?token={VALUE}"}
     )
     assert VALUE not in _wire(captured)
+
+
+def test_span_attribute_url_query_is_masked(captured):
+    with strelton.start_span("http.client") as span:
+        span.set_attribute("http.url", f"https://maps.example/geocode?key={VALUE}")
+        span.set_attribute("db.statement", f"SELECT * FROM t WHERE token = '{VALUE}'")
+    wire = _wire(captured)
+    assert wire != "[]"
+    assert VALUE not in wire
+    assert "maps.example/geocode" in wire

@@ -22,6 +22,13 @@ _MAX_DEPTH = 8
 _MAX_ITEMS = 200
 _BUDGET_SECONDS = 0.05
 
+_URL_SECRET_PARAM = re.compile(
+    r"(?<=[?&])(key|apikey|api_key|api-key|auth|authorization|authkey|auth_key|sig|signature|"
+    r"token|access_token|id_token|refresh_token|secret|client_secret|password|passwd|pwd|pass|"
+    r"subscription[-_]key|sharedaccesskey|sas)"
+    r"\s*=\s*([^&\s#\"']+)",
+    re.I,
+)
 _PARAM_KEYS = frozenset({"args", "bindings", "binds", "parameters", "params", "values"})
 _VALUE_SAFE_KEYS = frozenset(
     {
@@ -880,6 +887,10 @@ class Redactor:
             or "INSERT " in scan
         ):
             lower = scan.lower()
+        if ("://" in scan or scan[:1] in "?/") and "=" in scan:
+            # A query parameter name like `?key=` is a credential, while a bare `key=` in prose is
+            # an ordinary word, so this rule is scoped to URLs.
+            scan = _replace(scan, _URL_SECRET_PARAM, r"\1=[Filtered]", context)
         if "=" in scan or ":" in scan:
             if lower is None:
                 lower = scan.lower()

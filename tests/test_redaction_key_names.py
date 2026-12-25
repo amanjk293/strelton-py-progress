@@ -213,3 +213,29 @@ def test_log_record_percent_args_are_masked():
 )
 def test_innocuous_log_text_survives(text):
     assert str(redact(text, RedactionPolicy())) == text
+
+
+URL_SECRET = (
+    f"https://api.example/?key={VALUE}",
+    f"https://api.example/p?x=1&key={VALUE}&y=2",
+    f"/orders?subscription-key={VALUE}",
+    f"https://api.example/?apikey={VALUE}",
+)
+
+
+@pytest.mark.parametrize("url", URL_SECRET)
+def test_url_query_secret_parameters_are_masked(url):
+    assert VALUE not in str(redact(url, RedactionPolicy()))
+
+
+@pytest.mark.parametrize(
+    "url",
+    (
+        "https://api.example/?status_code=200",
+        "https://api.example/?page=2&sort=asc",
+        "https://api.example/?q=red+shoes&lang=en",
+        "the map key=abc is set",
+    ),
+)
+def test_ordinary_query_parameters_survive(url):
+    assert str(redact(url, RedactionPolicy())) == url
