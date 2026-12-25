@@ -222,6 +222,7 @@ _CORRELATION_HEADERS = (
     "x-trace-id",
     "traceparent",
 )
+_MIDDLEWARE_WRAPPED_ATTRIBUTE = "_strelton_middleware_wrapped"
 _CAPTURED_ATTRIBUTE = "__strelton_captured__"
 
 
@@ -541,6 +542,8 @@ class WSGIMiddleware:
         self._framework = framework
         self._tracing = tracing
         self._slow_ms = max(0.0, float(slow_ms))
+        with contextlib.suppress(Exception):
+            object.__setattr__(app, _MIDDLEWARE_WRAPPED_ATTRIBUTE, True)
         if not auto:
             with contextlib.suppress(Exception):
                 object.__setattr__(app, "_strelton_skip_auto", True)
@@ -650,6 +653,8 @@ class ASGIMiddleware:
         self._framework = framework
         self._tracing = tracing
         self._slow_ms = max(0.0, float(slow_ms))
+        with contextlib.suppress(Exception):
+            object.__setattr__(app, _MIDDLEWARE_WRAPPED_ATTRIBUTE, True)
         if not auto:
             with contextlib.suppress(Exception):
                 object.__setattr__(app, "_strelton_skip_auto", True)
@@ -837,6 +842,7 @@ class ASGIMiddleware:
         started = time.perf_counter()
         phase = {"name": "startup"}
         status_holder = {"status": 0}
+        answered = {"value": False}
 
         async def capture_receive() -> Any:
             message = await receive()
@@ -845,6 +851,13 @@ class ASGIMiddleware:
             return message
 
         async def capture_send(message: dict[str, Any]) -> Any:
+            if message.get("type") in {
+                "lifespan.startup.complete",
+                "lifespan.startup.failed",
+                "lifespan.shutdown.complete",
+                "lifespan.shutdown.failed",
+            }:
+                answered["value"] = True
             if message.get("type") in {
                 "lifespan.startup.complete",
                 "lifespan.shutdown.complete",
@@ -872,7 +885,8 @@ class ASGIMiddleware:
             except asyncio.CancelledError:
                 raise
             except BaseException as exc:
-                _capture(exc, event, None)
+                if answered["value"]:
+                    _capture(exc, event, None)
                 raise
             finally:
                 event["phase"] = phase["name"]

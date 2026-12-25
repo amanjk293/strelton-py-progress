@@ -17,6 +17,7 @@ from strelton.core.scopes import isolation
 from strelton.observability.tracing import continue_trace, start_transaction, tracing_enabled
 
 from .web import (
+    _MIDDLEWARE_WRAPPED_ATTRIBUTE,
     ASGIMiddleware,
     WSGIMiddleware,
     _emit_event,
@@ -291,6 +292,49 @@ def _status_code(exc: BaseException, default: int = 500) -> int:
     return default
 
 
+def _install_django_handlers() -> None:
+    from django.core.handlers.asgi import ASGIHandler
+    from django.core.handlers.wsgi import WSGIHandler
+
+    asgi_call = ASGIHandler.__call__
+    if not getattr(asgi_call, "_strelton_auto", False):
+
+        async def _asgi_call(self: Any, scope: dict[str, Any], receive: Any, send: Any) -> Any:
+            if scope.get("type") != "http" or getattr(
+                self, _MIDDLEWARE_WRAPPED_ATTRIBUTE, False
+            ):
+                return await asgi_call(self, scope, receive, send)
+            wrapper = getattr(self, "_strelton_asgi_wrapper", None)
+            if wrapper is None:
+                wrapper = ASGIMiddleware(
+                    asgi_call.__get__(self, type(self)), framework="django", auto=True
+                )
+                with contextlib.suppress(Exception):
+                    object.__setattr__(self, "_strelton_asgi_wrapper", wrapper)
+            return await wrapper(scope, receive, send)
+
+        _asgi_call._strelton_auto = True
+        ASGIHandler.__call__ = _asgi_call
+
+    wsgi_call = WSGIHandler.__call__
+    if not getattr(wsgi_call, "_strelton_auto", False):
+
+        def _wsgi_call(self: Any, environ: dict[str, Any], start_response: Any) -> Any:
+            if getattr(self, _MIDDLEWARE_WRAPPED_ATTRIBUTE, False):
+                return wsgi_call(self, environ, start_response)
+            wrapper = getattr(self, "_strelton_wsgi_wrapper", None)
+            if wrapper is None:
+                wrapper = WSGIMiddleware(
+                    wsgi_call.__get__(self, type(self)), framework="django", auto=True
+                )
+                with contextlib.suppress(Exception):
+                    object.__setattr__(self, "_strelton_wsgi_wrapper", wrapper)
+            return wrapper(environ, start_response)
+
+        _wsgi_call._strelton_auto = True
+        WSGIHandler.__call__ = _wsgi_call
+
+
 def install_django() -> None:
     if "django" in _INSTRUMENTED:
         return
@@ -313,6 +357,7 @@ def install_django() -> None:
     got_request_exception.connect(
         _receiver, weak=False, dispatch_uid="strelton.django.errors"
     )
+    _install_django_handlers()
     _mark_instrumented("django")
 
 
