@@ -1295,7 +1295,11 @@ intent is to release the batch's event references each round, not to promise a t
 as a Hashable argument to the wrapper, and the replacement keeps the 2048-entry bound. Conformance went
 62 -> 61 for free because one `# type: ignore` comment token disappeared. Verified: coldstart init
 97.5 ms against 104.6 ms with the change stashed (noise, in our favour), capture p99 0.196 ms,
-redaction/framework/conformance suites 145 passed, transport suites 64 passed.
+redaction/framework/conformance suites 145 passed, transport suites 64 passed. Addendum on the
+`_type_name` swap, because "replace the C implementation with Python" deserves evidence: 0.093 us per
+cached call against 0.109 us for `lru_cache`, so the dict is 15% faster on that path, not slower. The
+bench gate's capture p50 reading (0.094 -> 0.101 ms) is host noise: init p50 on the same pair of runs
+moved 112 -> 96 ms, and the microbenchmark isolates the call.
 
 D85. Conformance is back to 0 problems over 440 files (`da576626`), and the gate's other stages followed:
 mypy 0, ruff 0, pytest 900/55 locally and 852/82 under `tools/verify.sh`'s own environment. Sixty
