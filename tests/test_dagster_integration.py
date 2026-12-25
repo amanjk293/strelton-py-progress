@@ -31,7 +31,7 @@ def test_real_dagster_job_success_and_failure_events():
         assert events[-1]["kind"] == "dagster"
         assert events[-1]["task"] == "good_op"
         assert events[-1]["state"] == "success"
-        assert spans[-1]["op"] == "orchestration"
+        assert [span["op"] for span in spans].count("orchestration") == 1
 
         @dagster.op
         def bad_op():

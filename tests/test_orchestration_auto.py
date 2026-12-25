@@ -77,3 +77,23 @@ def test_late_orchestration_handler_joins_and_cannot_break_the_task():
         set_span_sink(None)
     assert [event["kind"] for event in first] == ["airflow"]
     assert [event["kind"] for event in late] == ["airflow"]
+
+
+def test_airflow_is_patched_through_the_sdk_module_before_the_deprecated_one():
+    class BaseOperator:
+        def execute(self, context):
+            return "airflow-ok"
+
+    sdk = SimpleNamespace(BaseOperator=BaseOperator)
+
+    class LegacyOperator:
+        def execute(self, context):
+            return "legacy-ok"
+
+    patched = install_orchestration_instrumentation(
+        {
+            "airflow.sdk.bases.operator": sdk,
+            "airflow.models.baseoperator": SimpleNamespace(BaseOperator=LegacyOperator),
+        }
+    )
+    assert patched[0] == "airflow.sdk.bases.operator.BaseOperator.execute"

@@ -17,8 +17,8 @@ _ORIGINAL_ATTR = "__strelton_original__"
 _HANDLERS = HandlerRegistry()
 
 _SPECS = {
-    "airflow.models.baseoperator": (("BaseOperator", ("execute",)),),
     "airflow.sdk.bases.operator": (("BaseOperator", ("execute",)),),
+    "airflow.models.baseoperator": (("BaseOperator", ("execute",)),),
     "temporalio.client": (("Client", ("start_workflow", "execute_workflow")),),
     "prefect.tasks": (("Task", ("run", "__call__")),),
 }
@@ -29,8 +29,8 @@ _FUNCTIONS = {
 }
 
 _KINDS = {
-    "airflow.models.baseoperator": "airflow",
     "airflow.sdk.bases.operator": "airflow",
+    "airflow.models.baseoperator": "airflow",
     "temporalio.client": "temporal",
     "prefect.tasks": "prefect",
 }
