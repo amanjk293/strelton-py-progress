@@ -243,6 +243,7 @@ def _request_fields(
         request_data["user"] = user
     return fields
 
+
 CORE_WSGI_FRAMEWORKS = ("django", "flask")
 CORE_ASGI_FRAMEWORKS = ("fastapi", "starlette")
 CORE_FRAMEWORKS = CORE_WSGI_FRAMEWORKS + CORE_ASGI_FRAMEWORKS
@@ -453,13 +454,16 @@ def install_bottle(app: Any) -> None:
         def apply(self, callback, route):
             @functools.wraps(callback)
             def wrapper(*args, **kwargs):
+                request = getattr(bottle, "request", None)
+                route_rule = getattr(route, "rule", None)
+                environ = getattr(request, "environ", None)
+                if route_rule and environ is not None:
+                    environ["strelton.route"] = route_rule
                 try:
                     return callback(*args, **kwargs)
                 except bottle.HTTPResponse:
                     raise
                 except Exception as exc:
-                    request = getattr(bottle, "request", None)
-                    route_rule = getattr(route, "rule", None)
                     report_exception(
                         exc,
                         framework="bottle",
@@ -733,12 +737,20 @@ def install_blacksheep(app: Any) -> None:
 def _pyramid_tween_factory(
     handler: Callable[..., Any], registry: Any
 ) -> Callable[..., Any]:
+    def _stamp_route(request: Any) -> None:
+        route = getattr(request, "matched_route", None)
+        pattern = getattr(route, "pattern", None)
+        environ = getattr(request, "environ", None)
+        if pattern and environ is not None:
+            environ["strelton.route"] = pattern
+
     def _tween(request: Any) -> Any:
         try:
-            return handler(request)
+            response = handler(request)
         except Exception as exc:
             from pyramid.httpexceptions import HTTPException
 
+            _stamp_route(request)
             if isinstance(exc, HTTPException) and exc.status_int < 500:
                 raise
             route = getattr(request, "matched_route", None)
@@ -751,6 +763,8 @@ def _pyramid_tween_factory(
                 **_request_fields(request, route=route_pattern),
             )
             raise
+        _stamp_route(request)
+        return response
 
     return _tween
 

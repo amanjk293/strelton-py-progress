@@ -241,9 +241,32 @@ def _patch_init(cls: Any, installer: Any) -> None:
 def _install_bottle() -> None:
     import bottle
 
-    from .frameworks import install_bottle
+    from .frameworks import WSGIMiddleware, install_bottle
 
     _patch_init(bottle.Bottle, install_bottle)
+
+    original = bottle.Bottle.wsgi
+    if getattr(original, "_strelton_auto", False):
+        return
+
+    def wsgi(self: Any, environ: Any, start_response: Any) -> Any:
+        if getattr(self, "_strelton_skip_auto", False):
+            return original(self, environ, start_response)
+        middleware = getattr(self, "_strelton_auto_middleware", None)
+        if middleware is None:
+            install_bottle(self)
+            middleware = WSGIMiddleware(
+                original.__get__(self, type(self)),
+                handler=_HANDLER,
+                framework="bottle",
+                tracing=_TRACING,
+                auto=True,
+            )
+            self._strelton_auto_middleware = middleware
+        return middleware(environ, start_response)
+
+    wsgi._strelton_auto = True
+    bottle.Bottle.wsgi = wsgi
 
 
 def _install_falcon() -> None:
@@ -317,9 +340,28 @@ def _install_blacksheep() -> None:
 def _install_pyramid() -> None:
     from pyramid.config import Configurator
 
-    from .frameworks import install_pyramid
+    from .frameworks import WSGIMiddleware, install_pyramid
 
     _patch_init(Configurator, install_pyramid)
+
+    original = Configurator.make_wsgi_app
+    if getattr(original, "_strelton_auto", False):
+        return
+
+    def make_wsgi_app(self: Any, *args: Any, **kwargs: Any) -> Any:
+        app = original(self, *args, **kwargs)
+        if getattr(app, "_strelton_skip_auto", False):
+            return app
+        return WSGIMiddleware(
+            app,
+            handler=_HANDLER,
+            framework="pyramid",
+            tracing=_TRACING,
+            auto=True,
+        )
+
+    make_wsgi_app._strelton_auto = True
+    Configurator.make_wsgi_app = make_wsgi_app
 
 
 def _install_cherrypy() -> None:
