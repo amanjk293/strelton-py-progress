@@ -161,14 +161,10 @@ def _drive(app: Any) -> Any:
         body_sent = False
 
         async def receive() -> dict[str, Any]:
-            # Django's ASGI handler asserts on a second `http.request` after the body, so the
-            # stream has to end the way a real server ends it.
             nonlocal body_sent
             if not body_sent:
                 body_sent = True
                 return {"type": "http.request", "body": b"", "more_body": False}
-            # A disconnect before the response is queued makes Django drop the response, which
-            # is what a real client does not do.
             await asyncio.sleep(0.05)
             return {"type": "http.disconnect"}
 
