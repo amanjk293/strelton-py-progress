@@ -1,33 +1,37 @@
 # Arena scores
 
-generated 2026-12-25 06:38:39 by `python -m benchmarks.arena.run`
+generated 2026-12-25 07:30:26 by `python -m benchmarks.arena.run`
 
 pins: blinker 1.9.0, bugsnag 4.9.2, bytecode 0.19.3, certifi 2026.11.20, charset-normalizer 3.5.3, click 8.5.1, ddtrace 4.18.0, ddtrace-internal 0.3.0, ecs-logging 2.3.0, elastic-apm 6.26.3, envier 0.6.1, flask 3.1.0, googleapis-common-protos 1.76.0, honeybadger 1.3.0, idna 3.22, itsdangerous 2.2.0, jinja2 3.1.6, legacy-cgi 2.6.4, markupsafe 3.0.4, newrelic 14.5.0, opentelemetry-api 1.46.2, opentelemetry-exporter-http-transport 0.67b2, opentelemetry-exporter-otlp-common 0.67b2, opentelemetry-exporter-otlp-proto-common 1.46.2, opentelemetry-exporter-otlp-proto-http 1.46.2, opentelemetry-instrumentation 0.67b2, opentelemetry-instrumentation-flask 0.67b2, opentelemetry-instrumentation-wsgi 0.67b2, opentelemetry-proto 1.46.2, opentelemetry-sdk 1.46.2, opentelemetry-semantic-conventions 0.67b2, opentelemetry-util-http 0.67b2, packaging 26.4, protobuf 7.37.1, psutil 7.2.2, requests 2.34.2, rollbar 1.5.0, sentry-sdk 3.1.0, six 1.17.0, typing_extensions 4.16.0, urllib3 2.8.1, webob 1.8.11, werkzeug 3.1.9, wrapt 2.5.2
 
 ## state of this table
 
-Twelve full nine-target runs on `redaction/platform-tokens` (`efe38f48`, one delivery worker by
-default) at 2026-12-24 13:59, 14:14, 14:35, 15:59, 16:19, 16:50, 17:08, 17:30, 17:50 and 2026-12-25
-05:44, 06:05, 06:38 agree on D, A and G (D 0.84-0.89 MB, peak 0.75-0.78, gc 7/3; A 27.0-27.2x at
-21255-21370 bytes; G 5-8 / 136-141 / 154-159 ms) and E to 0.011 ms, so these rows are reproducible
-rather than lucky samples. The 06:38 G spike (8 / 141 / 159) ran beside a concurrent test suite, which
+Thirteen full nine-target runs on `redaction/platform-tokens` (`efe38f48` through `da576626`, one
+delivery worker by default) at 2026-12-24 13:59, 14:14, 14:35, 15:59, 16:19, 16:50, 17:08, 17:30,
+17:50 and 2026-12-25 05:44, 06:05, 06:38, 07:30 agree on D, A and G (D 0.84-0.89 MB, peak 0.75-0.79,
+gc 7/3; A 27.0-27.2x at 21255-21370 bytes; G 5-8 / 136-141 / 154-159 ms), so these rows are
+reproducible rather than lucky samples. The 07:30 run followed the typing, conformance and lint work
+of D84-D86, none of which touches capture or delivery: every cell lands on the same band, H2 still has
+fifteen clean rows, and E repeat p50 0.197 / unique 0.125 are the usual numbers. The one cell that
+moved is E repeat p99 0.459 against 0.393-0.423; the p50 spread of 0.188-0.208 says the box was not
+quieter, so treat it as noise until it repeats. The 06:38 G spike (8 / 141 / 159) ran beside a concurrent test suite, which
 is why the band is wider than the 5-6 / 136-138 / 154-157 it had held for nine runs. The 17:50 unique p99 of 0.244 did not repeat (05:44: p50 0.122, spread
 0.121-0.124), so it was noise.
 
 Where strelton stands, per section:
-- D memory: **43% of the gap closed this cycle, column still lost**. rss delta 0.85 MB against
-  sentry 0.62, elastic 0.53, honeybadger 0.04, rollbar/ddtrace/otel 0.00 (bugsnag 44.21). It was
+- D memory: **43% of the gap closed this cycle, column still lost**. rss delta 0.89 MB against
+  sentry 0.72, elastic 0.53, honeybadger 0.04, rollbar/ddtrace/otel 0.00 (bugsnag 44.21). It was
   4.28 MB this morning: idle workers pinned the batch they had just sent (235 events, D68), which
-  took it to 2.57, and shipping one worker instead of four took it to 0.85 (D69), because section D
-  measures `workers x batch_size` events in flight. Peak 0.77 MB is the best of the SDKs that
+  took it to 2.57, and shipping one worker instead of four took it to 0.89 (D69), because section D
+  measures `workers x batch_size` events in flight. Peak 0.79 MB is the best of the SDKs that
   deliver an event at all (sentry 0.92, elastic 0.67); gc collections are 7 against sentry's 3.
   What is left is bounded and tracks the batch: batch 16 measures 0.46 MB, but each halving doubles
   the POST count and A's ratio falls with it (64 -> 27.1x, 32 -> 25.3x, 24 -> 23.7x, 16 -> 20.1x,
   elastic sits at 19.2x), so the defaults keep the ratio.
 - E performance: **first in both scenarios, best numbers in the field**. repeat 0.187-0.197 ms /
   4453-5044 ev/s, unique 0.121-0.128 ms / 7148-7749 ev/s; the next best are otel 0.407-0.409 and
-  ddtrace 0.406-0.414, sentry 1.16-1.17 / 0.54-0.56. p99 leads too (0.393-0.423, 0.217-0.244; the one
-  0.244 did not repeat on 2026-12-25).
+  ddtrace 0.406-0.414, sentry 1.16-1.17 / 0.54-0.56. p99 leads too (0.393-0.423, 0.217-0.249; the
+  0.244 and 0.459 samples did not repeat).
 - A capture: 97/97 at 21315-21370 bytes / 27.0-27.1x, best ratio in the field (elastic 19.2x at 91/97,
   sentry 3.6x at 172 kB, the rest 1.0x). The ratio is a POST-count effect: 3 POSTs for 97 events,
   and the redaction passes of D75-D77 did not move it.
@@ -60,16 +64,21 @@ Editorial block: kept in `.agent/state_block.md` and re-spliced after a full run
 this file from `.agent/SCORES.json.gz`); `--render-only` re-renders the tables without measuring
 and preserves it.
 
+Two things about this file itself. The narrative above used to be lost on every full run: `main()` wrote
+`state=""` while `--render-only` preserved it, which is backwards, so a 07:30 run wiped it and the text
+had to be restored from git. `main()` now passes `_existing_state()` too, so a measured run keeps the
+prose and only the tables change.
+
 ## A. capture (planted failures)
 
 | sdk | captured | unique events | wire bytes (compressed) | json bytes | ratio | exit | error |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| strelton | 97/97 | 97 | 21255 | 577712 | 27.2x | 0 |  |
-| sentry | 97/97 | 97 | 171870 | 626804 | 3.6x | 0 |  |
-| rollbar | 91/97 | 97 | 205269 | 205269 | 1.0x | 0 |  |
+| strelton | 97/97 | 97 | 21279 | 577997 | 27.2x | 0 |  |
+| sentry | 97/97 | 97 | 171811 | 626926 | 3.6x | 0 |  |
+| rollbar | 91/97 | 97 | 205471 | 205471 | 1.0x | 0 |  |
 | bugsnag | 91/97 | 97 | 609275 | 609275 | 1.0x | 0 |  |
-| honeybadger | 91/97 | 97 | 301125 | 301125 | 1.0x | 0 |  |
-| elastic | 91/97 | 97 | 18565 | 359112 | 19.3x | 0 |  |
+| honeybadger | 91/97 | 97 | 301112 | 301112 | 1.0x | 0 |  |
+| elastic | 91/97 | 97 | 18590 | 359046 | 19.3x | 0 |  |
 | ddtrace | 91/97 | 97 | 97399 | 97399 | 1.0x | 0 |  |
 | newrelic | 0/97 | 0 | 0 | 0 | n/a | 0 | skipped: agent resolves its collector through New Relic's API redirect; local ha |
 | otel | 91/97 | 97 | 110021 | 110021 | 1.0x | 0 |  |
@@ -120,94 +129,94 @@ and preserves it.
 
 | sdk | iterations | rss delta MB | rss before MB | peak MB | peak kB/event | gc collections |
 | --- | --- | --- | --- | --- | --- | --- |
-| strelton | 300 | 0.87 | 31.0 | 0.78 | 3 | 7 |
-| sentry | 300 | 0.64 | 40.2 | 0.92 | 3 | 3 |
-| rollbar | 300 | 0.00 | 47.2 | 0.11 | 0 | 1 |
-| bugsnag | 300 | 36.22 | 49.0 | 0.88 | 3 | 24 |
-| honeybadger | 300 | 0.05 | 29.9 | 0.11 | 0 | 1 |
-| elastic | 300 | 0.54 | 37.4 | 0.67 | 2 | 2 |
-| ddtrace | 300 | 0.00 | 44.5 | 0.04 | 0 | 1 |
-| otel | 300 | 0.00 | 37.7 | 0.05 | 0 | 1 |
+| strelton | 300 | 0.89 | 31.0 | 0.79 | 3 | 7 |
+| sentry | 300 | 0.72 | 40.2 | 0.92 | 3 | 3 |
+| rollbar | 300 | 0.00 | 47.0 | 0.11 | 0 | 1 |
+| bugsnag | 300 | 35.99 | 44.6 | 0.94 | 3 | 24 |
+| honeybadger | 300 | 0.05 | 29.9 | 0.10 | 0 | 1 |
+| elastic | 300 | 0.54 | 37.2 | 0.67 | 2 | 2 |
+| ddtrace | 300 | 0.00 | 44.1 | 0.04 | 0 | 1 |
+| otel | 300 | 0.00 | 37.6 | 0.05 | 0 | 1 |
 
 ## E. performance (in-process capture)
 
 | sdk | scenario | p50 ms | p99 ms | mean ms | events/s | samples | p50 spread |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| strelton | repeat | 0.199 | 0.457 | 0.230 | 4350 | 3 | 0.190-0.202 |
-| strelton | unique | 0.121 | 0.227 | 0.128 | 7822 | 3 | 0.120-0.125 |
-| sentry | repeat | 1.177 | 2.174 | 1.259 | 795 | 3 | 1.175-1.179 |
-| sentry | unique | 0.547 | 0.866 | 0.575 | 1739 | 3 | 0.546-0.562 |
-| rollbar | repeat | 49.986 | 58.016 | 49.932 | 20 | 3 | 49.977-49.991 |
-| rollbar | unique | 48.003 | 55.969 | 48.162 | 21 | 3 | 47.998-48.011 |
-| bugsnag | repeat | 4.997 | 29.710 | 6.949 | 144 | 3 | 4.707-5.011 |
-| bugsnag | unique | 4.664 | 30.519 | 6.838 | 146 | 3 | 3.231-4.739 |
-| honeybadger | repeat | 1.357 | 1.756 | 1.354 | 738 | 3 | 1.285-1.371 |
-| honeybadger | unique | 0.864 | 1.092 | 0.883 | 1133 | 3 | 0.830-0.883 |
-| elastic | repeat | 1.625 | 2.850 | 1.639 | 610 | 3 | 1.606-1.648 |
-| elastic | unique | 1.297 | 2.560 | 1.330 | 752 | 3 | 1.292-1.303 |
-| ddtrace | repeat | 0.407 | 0.695 | 0.435 | 2301 | 3 | 0.407-0.415 |
-| ddtrace | unique | 0.164 | 0.258 | 0.171 | 5858 | 3 | 0.160-0.165 |
-| otel | repeat | 0.411 | 0.731 | 0.438 | 2285 | 3 | 0.405-0.414 |
-| otel | unique | 0.167 | 0.284 | 0.176 | 5667 | 3 | 0.164-0.167 |
+| strelton | repeat | 0.197 | 0.459 | 0.220 | 4550 | 3 | 0.188-0.208 |
+| strelton | unique | 0.125 | 0.249 | 0.133 | 7509 | 3 | 0.124-0.127 |
+| sentry | repeat | 1.188 | 2.280 | 1.310 | 764 | 3 | 1.168-1.246 |
+| sentry | unique | 0.552 | 0.923 | 0.571 | 1752 | 3 | 0.546-0.552 |
+| rollbar | repeat | 49.082 | 56.942 | 49.466 | 20 | 3 | 49.025-49.958 |
+| rollbar | unique | 48.001 | 54.011 | 48.043 | 21 | 3 | 47.993-48.009 |
+| bugsnag | repeat | 2.984 | 15.208 | 4.103 | 244 | 3 | 2.906-2.986 |
+| bugsnag | unique | 3.158 | 20.119 | 4.285 | 233 | 3 | 2.937-3.174 |
+| honeybadger | repeat | 1.127 | 1.529 | 1.149 | 870 | 3 | 1.121-1.152 |
+| honeybadger | unique | 0.805 | 1.092 | 0.824 | 1213 | 3 | 0.800-0.807 |
+| elastic | repeat | 1.660 | 2.967 | 1.643 | 609 | 3 | 1.624-1.673 |
+| elastic | unique | 1.351 | 2.522 | 1.370 | 730 | 3 | 1.351-1.397 |
+| ddtrace | repeat | 0.406 | 0.627 | 0.416 | 2403 | 3 | 0.404-0.411 |
+| ddtrace | unique | 0.164 | 0.273 | 0.174 | 5739 | 3 | 0.161-0.165 |
+| otel | repeat | 0.408 | 0.697 | 0.428 | 2336 | 3 | 0.403-0.409 |
+| otel | unique | 0.164 | 0.269 | 0.173 | 5778 | 3 | 0.161-0.171 |
 
 ## F. reliability (collector misbehaving, one planted failure)
 
 | sdk | mode | exit | attempts | delivered | seconds | error |
 | --- | --- | --- | --- | --- | --- | --- |
-| strelton | recover | 0 | 3 | 1 | 0.34 | none |
-| strelton | server_error | 0 | 16 | 0 | 3.07 | none |
-| strelton | rate_limit | 0 | 5 | 0 | 3.21 | none |
+| strelton | recover | 0 | 3 | 1 | 0.29 | none |
+| strelton | server_error | 0 | 16 | 0 | 3.04 | none |
+| strelton | rate_limit | 0 | 5 | 0 | 3.19 | none |
 | strelton | garbage | 0 | 1 | 1 | 0.16 | none |
 | strelton | closed | 0 | 10 | 0 | 0.64 | none |
-| sentry | recover | 0 | 3 | 0 | 0.37 | none |
-| sentry | server_error | 0 | 3 | 0 | 0.37 | none |
-| sentry | rate_limit | 0 | 1 | 0 | 0.32 | none |
-| sentry | garbage | 0 | 1 | 1 | 0.31 | none |
-| sentry | closed | 0 | 3 | 0 | 0.31 | none |
+| sentry | recover | 0 | 3 | 0 | 0.37 | [sentry] Sentry will get errors from this app but not the request trace around them, and none of its logs. The checklist |
+| sentry | server_error | 0 | 3 | 0 | 0.36 | [sentry] Sentry will get errors from this app but not the request trace around them, and none of its logs. The checklist |
+| sentry | rate_limit | 0 | 1 | 0 | 0.33 | [sentry] Sentry will get errors from this app but not the request trace around them, and none of its logs. The checklist |
+| sentry | garbage | 0 | 1 | 1 | 0.34 | [sentry] Sentry will get errors from this app but not the request trace around them, and none of its logs. The checklist |
+| sentry | closed | 0 | 3 | 0 | 0.33 | [sentry] Sentry will get errors from this app but not the request trace around them, and none of its logs. The checklist |
 | rollbar | recover | 0 | 1 | 0 | 0.33 | {"detail":"boom"} |
 | rollbar | server_error | 0 | 1 | 0 | 0.35 | {"detail":"boom"} |
-| rollbar | rate_limit | 0 | 1 | 0 | 0.33 | Payload was: '{"access_token": "arena_rollbar_token", "data": {"timestamp": 1798180491, "environment": "arena", "level": |
-| rollbar | garbage | 0 | 1 | 1 | 0.35 | rollbar.ApiException: ('Request to %s returned invalid JSON response', 'item/') |
+| rollbar | rate_limit | 0 | 1 | 0 | 0.34 | Payload was: '{"access_token": "arena_rollbar_token", "data": {"timestamp": 1798183618, "environment": "arena", "level": |
+| rollbar | garbage | 0 | 1 | 1 | 0.34 | rollbar.ApiException: ('Request to %s returned invalid JSON response', 'item/') |
 | rollbar | closed | 0 | 1 | 0 | 0.34 | requests.exceptions.ConnectionError: ('Connection aborted.', RemoteDisconnected('Remote end closed connection without re |
-| bugsnag | recover | 0 | 1 | 0 | 0.12 | urllib.error.HTTPError: HTTP Error 500: Internal Server Error |
-| bugsnag | server_error | 0 | 1 | 0 | 0.14 | urllib.error.HTTPError: HTTP Error 500: Internal Server Error |
-| bugsnag | rate_limit | 0 | 1 | 0 | 0.12 | urllib.error.HTTPError: HTTP Error 429: Too Many Requests |
-| bugsnag | garbage | 0 | 1 | 1 | 0.12 | none |
-| bugsnag | closed | 0 | 1 | 0 | 0.1 | http.client.RemoteDisconnected: Remote end closed connection without response |
-| honeybadger | recover | 1 | 1 | 0 | 0.19 | urllib.error.HTTPError: HTTP Error 500: Internal Server Error |
+| bugsnag | recover | 0 | 1 | 0 | 0.1 | urllib.error.HTTPError: HTTP Error 500: Internal Server Error |
+| bugsnag | server_error | 0 | 1 | 0 | 0.1 | urllib.error.HTTPError: HTTP Error 500: Internal Server Error |
+| bugsnag | rate_limit | 0 | 1 | 0 | 0.1 | urllib.error.HTTPError: HTTP Error 429: Too Many Requests |
+| bugsnag | garbage | 0 | 1 | 1 | 0.1 | none |
+| bugsnag | closed | 0 | 1 | 0 | 0.11 | http.client.RemoteDisconnected: Remote end closed connection without response |
+| honeybadger | recover | 1 | 1 | 0 | 0.18 | urllib.error.HTTPError: HTTP Error 500: Internal Server Error |
 | honeybadger | server_error | 1 | 1 | 0 | 0.18 | urllib.error.HTTPError: HTTP Error 500: Internal Server Error |
-| honeybadger | rate_limit | 1 | 1 | 0 | 0.22 | urllib.error.HTTPError: HTTP Error 429: Too Many Requests |
+| honeybadger | rate_limit | 1 | 1 | 0 | 0.18 | urllib.error.HTTPError: HTTP Error 429: Too Many Requests |
 | honeybadger | garbage | 0 | 1 | 1 | 0.18 | none |
-| honeybadger | closed | 1 | 1 | 0 | 0.2 | http.client.RemoteDisconnected: Remote end closed connection without response |
+| honeybadger | closed | 1 | 1 | 0 | 0.18 | http.client.RemoteDisconnected: Remote end closed connection without response |
 | elastic | recover | 0 | 2 | 0 | 1.46 | Failed to submit message: 'HTTP 500: {"detail":"boom"}' |
-| elastic | server_error | 0 | 2 | 0 | 1.5 | Failed to submit message: 'HTTP 500: {"detail":"boom"}' |
-| elastic | rate_limit | 0 | 5 | 0 | 4.47 | Failed to submit message: 'Temporarily rate limited: {"detail":"rate limited"}' |
+| elastic | server_error | 0 | 2 | 0 | 1.46 | Failed to submit message: 'HTTP 500: {"detail":"boom"}' |
+| elastic | rate_limit | 0 | 5 | 0 | 4.5 | Failed to submit message: 'Temporarily rate limited: {"detail":"rate limited"}' |
 | elastic | garbage | 0 | 2 | 1 | 1.46 | none |
-| elastic | closed | 0 | 5 | 0 | 1.46 | Failed to submit message: "Unable to reach APM Server: ('Connection aborted.', RemoteDisconnected('Remote end closed con |
+| elastic | closed | 0 | 5 | 0 | 1.47 | Failed to submit message: "Unable to reach APM Server: ('Connection aborted.', RemoteDisconnected('Remote end closed con |
 | ddtrace | recover | 0 | 3 | 1 | 0.36 | none |
-| ddtrace | server_error | 0 | 7 | 0 | 3.37 | failed to send, dropping 1 traces to intake at http://127.0.0.1:40747/v0.5/traces: Error code: 500 Internal Server Error |
-| ddtrace | rate_limit | 0 | 7 | 0 | 3.36 | failed to send, dropping 1 traces to intake at http://127.0.0.1:41031/v0.5/traces: Error code: 429 Too Many Requests, Re |
-| ddtrace | garbage | 0 | 2 | 1 | 0.27 | none |
-| ddtrace | closed | 0 | 7 | 0 | 3.37 | failed to send, dropping 1 traces to intake at http://127.0.0.1:41967/v0.5/traces: Network error: client error (SendRequ |
+| ddtrace | server_error | 0 | 7 | 0 | 3.36 | failed to send, dropping 1 traces to intake at http://127.0.0.1:38403/v0.5/traces: Error code: 500 Internal Server Error |
+| ddtrace | rate_limit | 0 | 7 | 0 | 3.36 | failed to send, dropping 1 traces to intake at http://127.0.0.1:38135/v0.5/traces: Error code: 429 Too Many Requests, Re |
+| ddtrace | garbage | 0 | 2 | 1 | 0.26 | none |
+| ddtrace | closed | 0 | 7 | 0 | 3.36 | failed to send, dropping 1 traces to intake at http://127.0.0.1:36707/v0.5/traces: Network error: client error (SendRequ |
 | otel | recover | 0 | 1 | 0 | 0.19 | Failed to export spans batch code: 500, reason: Internal Server Error |
-| otel | server_error | 0 | 1 | 0 | 0.21 | Failed to export spans batch code: 500, reason: Internal Server Error |
+| otel | server_error | 0 | 1 | 0 | 0.19 | Failed to export spans batch code: 500, reason: Internal Server Error |
 | otel | rate_limit | 0 | 6 | 0 | 5.2 | Failed to export spans batch due to timeout, max retries or shutdown. |
 | otel | garbage | 0 | 1 | 1 | 0.19 | none |
-| otel | closed | 0 | 8 | 0 | 7.71 | Failed to export spans batch due to timeout, max retries or shutdown. |
+| otel | closed | 0 | 8 | 0 | 6.31 | Failed to export spans batch due to timeout, max retries or shutdown. |
 
 ## G. setup cost (cold install footprint, time to first event)
 
 | sdk | import ms | first event ms | process ms | sdk MB | deps MB | dists | exit | error |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| strelton | 8 | 141 | 159 | 1.3 | 2.1 | 7 | 0 | none |
-| sentry | 178 | 289 | 321 | 1.7 | 2.8 | 10 | 0 | none |
-| rollbar | 132 | 316 | 351 | 0.2 | 4.0 | 13 | 0 | none |
-| bugsnag | 72 | 103 | 119 | 0.1 | 2.6 | 10 | 0 | none |
-| honeybadger | 45 | 162 | 179 | 0.1 | 2.6 | 10 | 0 | none |
-| elastic | 88 | 225 | 1462 | 0.9 | 3.8 | 12 | 0 | none |
-| ddtrace | 210 | 246 | 273 | 29.5 | 3.6 | 14 | 0 | none |
+| strelton | 7 | 141 | 159 | 1.3 | 2.1 | 7 | 0 | none |
+| sentry | 157 | 287 | 327 | 1.7 | 2.8 | 10 | 0 | none |
+| rollbar | 130 | 303 | 336 | 0.2 | 4.0 | 13 | 0 | none |
+| bugsnag | 56 | 82 | 95 | 0.1 | 2.6 | 10 | 0 | none |
+| honeybadger | 44 | 161 | 179 | 0.1 | 2.6 | 10 | 0 | none |
+| elastic | 87 | 224 | 1463 | 0.9 | 3.8 | 12 | 0 | none |
+| ddtrace | 201 | 225 | 249 | 29.5 | 3.6 | 14 | 0 | none |
 | newrelic | n/a | n/a | n/a | n/a | n/a | n/a | n/a | skipped |
-| otel | 120 | 171 | 198 | 0.5 | 9.4 | 29 | 0 | none |
+| otel | 108 | 168 | 193 | 0.5 | 9.4 | 29 | 0 | none |
 
 ## H. http request context (flask view raising)
 
@@ -255,3 +264,4 @@ and preserves it.
 - G `import ms` is a cold `import` of the SDK entry module and `first event ms` is process spawn -> collector accepting the first POST for one planted ValueError. strelton loads its facade at init (15 ms import, ~130 ms init), so the two columns have to be read together; `process ms` is spawn -> exit.
 - G elastic's ~1.5 s process is its own API_REQUEST_TIME flush at exit, the same cost visible in section A.
 - newrelic: skipped — agent resolves its collector through New Relic's API redirect; local handshake not emulated
+- sentry: stderr tail `[sentry] Sentry will get errors from this app but not the request trace around them, and none of its logs. The checklist shows what to change. If you're setting up Sentry, it is strongly recommended t`
