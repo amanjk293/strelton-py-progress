@@ -299,7 +299,7 @@ F. ~~**invalid option values**~~ DONE (D99): `_validate_init_options` owns the e
   partial run, `git checkout .agent/SCORES.md` and merge only that SDK's rows; after a full run,
   re-add the state section (it is not generated). Both were done at 11:32 on 2026-12-24.
 
-10. **Strelton init is ~101-112 ms of module loading** - RE-MEASURED (D101), and the answer changed:
+10. **Strelton init is ~98 ms of module loading** - RE-MEASURED (D101), first slice done (D102 see below), and the answer changed:
    it is not regexes. 157 modules are imported during init and `import strelton._facade` alone is
    78 ms; optional integration modules add 11 ms; redaction compiles are 19.6 ms of which 9.8 ms is
    the structural alternation that already runs on a daemon thread (`warm_structural_secret`), so

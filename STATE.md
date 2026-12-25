@@ -1,5 +1,22 @@
 # STATE.md
 
+## First module off the init budget: redaction is lazy (2026-12-23)
+- D102: `init()` **114.4 -> 98.1 ms** (median of 11 fresh processes), first delivered event
+  **121.1 -> 120.2 ms** (unchanged). `strelton.core.redaction` (27 ms) no longer loads at init: it was
+  pulled in three ways - `_facade`'s `Redactor.from_config`, `breadcrumbs`' module-level
+  `_REDACTOR = Redactor()`, and `ai/ai.py`'s module-scope `from ... redaction import redact`. All three
+  are lazy now (`_LazyRedactor`, `_redactor_instance()`, in-function import).
+- Rejected with numbers: a prefetch thread from init gave 116.6-118.7 ms init vs 92.5-101.2 ms without,
+  so `warm_structural_secret` is opt-in and the first finalize compiles the alternation on the worker.
+- Tests: `tests/test_redaction_warm.py` rewritten - fresh-process pin that `strelton.core.redaction` is
+  absent from `sys.modules` after `init()`, first-use construction for the state redactor and the
+  breadcrumb buffer, plus the two existing lazy-compile tests. Gate **884 passed / 81 skipped**.
+- Docs: `docs/guides/performance.md` startup-cost table; AGENTS.md invariant now says nothing on the
+  init path may import redaction and why (it re-adds 27 ms).
+- Next on the init budget: `_facade`'s 78 ms of eager imports (breadcrumbs 31 ms was partly redaction -
+  re-measure it now), transport 16 ms, config 13 ms, then the 11 ms of optional integrations.
+- Commit `bb9f4dc8`, pushed to `fork`.
+
 ## Skip inventory audited, init() gap re-measured (2026-12-23)
 - D101: `init()` is **101-112 ms** on this host (`import strelton` is 5 ms, first capture 0.2 ms) and
   the cost is import, not regexes: 157 modules imported, `import strelton._facade` 78 ms, optional

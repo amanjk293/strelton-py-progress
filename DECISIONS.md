@@ -1608,3 +1608,32 @@ matrix. Proven environment-only by installing tornado and falcon into the same i
 turned four skips into four passes. `tests/test_framework_presence.py` skipped before checking, so four
 installed frameworks skipped in the gate too - it now asserts for what is present and skips only what
 is missing. Published as `docs/guides/test-suite.md`.
+
+### D102 - Redaction leaves the init path: init() 114.4 -> 98.1 ms, first event unchanged
+
+D101 said the remaining cost is `_facade`'s import (78 ms) and that lazy imports need a per-module
+budget. This is the first module off that budget, chosen because it had a measurable price tag:
+`strelton.core.redaction` is 27 ms and was pulled in twice at init scope - `_facade` built
+`Redactor.from_config(config)` during `_init_impl`, and `core/breadcrumbs` built a `Redactor()` for its
+default buffer at module import, so even deferring one of them changed nothing. A trace on
+`builtins.__import__` found the third path: `ai/ai.py` imports `redact` at module scope to format model
+responses.
+
+Change: `_facade._LazyRedactor` (lock, builds `Redactor.from_config` on first `.redact`, delegates the
+rest through `__getattr__`), `breadcrumbs._redactor_instance()` (same shape, `_Redacts` Protocol so mypy
+does not need a cast), and `ai/ai.py` imports `redact` inside `_content`.
+
+Measured, median of 11 fresh processes per column: `init()` **114.4 -> 98.1 ms**; process start to
+first delivered event **121.1 -> 120.2 ms**, i.e. the 16 ms left the init path rather than the program.
+That is the honest framing: the module still has to load, it just loads on the delivery worker.
+
+The prefetch idea was measured and rejected. Starting `warm_structural_secret` on a daemon thread from
+init gave 116.6-118.7 ms init, against 92.5-101.2 ms with no prefetch: 27 ms of redaction import
+running concurrently with 75 ms of remaining init costs more in GIL contention than it saves, and the
+first event did not improve either. So `warm_structural_secret` is opt-in now; the first finalize pays
+the compile once on the worker.
+
+Pinned by `tests/test_redaction_warm.py`: a fresh process asserts `strelton.core.redaction` is absent
+from `sys.modules` after `init()`, and both construction sites are asserted to build on first use. The
+old test asserting init warms the structural secret is gone because that is no longer true; the reason
+is in AGENTS.md as an invariant so the next module-scope import of redaction is caught in review.
