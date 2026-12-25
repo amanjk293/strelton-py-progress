@@ -2104,3 +2104,18 @@ installed. New tests pin late-join and exception safety for both installers.
 
 All twelve real-package files in one session: 21 passed, 16 skipped. Suite 967 passed / 47 skipped; conformance
 444 files 0 problems; ruff and mypy clean. SDK commit `d57435ca`.
+
+### D117 - celery handler dropped on second install, data-app handler could break the app
+
+Closing the D114-D116 audit. `install_celery` early-returned on `Task._strelton_auto`, which correctly avoids a
+second wrapper but silently discarded a second handler. Handlers now register in `HandlerRegistry` under
+`"celery"` before the guard; the one wrapper dispatches to all of them.
+
+`data_apps.emit` called the handler unguarded inside `with span:`, so a raising subscriber converted a good
+render into an exception. Suppressed now, matching `web._emit` and celery's `after`.
+
+Deliberately not changed: `web.py` handlers belong to per-instance middleware/decorator objects, not a global
+patch, and already suppress; `set_span_sink`/`set_http_sink` remain single-slot because they are undocumented
+`__all__` entries that only the SDK and tests call.
+
+Suite 969 passed / 47 skipped; real celery in the scratch venv 3 passed; conformance 444/0; ruff, mypy clean.

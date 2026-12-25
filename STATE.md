@@ -1,5 +1,11 @@
 # STATE.md
 
+## Celery and data apps (2026-12-25, D117)
+- `install_celery` registers its handler in `_HANDLERS` before the `_strelton_auto` guard, so a second install
+  joins instead of being dropped; the single wrapper dispatches to all handlers.
+- `data_apps.emit` suppresses handler exceptions (a bad subscriber no longer breaks a Streamlit/Gradio/Dash app).
+- Audit closed: `web.py` handlers are per-instance and already suppress; span/http sinks left single-slot.
+- Suite 969 passed / 47 skipped; real celery 3 passed; conformance 444/0.
 ## Messaging/orchestration handlers join too (2026-12-25, D116)
 - Same replace-on-different-handler bug as D115 in `install_messaging_instrumentation` and
   `install_orchestration_instrumentation`; both now use a shared `HandlerRegistry` (`integrations/_handlers.py`),
