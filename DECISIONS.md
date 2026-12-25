@@ -1243,3 +1243,16 @@ prose `the map key=abc is set` are all byte-identical. The parameter list covers
 `subscription-key`, `sharedaccesskey` and `sas`. Suite 899 passed (CLAIMS.md regenerated for the new
 green date); the 06:05 arena run is unchanged on every row.
 
+D81. Surface audit of every container the SDK emits by itself (no code change, so future sessions do
+not repeat it). Probes with `init(handler=...)` plus tracing on: (a) db spans are safe by construction,
+`sanitize_statement` replaces every literal, hex, named and positional placeholder with `?` before
+`emit_db_span` sees it (`SELECT * FROM t WHERE token = ?`), so bound values never reach a span; (b)
+kafka/pika/aio-pika proxies emit only `messaging.system` and envelope headers, never bodies; (c)
+framework request bodies are recorded as `{length, content_type}`, never as text; (d) AI prompt and
+completion text is recorded only when a `ContentPolicy` enables it, and those events go through the
+facade `sink` -> `_deliver`, so they are masked like any other event (verified with a policy-enabled
+`instrument_ai_call` and a `token=`/`password=` prompt: the AI handler sees the value, the uploaded
+event does not); (e) queue and console breadcrumbs are masked (`{"api_token": "[Filtered]"}`,
+`connecting with password=[Filtered]`). The remaining weak spot found and fixed this session was the
+span-attribute URL query (D80).
+

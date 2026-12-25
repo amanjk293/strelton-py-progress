@@ -156,6 +156,13 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
     smaller batches trade A linearly. Do not reopen without a batch design that beats
     64 x dict. D74 ran the arena app under `-X dev -W error::ResourceWarning` in sweep, memory and
     http modes: exit 0, no warnings, so the transport's socket and the source-context reader are
+40. D81 audited every self-emitted container (db statements sanitize to `?`, queue proxies carry
+    attributes only, bodies are length-only, AI content passes through `_deliver`, breadcrumbs masked).
+    G headroom measured: init is 88-100 ms and is ~85% imports, integration imports are 11 ms in total
+    and delivery after capture is 6.6 ms, so G has ~10-15 ms of realistic slack (lazy regex compile in
+    `core/redaction.py`, 54 patterns, ~10 ms). Rejected for now as churn against a best-in-field A/E.
+    Next: breadth in H2 - a 15th framework (`django-ninja`, installed in the project venv, exercised
+    through the django instrumentation).
 39. D80 closed the URL-query gap on span attributes. The capture-path file now covers message,
     exception, logging, breadcrumb and span containers. Next in order: the same treatment for the
     other span-attribute shapes the instrumentation emits by itself (db.statement parameters, forms),
