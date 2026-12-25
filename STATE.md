@@ -1,5 +1,16 @@
 # STATE.md
 
+## Arena guard satisfied for the lazy init (2026-12-23)
+- D104: A/B of `run_setup` (7 samples, `0c7afba7` vs `9f21953b`): first event **140.0 -> 138.2 ms**,
+  process 158.7 -> 155.9 ms, import flat. Section E: repeat p50 **0.197 -> 0.189**, p99 0.459 -> 0.402;
+  unique p50 flat 0.125, p99 0.249 -> 0.237. So the lazy init did not buy startup with capture time.
+- Arena's first-event number is dominated by interpreter + plant + POST + collector handshake, which is
+  why a 22 ms init saving reads as 2 ms there; the isolated harness (11 samples) is where init moves.
+- SCORES.md E and G rows updated with provenance ("targeted rerun at `9f21953b`"), not as a full run.
+- Owed: a full nine-SDK `run.py` rerun before any of this is called final.
+- Next: pick the next item off NEXT.md - candidates are flakiness (still NOT MEASURED) and the G
+  subsystem redesign (defer transport/tracing/diskqueue), both priced in D103/D104.
+
 ## Observability exports lazy; init 114.4 -> 91.8 ms cumulative (2026-12-23)
 - D103: `observability/__init__.py` eager re-exports (`remote_profile`, `session_replay`) replaced with
   the `__getattr__` pattern already used by `ai` and `ops`. `init()` **94.6 -> 91.8 ms** (median of 11

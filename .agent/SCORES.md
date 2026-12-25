@@ -27,6 +27,15 @@ quieter, so treat it as noise until it repeats. The 06:38 G spike (8 / 141 / 159
 is why the band is wider than the 5-6 / 136-138 / 154-157 it had held for nine runs. The 17:50 unique p99 of 0.244 did not repeat (05:44: p50 0.122, spread
 0.121-0.124), so it was noise.
 
+Sections E and G were re-measured on 2026-12-23 at `9f21953b` after D102 (redaction loads on first
+delivery) and D103 (`observability` re-exports lazily), as a targeted rerun: `run_setup` with 7 samples
+and `run_perf` with its usual 3, everything else from the full run recorded above. G first event
+140.0 -> 138.2 ms and process 158.7 -> 155.9 ms against the same-session A/B at `0c7afba7` (import
+6 ms, first event 138, process 156 in the table). E repeat p50 0.197 -> 0.189, p99 0.459 -> 0.402;
+unique p50 flat at 0.125, p99 0.249 -> 0.237. Both columns moved in the right direction or stayed
+flat, so the lazy init did not buy startup with capture time. A full nine-SDK rerun is still owed
+before any of this is called final.
+
 Where strelton stands, per section:
 - D memory: **43% of the gap closed this cycle, column still lost**. rss delta 0.89 MB against
   sentry 0.72, elastic 0.53, honeybadger 0.04, rollbar/ddtrace/otel 0.00 (bugsnag 44.21). It was
@@ -151,8 +160,8 @@ prose and only the tables change.
 
 | sdk | scenario | p50 ms | p99 ms | mean ms | events/s | samples | p50 spread |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| strelton | repeat | 0.197 | 0.459 | 0.220 | 4550 | 3 | 0.188-0.208 |
-| strelton | unique | 0.125 | 0.249 | 0.133 | 7509 | 3 | 0.124-0.127 |
+| strelton | repeat | 0.189 | 0.402 | 0.202 | 4957 | 3 | 0.189-0.198 |
+| strelton | unique | 0.125 | 0.237 | 0.139 | 7193 | 3 | 0.124-0.126 |
 | sentry | repeat | 1.188 | 2.280 | 1.310 | 764 | 3 | 1.168-1.246 |
 | sentry | unique | 0.552 | 0.923 | 0.571 | 1752 | 3 | 0.546-0.552 |
 | rollbar | repeat | 49.082 | 56.942 | 49.466 | 20 | 3 | 49.025-49.958 |
@@ -217,7 +226,7 @@ prose and only the tables change.
 
 | sdk | import ms | first event ms | process ms | sdk MB | deps MB | dists | exit | error |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| strelton | 7 | 141 | 159 | 1.3 | 2.1 | 7 | 0 | none |
+| strelton | 6 | 138 | 156 | 1.3 | 2.1 | 7 | 0 | none |
 | sentry | 157 | 287 | 327 | 1.7 | 2.8 | 10 | 0 | none |
 | rollbar | 130 | 303 | 336 | 0.2 | 4.0 | 13 | 0 | none |
 | bugsnag | 56 | 82 | 95 | 0.1 | 2.6 | 10 | 0 | none |

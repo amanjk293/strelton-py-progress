@@ -56,3 +56,11 @@ D103: `observability/__init__.py` resolves its exports through `__getattr__` (li
 with the first event flat at ~120 ms. P5's remaining gap needs a subsystem redesign - the tail is flat
 (transport 5.7 ms self, config 3.4, hashlib 2.9) - so do not spend another cycle on per-module
 deferrals without new measurements; guard any redesign with the arena G column.
+
+D104: the arena guard for D102/D103 is satisfied - same-session A/B (`0c7afba7` vs `9f21953b`, 7
+`run_setup` samples): first event 140.0 -> 138.2 ms, process 158.7 -> 155.9 ms, import flat; section E
+repeat p50 0.197 -> 0.189, p99 0.459 -> 0.402, unique p50 flat. The arena first-event number is
+dominated by interpreter + plant + POST + collector handshake, so a 22 ms init saving reads as ~2 ms
+there; the isolated 11-sample harness is where init moves. SCORES.md E/G rows carry provenance as a
+targeted rerun. Owed: full nine-SDK rerun. Init is now 91.8 ms and at the structural floor short of a
+subsystem redesign.

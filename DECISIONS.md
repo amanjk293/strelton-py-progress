@@ -1660,3 +1660,23 @@ of self time, config 3.4, hashlib 2.9. Reaching 50 ms from here means deferring 
 facade uses at init (transport, tracing, diskqueue), which is a design change with a first-capture and
 instrumentation-coverage risk, not a slice. That is the honest stopping point for micro-slicing; the
 next attempt should be priced as a redesign with the arena G column as the guard.
+
+### D104 - Arena guard for D102/D103: E and G re-measured, neither column regressed
+
+NEXT.md item 31 set the rule for touching G: revisit it only with a design that makes init lazy *and*
+proves the first event is not slower. D102 and D103 were exactly that kind of change, so they were
+guarded in the arena rather than in the isolated harness alone.
+
+A/B in one session, 7 `run_setup` samples each, baseline = `0c7afba7` checked out over `packages`:
+`first_event_ms` **140.0 -> 138.2**, `wall_ms` **158.7 -> 155.9**, `import_ms` 5.53 -> 5.61 (noise).
+Section E, 3 samples: repeat p50 **0.197 -> 0.189**, p99 **0.459 -> 0.402**; unique p50 0.125 -> 0.125,
+p99 0.249 -> 0.237.
+
+Read honestly: the arena's first-event number is dominated by interpreter start, the plant, the POST
+and the collector handshake, so a 22 ms init saving shows up as 2 ms there, not 22. What the
+measurement does establish is the thing the rule asked for - the first delivery is not slower, and the
+capture column improved slightly rather than paying for the startup win. The bigger part of the init
+saving is real but only visible where init is isolated (D102/D103).
+
+SCORES.md carries these as a targeted rerun with its provenance stated, not as a fresh full field run;
+the nine-SDK rerun is still owed before the numbers are called final.
