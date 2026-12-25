@@ -1,5 +1,23 @@
 # STATE.md
 
+## Redaction value cache at every length (2026-12-23, E2 first cut)
+- D100: `_string` only cached values of 16+ characters, so every short identifier paid the whole
+  `_string_value` funnel (~1.35 us) on every event. One condition changed: the cache is consulted at
+  every length. The invalidation point (clear when the sensitive set is learned mid-event) is
+  unchanged, and a new test pins an 11-character secret that was cached before it was known.
+- Measured `tools/bench_capture_stages.py --count 2000`: `_finalize_event` p50 **0.3647 -> 0.2553 ms**,
+  p99 **0.5462 -> 0.4268 ms** (-30% / -22%). With every breadcrumb message and traceback line unique
+  the win is 1.93 -> 1.81 ms per event (6%) - the honest floor, recorded alongside the best case.
+- Correctness: differential run of 4,428 strings x 2 policies (cold vs warm vs repeated redactor),
+  0 differences; redaction suites 309 passed.
+- Gate green: secret-scan 0, items 173/173, conformance 443/0, ruff clean, mypy clean,
+  **878 passed / 85 skipped (247.64 s)**, ultimate loop 3/3. Commit `c46e70d6`, pushed to `fork`.
+- `docs/benchmarks/capture-stages.json` regenerated; `docs/guides/performance.md` and `AGENTS.md`
+  updated with both the repeated-value and unique-value figures.
+- Remaining lever: the prose prefilter from E2 (anchors `private, eyj, bearer, basic, akia, asia,
+  xox, aiza, atbb, SK`, strings of letters and spaces under 32 chars). Deferred with the audit
+  written down in D100 and `NEXT.md` E2b.
+
 ## Init option values validated (2026-12-23)
 - D99: a bad value inside a known option (`mode="weird"`, `queue_policy="bogus"`, `wire_format="xml"`,
   `queue_encoding="gzip"`, `envelope_type="text/plain"`) used to reach the transport, raise there, and

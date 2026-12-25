@@ -1548,3 +1548,35 @@ Deliberately unchanged: a bad DSN or a transport that fails for another reason s
 disabled with `init()` returning `False`, since that is the documented fail-open path and
 `strict=True` already escalates it. `tests/test_init_option_values.py` pins all of the above;
 `docs/guides/troubleshooting.md` gained a section on the two failure shapes.
+
+### D100 - Redacted values are cached at every length, not only above 16 characters
+
+E2 in `NEXT.md` asked for a per-call redaction profile before any patch. It showed the cost is not one
+rule but a funnel: `_string_value` runs about 30 substring tests and several regex attempts per string,
+1.35 us each, and `_string` only consulted `_value_cache` when the value was at least 16 characters
+long. Everything shorter - log levels, `ValueError`, frame function names, tag values - paid the full
+funnel on every event, for every event, forever.
+
+Changed one condition: `_string` now looks up the cache for every value. Nothing else moved. The cache
+was already invalidated in the only place it can go stale (when the sensitive-string set is learned
+mid-event, `_value_cache.clear()` before the second pass), so a cached short value cannot outlive a
+secret that covers it. A new test pins exactly that case with an 11-character secret, plus a test that
+the cache is populated for a short value.
+
+Measured, `tools/bench_capture_stages.py --count 2000`, same 3.7 KB event: `_finalize_event` p50
+0.3647 -> 0.2553 ms and p99 0.5462 -> 0.4268 ms, so one worker moves from ~2,700 to ~3,900 events/s on
+repeating values. The bench repeats one event, so the same event was rebuilt with every breadcrumb
+message and traceback line made unique: 1.93 -> 1.81 ms per event, 6%. Both numbers are recorded in
+`docs/guides/performance.md` and `AGENTS.md` because the 30% is a best case, not the norm.
+
+Correctness evidence beyond the suite (878 passed, 85 skipped): a differential run over 4,428 strings
+(fixed corpus plus random strings over the token alphabet plus letters-only prose) under two policies,
+with and without a user pattern, comparing a cold redactor, a warm one and a repeated one. Zero
+differences.
+
+Not done, deliberately: the prose prefilter sketched in E2 (strings of letters and spaces, under 32
+characters, with no rule anchor, returning early). It is auditable - the only rules that can fire on
+such a string are the "PRIVATE KEY", JWT, bearer/basic, AWS, Slack, Google and platform-token guards,
+so the anchor set is `private, eyj, bearer, basic, akia, asia, xox, aiza, atbb, SK` - but with the
+cache in place the remaining gain is on unique short prose only, and the audit's risk is a missed
+provider pattern. Recorded in `NEXT.md` for whoever picks it up with a differential harness.

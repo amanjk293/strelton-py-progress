@@ -32,16 +32,19 @@ E. ~~**p99 tail (P0)**~~ PROFILED (D98): `tools/bench_capture_stages.py` ->
    above a quarter of it; the worker pays 0.360 ms of redaction per event (92% of `_finalize_event`,
    ~234 nodes and ~211 `_key_is_sensitive` calls), which caps one worker near 2,700 events/s and is
    what turns a slow receiver into a p99 tail. Transport untouched, per the evidence.
-E2. **Redaction throughput** — the one measured lever left, and it needs a rule audit, not a patch.
-   Measured inside `_finalize_event`: 112 `_string_value` calls per event at 1.35 us each = 0.151 ms
-   of the 0.367 ms; `_redact_entropy` is never reached on this event (0 calls), so the cost is the
-   ~30 substring tests and regex attempts in the `_string_value` chain plus `_walk`'s per-node
-   overhead over 234 nodes. The key-sensitivity cache already exists (`_key_cache`, keyed on the raw
-   key), so that idea is spent. The promising shape is one conservative prefilter: strings whose
-   characters cannot begin any rule and that contain none of the ~12 keyword anchors return early.
-   Doing that safely means auditing every rule in `redaction.py` first, which is a design task, not
-   a heartbeat patch. Do the audit, write the prefilter, and prove it with the corpus tests plus a
-   differential run over a large real event set, not by eyeballing the chain.
+E2. **Redaction throughput** — FIRST CUT DONE (D100): the per-call profile showed the cost is the
+   `_string_value` funnel (~1.35 us per string, ~30 substring tests and several regex attempts), and
+   `_string` only cached values of 16+ characters, so short identifiers re-ran it forever.
+   `_string` now consults `_value_cache` at every length. Measured: `_finalize_event` p50
+   0.3647 -> 0.2553 ms, p99 0.5462 -> 0.4268 ms on repeating values; 1.93 -> 1.81 ms (6%) when every
+   string is unique. Differential run 4,428 strings x 2 policies, 0 differences; gate 878 passed.
+E2b. **Prose prefilter** (optional, only worth it for unique short prose): a string of letters and
+   spaces under 32 characters that contains none of `private, eyj, bearer, basic, akia, asia, xox,
+   aiza, atbb, SK` (plus case-sensitive `SK`) cannot be touched by any rule - the digit rules need
+   digits, the URL/query/SQL/CLI rules need punctuation, the base64 rule needs 32+ characters, and
+   every keyword rule needs one of those anchors. Audit is done; the remaining risk is a missed
+   provider pattern, so it needs the same differential harness as D100 before it ships. Skipped for
+   now because the cache already covers the repeating case.
 E3. ~~**Loose end**~~ RESOLVED (same sitings as D98): `stats()['queue_depth']` is `_queue.qsize()`,
    and the encoder's compact path does fire past `queue_compact_after=16`. The flat capture p50 was
    an artifact: that session carried no breadcrumbs, so the ~700 B event never passed
