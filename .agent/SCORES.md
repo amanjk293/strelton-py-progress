@@ -36,6 +36,11 @@ sixteen framework rows clean, newrelic skipped for the D35 reason. The run is th
 `sudo dockerd` and six backend containers up, which is why it is worth recording: the box was busier than
 during the quiet bands and every number still landed inside them.
 
+H2 gained a sixteenth row at 2026-12-25 16:40 (D125): `django-ninja`, run through the new
+`NinjaAPI.on_exception` hook. The row comes from a targeted `run_http_frameworks()` call rather than a full
+nine-target run, because the other fifteen rows are unchanged and were all green in the 15:53 run; the table
+above is the 15:53 generation with this one row merged in.
+
 Where strelton stands, per section:
 - D memory: **43% of the gap closed this cycle, column still lost**. rss delta 0.89 MB against
   sentry 0.72, elastic 0.53, honeybadger 0.04, rollbar/ddtrace/otel 0.00 (bugsnag 44.21). It was
@@ -259,6 +264,7 @@ prose and only the tables change.
 | fastapi | 1 | ValueError | 1 | yes | yes | yes | yes | `/orders/{order_id}` | clean | 0 | none |
 | django | 1 | ValueError | 1 | yes | yes | yes | yes | `/orders/<str:order_id>` | clean | 0 | none |
 | django-asgi | 1 | ValueError | 1 | yes | yes | yes | yes | `/orders/<str:order_id>` | clean | 0 | none |
+| django-ninja | 1 | ValueError | 1 | yes | yes | yes | yes | `/orders/<str:order_id>` | clean | 0 | none |
 | bottle | 1 | ValueError | 1 | yes | yes | yes | yes | `/orders/<order_id>` | clean | 0 | none |
 | cherrypy | 1 | ValueError | 1 | yes | yes | yes | yes | `/orders/{order_id}` | clean | 0 | none |
 | falcon | 1 | ValueError | 1 | yes | yes | yes | yes | `/orders/{order_id}` | clean | 0 | none |
@@ -277,7 +283,7 @@ prose and only the tables change.
 - H enables each SDK's own flask integration through `Adapter.instrument_app`, so the column compares integrations rather than manual capture calls: strelton's WSGI middleware, sentry's auto-enabled FlaskIntegration, `rollbar.contrib.flask.init`, `bugsnag.flask.handle_exceptions`, `elasticapm.contrib.flask.ElasticAPM` (sharing the adapter's client), honeybadger's `FlaskHoneybadger`, `FlaskInstrumentor` for otel, and `ddtrace.patch(flask=True)` from the adapter's init. What each reports is then its own behaviour: bugsnag, honeybadger and ddtrace emit nothing for a flask-handled 500, elastic emits an event with no request context, rollbar omits the query string, otel omits headers (its flask instrumentation does not capture them in 0.67b2).
 - otel's request context is rebuilt by the decoder from the http semantic conventions (`http.target` + `http.scheme` + `http.host` -> url, `http.route`, `http.status_code`, `http.request.header.*` -> headers); before that change the decoder hard-coded `request: None` and scored otel 0 here regardless of what it sent.
 - H2 `secret` plants one token in the query string (`token=...`) and one in a header outside the allow-list (`X-Api-Key`) and greps the uploaded bytes for either. `clean` means neither value left the process in clear.
-- H2 `route` is what strelton puts in `request.route` / `transaction`. A template (`/orders/{order_id}`) means a parameter cannot explode grouping; `path` means the framework gave the SDK no matched rule to report. tornado and cherrypy have no rule table at all: the first reports the matched regex with its groups named after nothing, so the SDK names positional groups `{arg}`/`{arg2}`; the second dispatches over an object tree, so the SDK rebuilds the template from the handler it called and the segments it passed as arguments. django-asgi drives the same view through `get_asgi_application()`, a separate code path from the WSGI row: the probe feeds the ASGI scope by hand and ends the body with a delayed `http.disconnect`, because Django drops a response whose client disappears first.
+- H2 `route` is what strelton puts in `request.route` / `transaction`. A template (`/orders/{order_id}`) means a parameter cannot explode grouping; `path` means the framework gave the SDK no matched rule to report. tornado and cherrypy have no rule table at all: the first reports the matched regex with its groups named after nothing, so the SDK names positional groups `{arg}`/`{arg2}`; the second dispatches over an object tree, so the SDK rebuilds the template from the handler it called and the segments it passed as arguments. django-ninja mounts a `NinjaAPI` under `path("", api.urls)` and reports django's resolver route for the inner match; its own `on_exception` hook is what captures there, since a registered `@api.exception_handler` would otherwise answer the request with nothing reported (D125). django-asgi drives the same view through `get_asgi_application()`, a separate code path from the WSGI row: the probe feeds the ASGI scope by hand and ends the body with a delayed `http.disconnect`, because Django drops a response whose client disappears first.
 - E rollbar ~50 ms per capture is rollbar's own request pacing (api.request_timeout/50 ms interval), not capture CPU cost.
 - G `import ms` is a cold `import` of the SDK entry module and `first event ms` is process spawn -> collector accepting the first POST for one planted ValueError. strelton loads its facade at init (15 ms import, ~130 ms init), so the two columns have to be read together; `process ms` is spawn -> exit.
 - G elastic's ~1.5 s process is its own API_REQUEST_TIME flush at exit, the same cost visible in section A.

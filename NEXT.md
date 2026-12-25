@@ -284,6 +284,10 @@ G. ~~**G subsystem redesign**~~ PRICED AND CLOSED (D107). First event = 22 spawn
     adding a row, because a row that reports `path` instead of a template is a regression to the claim.
     Next: an ASGI host with the middleware installed the way a deployment does it (`ASGI_APPLICATION`
     plus a real server), then the E inline-path probe.
+47. ~~django-ninja~~ DONE (D125): `NinjaAPI.on_exception` is patched, so the `@api.exception_handler`
+    case (0 events before) now reports one. H2 has the row. Next framework-shaped gaps worth a probe:
+    flask blueprints reporting the full rule, and an ASGI host that installs middleware the way a
+    deployment does (uvicorn + `ASGI_APPLICATION`).
 40. D81 audited every self-emitted container (db statements sanitize to `?`, queue proxies carry
     attributes only, bodies are length-only, AI content passes through `_deliver`, breadcrumbs masked).
     G headroom measured: init is 88-100 ms and is ~85% imports, integration imports are 11 ms in total

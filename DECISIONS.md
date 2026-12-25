@@ -2236,3 +2236,25 @@ synthetic benchmark number and races the capturing thread for the import lock (t
 between 0.3 and 21 ms); for inline mode it is lost against the POST. What landed instead is a subprocess test
 pinning the worker property (`test_worker_delivery_keeps_redaction_off_the_capturing_thread`) so the good case
 cannot regress silently. Item 1 is closed.
+
+### D125 - django-ninja: errors it answers itself were invisible
+
+django-ninja executes the view inside its own exception machinery, so a registered
+`@api.exception_handler` (the normal way to return JSON errors) consumes the exception before Django's
+`got_request_exception` fires. Probed with django 6.1.4 + ninja 1.8.0: a handler that returns 500 gave
+**0 captured events**; the same route without a handler gave 1.
+
+`install_django_ninja()` in `integrations/frameworks.py` patches `NinjaAPI.on_exception` at the class:
+status >= 500 and not a `ninja.errors.HttpError` gets `report_exception(..., framework="django-ninja")`
+with the resolved route, then the original handler runs. `report_exception` marks the exception, so in
+the default (re-raise) case Django's receiver does not report it a second time - both scenarios capture
+exactly one event. `frameworks_auto` watches `ninja`, so the hook installs whether ninja is imported
+before or after `init()`.
+
+Tests: `tests/test_django_ninja.py` (five subprocess scenarios against real django-ninja: handled,
+re-raised, 404, success, import-after-init). Arena: H2 gained a `django-ninja` row
+(`/orders/<str:order_id>`, one ValueError, request context, clean secret) - merged into the 15:53 table
+from a targeted `run_http_frameworks()` call, since the other fifteen rows were unchanged.
+
+Project style note: `tools/conformance.py` forbids both comments and docstrings in package code, so the
+rationale lives here and in the test docstring rather than next to the patch.

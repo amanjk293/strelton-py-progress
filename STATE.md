@@ -1,5 +1,11 @@
 # STATE.md
 
+## django-ninja (2026-12-25, D125)
+- `install_django_ninja()` patches `NinjaAPI.on_exception`; a registered `@api.exception_handler` used to
+  swallow the failure (0 events) and now reports one. `frameworks_auto` watches `ninja`.
+- Tests: `tests/test_django_ninja.py` (5 subprocess scenarios). H2 is sixteen rows wide.
+- django-ninja 1.8.0 is installed in both `/workspace/project/.venv` and `/tmp/da`; the test skips if
+  ninja is absent.
 ## Redaction import (2026-12-25, D124)
 - Worker transport: first capture 0.29-0.36 ms, redaction imported on the worker, not the caller. Pinned by
   `tests/test_redaction_warm.py::test_worker_delivery_keeps_redaction_off_the_capturing_thread`.
