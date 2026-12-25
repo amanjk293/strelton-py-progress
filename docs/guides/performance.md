@@ -94,19 +94,24 @@ median of 11 fresh processes per column:
 
 | Stage | before | after |
 |---|---|---|
-| `init()` | 114.4 ms | 98.1 ms |
+| `init()` | 114.4 ms | 91.8 ms |
 | process start to first delivered event | 121.1 ms | 120.2 ms |
 
-The 16 ms came out of the init path, not out of the work, which is why the first-event row does not
+The 22 ms came out of the init path, not out of the work, which is why the first-event row does not
 move. `strelton.core.redaction` - 27 ms of module plus its regex constants - used to load during init
 because the facade and the breadcrumb buffer each built a `Redactor` at import; both are lazy now and
-the module is imported by the first delivery instead. `tests/test_redaction_warm.py` pins that with a fresh-process assertion that
-`strelton.core.redaction` is absent from `sys.modules` after `init()`.
+the module is imported by the first delivery instead. The remaining 2.8 ms came from
+`observability/__init__.py`, which re-exported `remote_profile` eagerly; it resolves through
+`__getattr__` now, like `ai` and `ops` already did. `tests/test_redaction_warm.py` and
+`tests/test_lazy_package_exports.py` pin both with fresh-process assertions on `sys.modules` after
+`init()`.
 
-What is left is import: 157 modules during init, `strelton._facade` alone 78 ms, the optional
-integration modules another 11 ms. Lazy imports move cost to first capture rather than removing it, so
-the next step is a per-module budget over `_facade`'s eager imports with the first-event number above
-as the guard.
+What is left is import: 157 modules during init, `strelton._facade` alone 67 ms, the optional
+integration modules another 11 ms, and after that it is a long tail - the largest single module left is
+`observability.transport` at 5.7 ms of self time, then `config` 3.4 ms and `hashlib` 2.9 ms. There is
+no longer one module worth 20 ms to defer. Lazy imports move cost to first capture rather than
+removing it, so the next step is a per-module budget over `_facade`'s eager imports with the
+first-event number above as the guard.
 
 ## Tuning checklist
 
