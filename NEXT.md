@@ -78,11 +78,10 @@ G. ~~**G subsystem redesign**~~ PRICED AND CLOSED (D107). First event = 22 spawn
 0. ~~Auto-instrumentation audit~~ DONE (D112 + D113): all 16 installed `frameworks_auto` roots probed;
    seven were failing on `partially initialized module`, fixed, and eight frameworks (flask, fastapi,
    starlette, quart, litestar, falcon, blacksheep, sanic) now have a subprocess zero-config guard.
-1. First-capture cost (D113): `capture_cold_ms` is 21 ms because the redaction module and its 54 regexes
-   load on the first delivery, which for an idle queue is the capturing thread. `warm_structural_secret()`
-   is exported and unused - wiring it (or a worker-side warm) into the transport worker start would move
-   the cost off the error path without putting it on init. Measure before and after, and keep
-   `test_init_does_not_import_redaction` green.
+1. ~~First-capture cost~~ CLOSED (D124): the redaction import is already on the transport worker, not the
+   capturing thread (0.29-0.36 ms first capture, pinned by a subprocess test). Only `dry_run` (the bench
+   gate's cold sample) and `mode="inline"` finalize on the caller, and warming them from init is either
+   synthetic or lost against inline's synchronous POST. Do not reopen without a real user report.
 2. ~~`*_auto` families never exercised~~ DONE (D114 + D119): every integration family has a real library
    installed in `/tmp/da` and passing, including airflow 3, dagster, weaviate 4.25, crewai, autogen-agentchat and
    semantic-kernel. D119 found airflow's deprecated patch path logging a warning on every init.
