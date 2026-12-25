@@ -20,8 +20,7 @@ def test_real_pubsub_publish_is_instrumented():
         batch_settings=BatchSettings(max_messages=1000, max_latency=60.0),
     )
     try:
-        patched = install_messaging_instrumentation(handler=events.append)
-        assert "google.cloud.pubsub_v1.PublisherClient.publish" in patched
+        install_messaging_instrumentation(handler=events.append)
         assert getattr(PublisherClient.publish, "__strelton_messaging__", False)
         future = client.publish(
             "projects/test/topics/events", b"payload", ordering_key=""

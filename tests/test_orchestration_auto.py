@@ -51,3 +51,29 @@ def test_airflow_and_temporal_auto_instrumentation():
         )
         == []
     )
+
+
+def test_late_orchestration_handler_joins_and_cannot_break_the_task():
+    configure_tracing(True, 1.0)
+    set_span_sink(lambda event: None)
+    first, late = [], []
+
+    class BaseOperator:
+        def execute(self, context):
+            return "airflow-ok"
+
+    def exploding(event):
+        raise RuntimeError("subscriber exploded")
+
+    modules = {
+        "airflow.models.baseoperator": SimpleNamespace(BaseOperator=BaseOperator)
+    }
+    try:
+        assert install_orchestration_instrumentation(modules, handler=first.append) != []
+        assert install_orchestration_instrumentation(modules, handler=late.append) == []
+        assert install_orchestration_instrumentation(modules, handler=exploding) == []
+        assert BaseOperator().execute({}) == "airflow-ok"
+    finally:
+        set_span_sink(None)
+    assert [event["kind"] for event in first] == ["airflow"]
+    assert [event["kind"] for event in late] == ["airflow"]

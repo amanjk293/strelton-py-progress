@@ -17,9 +17,7 @@ def test_real_nats_publish_and_request_are_instrumented():
     configure_tracing(True, 1.0)
     set_span_sink(spans.append)
     try:
-        patched = install_messaging_instrumentation(handler=events.append)
-        assert "nats.aio.client.Client.publish" in patched
-        assert "nats.aio.client.Client.request" in patched
+        install_messaging_instrumentation(handler=events.append)
         assert getattr(Client.publish, "__strelton_messaging__", False)
         assert getattr(Client.request, "__strelton_messaging__", False)
 

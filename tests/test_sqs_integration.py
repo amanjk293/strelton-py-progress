@@ -26,8 +26,7 @@ def test_real_sqs_send_message_success_and_error_are_instrumented():
     configure_tracing(True, 1.0)
     set_span_sink(spans.append)
     try:
-        patched = install_messaging_instrumentation(handler=events.append)
-        assert "botocore.client.BaseClient._make_api_call" in patched
+        install_messaging_instrumentation(handler=events.append)
 
         client = _client()
         stubber = Stubber(client)

@@ -9,12 +9,13 @@ from typing import Any, Callable, Optional
 
 from strelton.core.breadcrumbs import record_queue
 from strelton.core.import_hook import register_import_callback
+from strelton.integrations._handlers import HandlerRegistry
 from strelton.integrations.queues import publish_span
 
 _MARKER = "__strelton_messaging__"
 
 _ORIGINAL_ATTR = "__strelton_original__"
-_HANDLER_ATTR = "__strelton_handler__"
+_HANDLERS = HandlerRegistry()
 _ROOTS = frozenset({"nats", "google", "azure", "botocore"})
 
 
@@ -50,21 +51,17 @@ def _patch(
         Callable[..., Any],
     ],
     handler: Optional[Callable[[dict[str, Any]], Any]],
+    system: str,
 ) -> bool:
     original = getattr(cls, method, None)
     if not callable(original):
         return False
+    _HANDLERS.register(system, handler)
     if getattr(original, _MARKER, False):
-        existing_handler = getattr(original, "__strelton_handler__", None)
-        if handler is None or existing_handler is handler or existing_handler == handler:
-            return False
-        original = getattr(original, "__strelton_original__", None)
-        if not callable(original):
-            return False
-    wrapper = factory(original, handler)
+        return False
+    wrapper = factory(original, _HANDLERS.dispatcher(system))
     setattr(wrapper, _MARKER, True)
     setattr(wrapper, _ORIGINAL_ATTR, original)
-    setattr(wrapper, _HANDLER_ATTR, handler)
     try:
         setattr(cls, method, wrapper)
     except (AttributeError, TypeError):
@@ -259,25 +256,32 @@ def install_messaging_instrumentation(
                     method,
                     functools.partial(_nats_call, operation=method),
                     handler,
+                    "nats",
                 ):
                     patched.append(f"nats.aio.client.Client.{method}")
 
     pubsub = module("google.cloud.pubsub_v1")
     if pubsub is not None:
         publisher = getattr(pubsub, "PublisherClient", None)
-        if publisher is not None and _patch(publisher, "publish", _google_publish, handler):
+        if publisher is not None and _patch(
+            publisher, "publish", _google_publish, handler, "google_pubsub"
+        ):
             patched.append("google.cloud.pubsub_v1.PublisherClient.publish")
 
     servicebus = module("azure.servicebus")
     if servicebus is not None:
         sender = getattr(servicebus, "ServiceBusSender", None)
-        if sender is not None and _patch(sender, "send_messages", _azure_send, handler):
+        if sender is not None and _patch(
+            sender, "send_messages", _azure_send, handler, "azure_servicebus"
+        ):
             patched.append("azure.servicebus.ServiceBusSender.send_messages")
 
     botocore = module("botocore.client")
     if botocore is not None:
         base = getattr(botocore, "BaseClient", None)
-        if base is not None and _patch(base, "_make_api_call", _sqs_call, handler):
+        if base is not None and _patch(
+            base, "_make_api_call", _sqs_call, handler, "aws_sqs"
+        ):
             patched.append("botocore.client.BaseClient._make_api_call")
 
     return patched

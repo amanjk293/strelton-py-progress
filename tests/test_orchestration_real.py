@@ -22,8 +22,7 @@ def test_real_airflow_base_operator_is_instrumented():
     configure_tracing(True, 1.0)
     set_span_sink(lambda event: None)
     try:
-        patched = install_orchestration_instrumentation(handler=events.append)
-        assert "airflow.models.baseoperator.BaseOperator.execute" in patched
+        install_orchestration_instrumentation(handler=events.append)
         assert getattr(BaseOperator.execute, "__strelton_orchestration__", False)
         with pytest.raises(NotImplementedError):
             BaseOperator(task_id="test").execute({})
@@ -47,9 +46,7 @@ def test_real_temporal_client_methods_are_instrumented():
     configure_tracing(True, 1.0)
     set_span_sink(lambda event: None)
     try:
-        patched = install_orchestration_instrumentation(handler=events.append)
-        assert "temporalio.client.Client.start_workflow" in patched
-        assert "temporalio.client.Client.execute_workflow" in patched
+        install_orchestration_instrumentation(handler=events.append)
         assert getattr(Client.start_workflow, "__strelton_orchestration__", False)
         assert getattr(Client.execute_workflow, "__strelton_orchestration__", False)
         client = object.__new__(Client)
@@ -76,8 +73,7 @@ def test_real_prefect_task_call_is_instrumented():
     configure_tracing(True, 1.0)
     set_span_sink(lambda event: None)
     try:
-        patched = install_orchestration_instrumentation(handler=lambda event: None)
-        assert "prefect.tasks.Task.__call__" in patched
+        install_orchestration_instrumentation(handler=lambda event: None)
         assert getattr(Task.__call__, "__strelton_orchestration__", False)
     finally:
         set_span_sink(None)

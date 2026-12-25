@@ -7,13 +7,14 @@ from collections.abc import Mapping
 from typing import Any, Callable, Optional
 
 from strelton.core.import_hook import register_import_callback
+from strelton.integrations._handlers import HandlerRegistry
 from strelton.integrations.orchestration import instrument_orchestrator
 from strelton.observability.tracing import start_span
 
 _MARKER = "__strelton_orchestration__"
 
 _ORIGINAL_ATTR = "__strelton_original__"
-_HANDLER_ATTR = "__strelton_handler__"
+_HANDLERS = HandlerRegistry()
 
 _SPECS = {
     "airflow.models.baseoperator": (("BaseOperator", ("execute",)),),
@@ -44,17 +45,14 @@ def _patch(
     original = getattr(cls, method, None)
     if not callable(original):
         return False
+    _HANDLERS.register(kind, handler)
     if getattr(original, _MARKER, False):
-        existing_handler = getattr(original, "__strelton_handler__", None)
-        if handler is None or existing_handler is handler or existing_handler == handler:
-            return False
-        original = getattr(original, "__strelton_original__", None)
-        if not callable(original):
-            return False
-    wrapper = instrument_orchestrator(kind, method, handler=handler)(original)
+        return False
+    wrapper = instrument_orchestrator(kind, method, handler=_HANDLERS.dispatcher(kind))(
+        original
+    )
     setattr(wrapper, _MARKER, True)
     setattr(wrapper, _ORIGINAL_ATTR, original)
-    setattr(wrapper, _HANDLER_ATTR, handler)
     try:
         setattr(cls, method, wrapper)
     except (AttributeError, TypeError):
@@ -159,17 +157,12 @@ def _patch_function(
     original = getattr(module, name, None)
     if not callable(original):
         return False
+    _HANDLERS.register("dagster", handler)
     if getattr(original, _MARKER, False):
-        existing_handler = getattr(original, "__strelton_handler__", None)
-        if handler is None or existing_handler is handler or existing_handler == handler:
-            return False
-        original = getattr(original, "__strelton_original__", None)
-        if not callable(original):
-            return False
-    wrapper = _dagster_compute(original, handler)
+        return False
+    wrapper = _dagster_compute(original, _HANDLERS.dispatcher("dagster"))
     setattr(wrapper, _MARKER, True)
     setattr(wrapper, _ORIGINAL_ATTR, original)
-    setattr(wrapper, _HANDLER_ATTR, handler)
     try:
         setattr(module, name, wrapper)
     except (AttributeError, TypeError):

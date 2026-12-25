@@ -77,3 +77,27 @@ def test_nats_google_azure_and_sqs_instrumentation():
     ]
     assert install_messaging_instrumentation(modules, handler=events.append) == []
     set_span_sink(None)
+
+
+def test_late_messaging_handler_joins_and_cannot_break_publish():
+    configure_tracing(True, 1.0)
+    set_span_sink(lambda event: None)
+    first, late = [], []
+
+    class Publisher:
+        def publish(self, topic, data=b"", **kwargs):
+            return "future"
+
+    def exploding(event):
+        raise RuntimeError("subscriber exploded")
+
+    modules = {"google.cloud.pubsub_v1": SimpleNamespace(PublisherClient=Publisher)}
+    try:
+        assert install_messaging_instrumentation(modules, handler=first.append) != []
+        assert install_messaging_instrumentation(modules, handler=late.append) == []
+        assert install_messaging_instrumentation(modules, handler=exploding) == []
+        assert Publisher().publish("topic", b"payload") == "future"
+    finally:
+        set_span_sink(None)
+    assert [event["system"] for event in first] == ["google_pubsub"]
+    assert [event["system"] for event in late] == ["google_pubsub"]

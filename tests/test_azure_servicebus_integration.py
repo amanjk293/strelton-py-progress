@@ -22,8 +22,7 @@ def test_real_azure_servicebus_send_error_is_instrumented():
         retry_total=0,
     )
     try:
-        patched = install_messaging_instrumentation(handler=events.append)
-        assert "azure.servicebus.ServiceBusSender.send_messages" in patched
+        install_messaging_instrumentation(handler=events.append)
         assert getattr(ServiceBusSender.send_messages, "__strelton_messaging__", False)
         with pytest.raises(ServiceBusError):
             sender.send_messages(ServiceBusMessage("hello"), timeout=1)

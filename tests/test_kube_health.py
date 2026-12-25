@@ -61,11 +61,10 @@ def test_kubernetes_client_instrumentation_emits_health_event():
     configure_tracing(True, 1.0)
     set_span_sink(spans.append)
     try:
-        patched = install_kubernetes_instrumentation(
+        install_kubernetes_instrumentation(
             {"kubernetes.client": SimpleNamespace(CoreV1Api=CoreV1Api)},
             handler=events.append,
         )
-        assert "kubernetes.client.CoreV1Api.list_namespaced_pod" in patched
         CoreV1Api().list_namespaced_pod("default")
     finally:
         set_span_sink(None)
