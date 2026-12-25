@@ -294,6 +294,7 @@ def _status_code(exc: BaseException, default: int = 500) -> int:
 
 def _install_django_handlers() -> None:
     from django.core.handlers.asgi import ASGIHandler
+    from django.core.handlers.base import BaseHandler
     from django.core.handlers.wsgi import WSGIHandler
 
     asgi_call = ASGIHandler.__call__
@@ -333,6 +334,20 @@ def _install_django_handlers() -> None:
 
         _wsgi_call._strelton_auto = True
         WSGIHandler.__call__ = _wsgi_call
+
+    get_response = BaseHandler.get_response
+    if not getattr(get_response, "_strelton_auto", False):
+
+        def _get_response(self: Any, request: Any) -> Any:
+            response = get_response(self, request)
+            route = getattr(getattr(request, "resolver_match", None), "route", None)
+            if route:
+                with contextlib.suppress(Exception):
+                    request.environ["strelton.route"] = route
+            return response
+
+        _get_response._strelton_auto = True
+        BaseHandler.get_response = _get_response
 
 
 def install_django() -> None:
@@ -410,7 +425,16 @@ def install_flask(app: Any) -> None:
             **_request_fields(request, route=route),
         )
 
+    def _route(**_kwargs: Any) -> None:
+        from flask import request
+
+        rule = getattr(request, "url_rule", None)
+        path = getattr(rule, "rule", None)
+        if path:
+            request.environ["strelton.route"] = path
+
     got_request_exception.connect(_receiver, app, weak=False)
+    app.before_request(_route)
     _mark_app_instrumented(app)
     _mark_instrumented("flask")
 

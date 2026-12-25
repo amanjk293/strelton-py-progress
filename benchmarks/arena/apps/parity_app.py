@@ -44,6 +44,24 @@ def _flask() -> Any:
     )
 
 
+def _flask_blueprint() -> Any:
+    from flask import Blueprint, Flask
+
+    app = Flask("parity")
+    blueprint = Blueprint("v1", __name__, url_prefix="/api/v1")
+
+    @blueprint.route("/orders/<order_id>")
+    def order(order_id: str) -> str:
+        _fail()
+        return "unreachable"
+
+    app.register_blueprint(blueprint)
+
+    return app.test_client().get(
+        f"/api/v1{PATH}?{QUERY.decode()}", headers=CLIENT_HEADERS
+    )
+
+
 def _starlette() -> Any:
     from starlette.applications import Starlette
     from starlette.routing import Route
@@ -375,6 +393,7 @@ def _django_view(request: Any, order_id: str) -> Any:
 
 RUNNERS: dict[str, Callable[[], Any]] = {
     "flask": _flask,
+    "flask-blueprint": _flask_blueprint,
     "fastapi": lambda: _drive(_fastapi()),
     "starlette": lambda: _drive(_starlette()),
     "django": _django,

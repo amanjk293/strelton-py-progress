@@ -420,6 +420,7 @@ PARITY_MODULES = {"django-ninja": "ninja"}
 
 PARITY_FRAMEWORKS = (
     "flask",
+    "flask-blueprint",
     "starlette",
     "fastapi",
     "django",

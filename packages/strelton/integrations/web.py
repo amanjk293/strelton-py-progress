@@ -275,7 +275,7 @@ def _route_from_scope(scope: dict[str, Any], fallback: str) -> str:
 def _route_from_environ(environ: dict[str, Any], fallback: str) -> str:
     value = environ.get("strelton.route")
     if isinstance(value, str) and value:
-        return value
+        return value if value.startswith("/") else f"/{value}"
     return fallback
 
 
@@ -593,6 +593,7 @@ class WSGIMiddleware:
             "threshold_ms": self._slow_ms,
             **details,
         }
+        started_route = event["route"]
         use_tracing = tracing_enabled() if self._tracing is None else self._tracing
         span = None
         if use_tracing:
@@ -629,6 +630,9 @@ class WSGIMiddleware:
             event["status"] = status_holder["status"]
             event["route"] = _route_from_environ(environ, event["route"])
             if span is not None:
+                if event["route"] and event["route"] != started_route:
+                    span.set_attribute("http.route", event["route"])
+                    span.name = f"{event['method']} {event['route']}".strip()
                 span.set_attribute("http.status_code", event["status"])
                 if event["status"] >= 500:
                     span.set_status("error", f"HTTP {event['status']}")
