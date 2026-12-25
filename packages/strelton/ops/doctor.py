@@ -80,6 +80,7 @@ def run_doctor(
             "available": True,
             "active": threading.active_count(),
         },
+        "green_runtime": _green_runtime(),
         "fork": {
             "available": hasattr(os, "fork"),
             "at_fork": hasattr(os, "register_at_fork"),
@@ -285,6 +286,12 @@ def _version_tuple(value: str) -> tuple[int, ...]:
         digits = "".join(char for char in piece if char.isdigit())
         parts.append(int(digits or 0))
     return tuple(parts)
+
+
+def _green_runtime() -> dict[str, Any]:
+    from strelton.runtime.green import green_runtime_facts
+
+    return green_runtime_facts()
 
 
 def _free_threaded() -> bool:

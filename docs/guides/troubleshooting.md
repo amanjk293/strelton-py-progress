@@ -47,6 +47,24 @@ configuration in the environment.
 - Check that a fork or reloader is not starting a second transport.
 - Confirm the receiver is not retrying accepted requests.
 
+## Eventlet, gevent and green threads
+
+`python -m strelton doctor` reports a `green_runtime` block: the library that
+patched the interpreter, whether threads became greenlets, whether sockets did
+too, and whether delivery can stall the hub.
+
+- Full patching (`eventlet.monkey_patch()` or `gevent.monkey.patch_all()` before
+  importing strelton) leaves `delivery_stalls_hub` false. The worker greenlet
+  yields at every socket call, so it behaves.
+- Patching threads but leaving sockets blocking leaves `delivery_stalls_hub`
+  true. The delivery worker then runs as a greenlet that blocks the hub for the
+  length of each POST. Strelton logs one warning on `strelton.transport` and the
+  same flag appears in `stats()`. Fix it by patching sockets too, or by setting
+  `mode="at_exit"`, which never posts from the request path.
+
+The same facts are in `transport.stats()` as `green_runtime`,
+`green_threads_green`, `green_sockets_green` and `green_delivery_stalls_hub`.
+
 ## Privacy review
 
 Run the audit corpus and inspect the report:

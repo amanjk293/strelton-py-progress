@@ -255,6 +255,8 @@ class Transport:
         self._idle.set()
         self._stop = threading.Event()
         self._threads: list[threading.Thread] = []
+        self._green: Optional[dict[str, Any]] = None
+        self._green_warned = False
         self._at_exit: list[dict[str, Any] | bytes] = []
         self._envelope_supported: Optional[bool] = None
         self._compression_supported: Optional[bool] = None
@@ -388,7 +390,43 @@ class Transport:
     def queue_depth(self) -> int:
         return self._queue.qsize()
 
+    def _queued_payloads(self) -> list[Any]:
+        mutex = getattr(self._queue, "mutex", None)
+        items = getattr(self._queue, "queue", None)
+        if items is None:
+            return []
+        if mutex is None:
+            return [item[2] for item in list(items)]
+        with mutex:
+            return [item[2] for item in list(items)]
+
+    def _green_info(self) -> dict[str, Any]:
+        if self._green is None:
+            from strelton.runtime.green import green_runtime_facts
+
+            self._green = green_runtime_facts()
+        return self._green
+
+    def _note_green_runtime(self) -> None:
+        info = self._green_info()
+        if not info["delivery_stalls_hub"]:
+            return
+        with self._lock:
+            if self._green_warned:
+                return
+            self._green_warned = True
+        _LOGGER.warning(
+            "strelton: %s has made threads green but left sockets blocking, so the delivery "
+            "worker runs as a greenlet and stalls the hub while it posts. Call %s before "
+            "importing strelton, or set mode='at_exit'.",
+            info["kind"],
+            "eventlet.monkey_patch()"
+            if info["kind"] == "eventlet"
+            else "gevent.monkey.patch_all()",
+        )
+
     def _start_workers(self) -> None:
+        self._note_green_runtime()
         for index in range(self._config.workers):
             thread = threading.Thread(
                 target=self._worker,
@@ -1070,8 +1108,7 @@ class Transport:
             queue_wait_samples = (
                 list(self._queue_wait_samples) if self._queue_wait_samples is not None else None
             )
-            with self._queue.mutex:
-                queued_payloads = [item[2] for item in self._queue.queue]
+            queued_payloads = self._queued_payloads()
             queue_bytes = sum(_payload_size(payload) for payload in queued_payloads)
             corrupt = spool["corrupt"]
             total = self._generated + self._spool_recovered + corrupt
@@ -1200,6 +1237,10 @@ class Transport:
                 "auth_rejected": self._auth_rejected,
                 "auth_recovered": self._auth_recovered,
                 "auth_blocked": self._auth_blocked,
+                "green_runtime": self._green_info()["kind"],
+                "green_threads_green": self._green_info()["threads_green"],
+                "green_sockets_green": self._green_info()["sockets_green"],
+                "green_delivery_stalls_hub": self._green_info()["delivery_stalls_hub"],
                 "breaker_state": (
                     "open"
                     if self._open_until > time.monotonic()
