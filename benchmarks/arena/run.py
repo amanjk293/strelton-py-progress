@@ -508,6 +508,85 @@ def run_http_frameworks(
     return outcome
 
 
+def run_request_events() -> dict[str, dict[str, Any]]:
+    python = Path(sys.executable)
+    outcome: dict[str, dict[str, Any]] = {}
+    for framework in PARITY_FRAMEWORKS:
+        module = PARITY_MODULES.get(framework, framework.split("-", 1)[0])
+        if importlib.util.find_spec(module) is None:
+            outcome[framework] = {"error": f"{framework} not installed", "skipped": True}
+            continue
+        with arena_collector.collect() as collector:
+            try:
+                code, _stdout, stderr = spawn_app(
+                    "strelton",
+                    python,
+                    "single",
+                    collector,
+                    {"ARENA_FRAMEWORK": framework},
+                    timeout=60.0,
+                    module="benchmarks.arena.apps.parity_ok_app",
+                )
+            except Exception as exc:
+                outcome[framework] = {"error": f"{type(exc).__name__}: {exc}"}
+                continue
+        events: list[dict[str, Any]] = []
+        for line in _stdout.splitlines():
+            if line.startswith("ARENA "):
+                events = json.loads(line[len("ARENA ") :]).get("events") or []
+        requests = [event for event in events if event.get("type") == "request"]
+        tail = stderr.strip().splitlines()[-1][:160] if stderr.strip() else ""
+        outcome[framework] = {
+            "exit_code": code,
+            "error": "" if code == 0 else tail,
+            "events": len(events),
+            "types": sorted({str(event.get("type")) for event in events}),
+            "requests": len(requests),
+            "route": _route_shape(requests[0]) if requests else "none",
+            "path": str((requests[0].get("path") if requests else "") or ""),
+            "secret": _wire_has_secret(collector.records()),
+        }
+    return outcome
+
+
+def render_request_events(outcome: dict[str, dict[str, Any]]) -> str:
+    lines = [
+        "# H2b. request events on a successful GET",
+        "",
+        "One `GET /orders/48213` per path with `request_events=True`; no view raises.",
+        "",
+        "| framework | events | types | request events | route | path-route | secret "
+        "| exit | error |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for framework, info in outcome.items():
+        if not info or "requests" not in info:
+            reason = (info or {}).get("error", "") or "n/a"
+            lines.append(
+                f"| {framework} | n/a | n/a | n/a | n/a | n/a | n/a | n/a | {reason[:60]} |"
+            )
+            continue
+        route = info.get("route") or "none"
+        path_route = "yes" if route == "path" else "no"
+        lines.append(
+            f"| {framework} | {info['events']} | {', '.join(info['types'])} | {info['requests']} | "
+            f"{route} | {path_route} | {_leak_mark(info.get('secret'))} | {info['exit_code']} | "
+            f"{info['error'] or 'none'} |"
+        )
+    lines.append("")
+    return "\n".join(lines)
+
+
+def request_events_main() -> int:
+    outcome = run_request_events()
+    table = render_request_events(outcome)
+    target = SCORES.parent / "REQUEST_EVENTS.md"
+    target.write_text(table)
+    print(table, flush=True)
+    print(f"wrote {target}", flush=True)
+    return 0
+
+
 def run_setup(
     sdk: str,
     pins: dict[str, str],
@@ -1123,6 +1202,8 @@ def report(
 
 
 def main(argv: list[str]) -> int:
+    if argv[:1] == ["--request-events"]:
+        return request_events_main()
     if argv[:1] == ["--render-only"]:
         return render_only()
     requested = argv or [
