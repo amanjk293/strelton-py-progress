@@ -87,9 +87,15 @@ G. ~~**G subsystem redesign**~~ PRICED AND CLOSED (D107). First event = 22 spawn
    (`/tmp/da`) and their tests pass, except the two late-handler bugs that D114 fixed. Still unexercised there:
    airflow, dagster, robyn, reflex, hug, weaviate, crewai, autogen, semantic-kernel - heavy installs, but each
    is one more chance to find an installer that has drifted.
-3. `test_agent_frameworks_real.py` skips five of seven agent frameworks here; `instrument_agent_frameworks`
-   deserves the same late-handler audit D114 did for langchain/llamaindex (does a second call with a new
-   handler attach, or is it dropped the same way?).
+3. ~~agent framework late-handler audit~~ DONE (D115): handlers accumulate, exceptions are suppressed, and
+   repeated init no longer multiplies delivery.
+4. Same audit for the other handler-carrying installers: `messaging_auto` (`handler=`), `data_apps`,
+   `integrations/http`, `orchestration_auto`. D114/D115 both found real bugs, so check each for "second install
+   with a different handler silently wins or is dropped".
+5. `_HANDLERS` in both AI installers and `_HANDLERS` in agent_frameworks are process-global and never cleared;
+   `strelton.close()` does not unregister. A long-lived process that inits/closes repeatedly keeps every sink it
+   ever registered alive (the sink itself is now a singleton, but user callbacks are not). Worth a
+   `close()`-time reset if it can be done without breaking "instrument once, keep patching".
 
 1. ~~H — extra `type: request` event per HTTP request~~ DONE (e03824e7).
 2. ~~Phase 2 — wire rollbar, bugsnag, honeybadger, elastic, ddtrace, otel into the report~~ DONE:

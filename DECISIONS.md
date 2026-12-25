@@ -2051,3 +2051,30 @@ fake managers so the thin environment covers it too.
 pairs pass in any order. Still absent there: airflow, dagster, robyn, reflex, hug, weaviate, crewai, autogen,
 semantic-kernel. Suite 963 passed / 47 skipped; conformance 443 files 0 problems; ruff and mypy clean. SDK commit
 `bd6a8341`.
+
+### D115 - the agent framework installer let the last handler win, and a subscriber could break the call
+
+D114's audit pointed at `instrument_agent_frameworks`, and it had the mirror image of the langchain bug.
+`_install_method` unwrapped the existing wrapper and re-wrapped it whenever it saw a *different* handler, so the
+last caller won. `strelton.init` installs its own sink through this installer on every init, so a user calling
+`instrument_agent_frameworks(handler=cb)` after init replaced the SDK's sink: automatic delivery stopped, silently,
+while spans kept working. A `None` handler was already ignored, which is why the auto path never clobbered a user
+handler - the damage only ran one direction.
+
+Now the method is wrapped once and dispatches to `_HANDLERS[framework]`, read at call time. A late handler joins,
+repeat registrations of the same callable are ignored (identity, or `==` for bound methods such as
+`events.append`), and each handler call is wrapped in `contextlib.suppress(Exception)`. That last part is a second
+bug: `_finish` ran inside the caller's `try`, so a subscriber that raised turned a successful `Crew.kickoff()` into
+a `RuntimeError` from the agent framework's point of view.
+
+The registry made duplicates easy, so the transport sink moved to module scope as `_transport_sink`. It only reads
+the global state, so one object serves every init; before, each init built a fresh closure and two init/close cycles
+registered two sinks for the same framework - measured four deliveries of one agent event after two cycles, one
+delivery now. `tests/test_ai_instrumentation.py` pins late-join, exception safety and the repeated-init case.
+
+`test_agent_frameworks_real.py` asserted `"agno.agent.Agent.run" in instrument_agent_frameworks(...)`, which is
+false the moment any earlier test instrumented those classes - the same order dependence D114 removed from the
+langchain and llamaindex tests. Those assertions are gone; the marker checks on the class methods remain, and they
+hold whether this call or an earlier one did the patching.
+
+Suite 965 passed / 47 skipped; conformance 443 files 0 problems; ruff and mypy clean. SDK commit `f88da5d2`.

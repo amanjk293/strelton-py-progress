@@ -1,5 +1,14 @@
 # STATE.md
 
+## Agent framework handlers accumulate, never break the call (2026-12-25, D115)
+- Mirror of D114: `_install_method` re-wrapped on a different handler, so `init`'s sink and any later
+  `instrument_agent_frameworks(handler=cb)` fought; the last one won and automatic delivery could stop silently.
+- Wrapped once now, dispatching to a per-framework handler registry read at call time; handler exceptions are
+  suppressed (a raising subscriber used to turn a successful agent call into an error).
+- Transport sink hoisted to `_transport_sink` so repeated init/close registers one object; duplicates after two
+  cycles went from four deliveries of one event to one.
+- `test_agent_frameworks_real.py` no longer asserts on the installer return list (order dependent).
+  Suite 965 passed / 47 skipped; conformance 443/0; ruff + mypy clean; `f88da5d2` pushed.
 ## Late AI handlers now attach (2026-12-25, D114)
 - 47 skips are all `importorskip`; installed 24 real libraries into a scratch venv to check they are not rotted.
   Two failed, both order-dependent: `test_langchain_integration`, `test_llamaindex_integration`.
