@@ -1,16 +1,10 @@
-"""Operational helpers: Kubernetes health, alert routing and threat signals.
-
-The re-exports are lazy on purpose. `strelton.init` imports `kube_health` to register its
-import hook, and an eager `__init__` there would drag the notifier stack (and with it
-`urllib.request`, `http.client` and `ssl`) into every process that never sends a single alert.
-"""
 
 from __future__ import annotations
 
 from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
-if TYPE_CHECKING:  # pragma: no cover
+if TYPE_CHECKING:
     from .kube_health import (
         KubeHealth,
         collect_kube_health,

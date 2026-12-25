@@ -224,12 +224,6 @@ def export_to_otel(payload: dict[str, Any], tracer: Any) -> Any:
 
 
 def _trace_context(module: Any, payload: Mapping[str, Any]) -> Any:
-    """Park the bridge span inside the recorded trace.
-
-    The OTel API has no way to pin an exact span id, so the bridged span is
-    parented on the span it mirrors: the trace id survives and the original
-    span id still shows up in the tree.
-    """
     trace_id = str(payload.get("trace_id") or "")
     span_id = str(payload.get("parent_span_id") or payload.get("span_id") or "")
     try:
@@ -245,11 +239,6 @@ def _trace_context(module: Any, payload: Mapping[str, Any]) -> Any:
 
 
 def _sampled(module: Any) -> Any:
-    """Build a sampled TraceFlags value.
-
-    Without it the SDK's parent-based sampler reads an unsampled parent and
-    drops the bridged span, so nothing reaches the exporter at all.
-    """
     flags = getattr(module, "TraceFlags", None)
     if flags is None:
         return None

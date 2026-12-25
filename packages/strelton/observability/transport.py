@@ -32,8 +32,6 @@ _HTTP: Any = None
 
 
 def _http_stack() -> Any:
-    """`http.client`, `ssl` and `urllib.request` cost ~31 ms together and are needed only to send,
-    never to capture, so they stay off the import path and load on the first delivery."""
     global _HTTP
     if _HTTP is None:
         import http.client as client
@@ -45,8 +43,6 @@ def _http_stack() -> Any:
     return _HTTP
 
 
-# Failures where no HTTP exchange completed: retrying milliseconds later does not help,
-# and the event is spooled instead, so delivery is deferred rather than lost.
 def _unreachable() -> tuple[type[BaseException], ...]:
     client = _http_stack().client
     return (
@@ -60,8 +56,6 @@ _ENVELOPE_TYPE = "application/x-strelton-envelope"
 _FINALIZED_KEY = "__strelton_finalized__"
 
 
-# Level 6 costs half the CPU of 9 and lands within 0.1% of its output size on envelope
-# payloads, so there is no ratio to buy back above 1 MiB either.
 _GZIP_LEVEL_SMALL = 6
 _GZIP_LEVEL_LARGE = 6
 _GZIP_LARGE_BYTES = 1 << 20
@@ -895,12 +889,10 @@ class Transport:
         started = time.monotonic()
         deadline = None if timeout is None else started + max(0.0, timeout)
         flush_timeout = None if timeout is None else max(0.0, timeout) / 2.0
-        # A flush that just gave up with nothing delivered will not do better here: the
-        # events are already on disk, so shut down instead of spending the budget twice.
         stalled = self._flush_stalled
         result = dict(self._last_flush) if stalled else self.flush_report(flush_timeout)
         if stalled:
-            result["flush_skipped"] = "stalled" 
+            result["flush_skipped"] = "stalled"
         if self._config.mode == "thread":
             self._stop.set()
             self._wake_workers()
@@ -1293,7 +1285,6 @@ class Transport:
         return self._config.batch_size, self._config.batch_window
 
     def _drop_stop_sentinels(self) -> None:
-        """Remove sentinels a worker never consumed, so they do not look like pending work."""
         leftovers: list[tuple[int, int, Any]] = []
         while True:
             try:
@@ -1312,7 +1303,6 @@ class Transport:
                 break
 
     def _wake_workers(self) -> None:
-        """Unblock workers parked in queue.get so shutdown does not wait out their poll."""
         sentinel: tuple[int, int, dict[str, Any]] = (0, 0, {"__stop__": True})
         for _ in self._threads:
             try:
@@ -1422,8 +1412,6 @@ class Transport:
                 with self._lock:
                     self._active -= len(batch)
                 self._maybe_idle()
-                # The worker blocks between batches; without this each idle worker pins the
-                # last batch it sent, i.e. `workers x batch_size` events of user data.
                 batch = []
                 collected = None
 
@@ -1676,12 +1664,6 @@ class Transport:
             return self._rate_limited_until > time.monotonic()
 
     def _refusing_for_too_long(self, since: float) -> bool:
-        """A collector that answers 5xx or 429 is not going to accept this batch soon.
-
-        The caller's timeout is a ceiling, not a target: waiting the whole of it while the
-        breaker is open or a rate limit is in force spends the user's shutdown time for a
-        delivery that will not happen. Spooled events stay spooled for the next process.
-        """
         window = self._config.retry_window
         if window <= 0:
             return False

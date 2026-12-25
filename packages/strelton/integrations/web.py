@@ -73,7 +73,6 @@ def _safe_request_headers(headers: Any) -> dict[str, str]:
 
 def _scrub_query(value: Any) -> str:
     if isinstance(value, Mapping):
-        # frameworks that hand over a parsed mapping (blacksheep) must not leak values
         return "&".join(f"{key}=<redacted>" for key in value)
     text = (
         value.decode("latin-1", "replace")
@@ -181,9 +180,9 @@ def _emit(
 
 def _request_events_enabled() -> bool:
     try:
-        from strelton._facade import request_events_enabled
+        from strelton._facade import _request_events_enabled
 
-        return request_events_enabled()
+        return _request_events_enabled()
     except Exception:
         return False
 
@@ -306,8 +305,6 @@ def _is_captured(exc: BaseException) -> bool:
 
 
 def _refresh_route(event: dict[str, Any], scope: dict[str, Any], span: Any) -> None:
-    """ASGI routers match the route while dispatching, so the outcome of a failed
-    request is only known after the app ran."""
     resolved = _route_from_scope(scope, event.get("route") or "")
     if not resolved or resolved == event.get("route"):
         return

@@ -3,9 +3,6 @@ from __future__ import annotations
 import importlib
 from typing import Any
 
-# Every export resolves through __getattr__ so that importing one module of this package
-# does not drag in the other twelve: init imports five of them, and the other seven cost
-# ~10 ms of interpreter time that a non-AI process never uses.
 _EXPORT_MODULES = {
     "agent_frameworks": (
         "instrument_agent_frameworks",

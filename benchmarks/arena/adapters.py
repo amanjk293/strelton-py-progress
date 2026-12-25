@@ -38,7 +38,6 @@ class Adapter:
         return None
 
     def instrument_app(self, app: Any) -> None:
-        """Enable the SDK's own framework integration when it ships one."""
         return None
 
 

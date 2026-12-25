@@ -1,15 +1,3 @@
-"""Negative control for the H2 `secret` column.
-
-If the leak detector were blind, every framework would report `clean` and the column would
-be decoration. This module disables query-value redaction the way it worked before D46 (a
-parsed mapping stringified instead of redacted) and then runs the parity probe, so the
-detector has to report LEAKED:
-
-    PYTHONPATH=.:packages python -m benchmarks.arena.leak_control blacksheep
-
-The runner prints the same `ARENA {...}` line the probe prints; feed it to
-`benchmarks.arena.run._wire_has_secret` to see the column flip.
-"""
 
 from __future__ import annotations
 

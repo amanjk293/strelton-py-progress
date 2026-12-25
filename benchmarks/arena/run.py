@@ -458,7 +458,6 @@ def _route_shape(request: dict[str, Any]) -> str:
 def run_http_frameworks(
     plant_id: str = "unhandled/ValueError",
 ) -> dict[str, dict[str, Any]]:
-    """Does strelton keep request context on every framework it auto-instruments?"""
     python = Path(sys.executable)
     outcome: dict[str, dict[str, Any]] = {}
     for framework in PARITY_FRAMEWORKS:

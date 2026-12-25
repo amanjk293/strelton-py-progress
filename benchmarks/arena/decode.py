@@ -612,7 +612,6 @@ json.dump(spans, sys.stdout)
 
 
 def _otel_request(span: dict[str, Any]) -> dict[str, Any] | None:
-    """Map the OTel http semantic conventions onto the arena's request shape."""
     attributes = span.get("span_attributes") or {}
     target = attributes.get("http.target") or attributes.get("url.path")
     scheme = attributes.get("http.scheme") or attributes.get("url.scheme")

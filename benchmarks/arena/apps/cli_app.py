@@ -115,7 +115,6 @@ def _rss_kb() -> int:
 
 
 def memory(adapter: Any, iterations: int) -> None:
-    """RSS and allocation growth over `iterations` unique captures."""
     import gc
     import tracemalloc
 

@@ -335,8 +335,6 @@ _STRUCTURAL_SECRET_SOURCE = (
     r"|(?<![A-Za-z0-9])xapp-\d+-[A-Za-z0-9-]{10,}"
     r"|(?:bearer|basic)[:=][A-Za-z0-9._~+/=-]{8,}"
 )
-# Only consulted for values that already look like an ID under a sensitive key, so it is
-# compiled on first use: this alternation alone is 12 ms of the module's import time.
 _STRUCTURAL_SECRET: Optional[re.Pattern[str]] = None
 
 
@@ -345,13 +343,6 @@ _WARMED = False
 
 
 def warm_structural_secret() -> None:
-    """Compile the structural-secret pattern on a daemon thread.
-
-    The compile costs a couple of milliseconds of GIL, which init used to pay up
-    front. Deferring it pushed the cost into the first delivery, where it stalls
-    whichever capture is running at the time, so init warms it instead and the
-    compile overlaps with the rest of initialisation.
-    """
     global _WARMED
     with _WARM_LOCK:
         if _WARMED:
@@ -561,8 +552,6 @@ class Redactor:
                         reverse=True,
                     )
                 )
-                # the first pass cached values without knowing the sensitive
-                # strings, so none of those entries can be served again
                 self._value_cache.clear()
                 context.stats["keys"] = 0
                 context.ops = 0
@@ -753,7 +742,6 @@ class Redactor:
                 if param_keys and any(
                     _holds_marker(item) for name, item in result.items() if name not in param_keys
                 ):
-                    # The bind parameters of a statement whose text was just masked.
                     for name in param_keys:
                         result[name] = self._redact_sensitive(
                             result[name], context, depth + 1
@@ -888,8 +876,6 @@ class Redactor:
         ):
             lower = scan.lower()
         if ("://" in scan or scan[:1] in "?/") and "=" in scan:
-            # A query parameter name like `?key=` is a credential, while a bare `key=` in prose is
-            # an ordinary word, so this rule is scoped to URLs.
             scan = _replace(scan, _URL_SECRET_PARAM, r"\1=[Filtered]", context)
         if "=" in scan or ":" in scan:
             if lower is None:
@@ -1185,12 +1171,6 @@ def _split_top_level(text: str, separator: str = ",") -> list[str]:
 
 
 def _redact_sql(text: str, context: _Context) -> str:
-    """Mask the values of a statement whose column names say they are sensitive.
-
-    `INSERT ... (columns) VALUES (...)` has no `key=value` shape, so the column list is matched to
-    the literals positionally. Once any part of the statement is known to be sensitive, the remaining
-    value-position literals are masked too: they are the bind parameters of that same statement.
-    """
     if "values" in text.lower():
         for match in list(_SQL_INSERT.finditer(text))[:4]:
             columns = [column.strip().strip('"`[]') for column in _split_top_level(match.group(1))]
@@ -1475,4 +1455,5 @@ __all__ = [
     "Redactor",
     "redact",
     "redact_with_stats",
+    "warm_structural_secret",
 ]

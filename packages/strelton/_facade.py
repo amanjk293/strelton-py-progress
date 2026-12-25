@@ -453,7 +453,7 @@ _YIELD_EVERY = 256
 _state: Optional[_State] = None
 
 
-def request_events_enabled() -> bool:
+def _request_events_enabled() -> bool:
     state = _state
     return bool(state is not None and state.config.request_events)
 _INIT_ATTEMPTS = 0

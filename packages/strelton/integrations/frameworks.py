@@ -29,7 +29,6 @@ from .web import (
 
 
 class _ScopeRequest:
-    """Minimal ASGI request view for hooks that only receive a scope."""
 
     def __init__(self, scope: dict[str, Any]) -> None:
         self.method = str(scope.get("method", "") or "")
@@ -471,8 +470,6 @@ def install_litestar(app: Any) -> None:
 
 
 def _replace_plain_groups(template: str) -> str:
-    """Turn a route regex into a template: named groups keep their name, positional ones become
-    `{arg}`, `{arg2}`, ... so a `/orders/([^/]+)` rule groups like `/orders/{order_id}` does."""
     parts: list[str] = []
     index = 0
     counter = 0
@@ -675,8 +672,6 @@ def install_pyramid(config_or_app: Any) -> None:
 
 
 def _cherrypy_route(request: Any, route: str) -> str:
-    """CherryPy dispatches over an object tree, not a rule table, so the template is rebuilt from
-    the handler: the segments it passed as call arguments become the parameter names."""
     call, args = getattr(request, "_strelton_call", (None, ()))
     if call is None or not args:
         return route

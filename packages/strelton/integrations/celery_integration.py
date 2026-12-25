@@ -177,7 +177,6 @@ def _connect_task_failure() -> None:
 
 
 def _install_propagation() -> None:
-    """Put the producer's trace context on the message so the worker can continue it."""
     from celery.app.base import Celery
     from celery.app.task import Task
 

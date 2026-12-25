@@ -13,8 +13,6 @@ from typing import Any, Optional
 
 from .safe_value import DEFAULT_POLICY, SafeValuePolicy, safe_text, sanitize
 
-# A frame's locals are shown as one-line values in an error report; walking a 100-item list of
-# primitives per frame buys nothing a debugger would show and costs ~35 us of capture time.
 _LOCALS_MAX_ITEMS = 25
 _LOCALS_POLICY = SafeValuePolicy(max_items=_LOCALS_MAX_ITEMS)
 
@@ -251,9 +249,6 @@ def _safe_type_and_message(
     except Exception:
         args = None
     if type(args) is tuple and len(args) == 1 and type(args[0]) is str:
-        # sanitize(exc) joins the plain args into the message, which for a single
-        # string arg is the arg itself; skipping the object walk saves ~half of
-        # the type/message cost on the hot path.
         return _type_name(type(exc)), normalize_message(args[0], policy.max_string)
     snapshot = sanitize(exc, policy)
     if not isinstance(snapshot, dict):
@@ -423,7 +418,6 @@ _source_recheck: dict[str, tuple[float, tuple[str, ...]]] = {}
 
 
 def _cached_source_lines(filename: str) -> tuple[str, ...]:
-    """Return the file's lines as a tuple so callers can slice without copying."""
     now = time.monotonic()
     entry = _source_recheck.get(filename)
     if entry is not None and now - entry[0] < _SOURCE_RECHECK_SECONDS:

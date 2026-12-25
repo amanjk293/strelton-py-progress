@@ -46,8 +46,6 @@ _HTTP_DISABLED: set[str] = set()
 _HTTP_MODULES = frozenset(
     {"requests", "urllib3", "httpx", "aiohttp", "httpcore", "curl_cffi", "niquests"}
 )
-# Reentrant: patching `http.client` imports it, and the import callback patches it again on the
-# same thread while this lock is held.
 _lock = threading.RLock()
 _active_spans: weakref.WeakSet[Span] = weakref.WeakSet()
 _active_lock = threading.Lock()
@@ -719,8 +717,6 @@ def _on_http_import(name: str) -> None:
     if root in _HTTP_DISABLED:
         return
     if name == "http.client":
-        # `instrument_http` skips the eager import when tracing is off; patch here instead, so an
-        # app that imports http.client later is instrumented exactly as it was before.
         with _lock:
             if "http.client" in _instrumented or "http.client" in _HTTP_DISABLED:
                 return
@@ -736,7 +732,6 @@ def instrument_http(
 ) -> list[str]:
     global _HTTP_DISABLED
     if disabled is not None:
-        # The import callback calls this without arguments; only an explicit call resets the set.
         _HTTP_DISABLED = {str(name).lower() for name in disabled}
     if eager is None:
         eager = _enabled
@@ -747,8 +742,6 @@ def instrument_http(
             if name in _instrumented or name in _HTTP_DISABLED:
                 continue
             if not eager and name not in sys.modules:
-                # The callback above patches http.client the moment the app imports it; importing
-                # it here pulls ssl and costs ~31 ms of startup for code that may never run.
                 continue
             patch_fn()
             _instrumented.add(name)
@@ -1066,8 +1059,6 @@ def _mark_status(span: Span, response: Any) -> None:
 
 
 def _patch_http_client() -> None:
-    # Resolve through `sys.modules`: when this runs from the import callback the parent package
-    # has not bound the `client` attribute yet, so `http.client` would raise.
     loaded = sys.modules.get("http.client")
     if loaded is None:
         import http.client as loaded

@@ -1,13 +1,3 @@
-"""Request-context parity probe for strelton across the frameworks it auto-instruments.
-
-Django is driven twice, once through get_wsgi_application() and once through
-get_asgi_application(), because the two deployment paths are instrumented separately.
-
-Needs flask, starlette, fastapi and django in the running interpreter. bottle,
-cherrypy, falcon, pyramid, aiohttp and tornado are covered when installed (the
-runner reports anything missing as "not installed"). The native-server probes
-drive a real socket on 127.0.0.1.
-"""
 
 from __future__ import annotations
 
@@ -20,8 +10,6 @@ from typing import Any, Callable
 
 PLANT = "ValueError"
 PATH = "/orders/48213"
-# the token travels in the query string and in a header that is not allow-listed, so the
-# harness can prove neither one reaches the wire in clear
 SECRET = "parity-secret-9f3a"
 QUERY = f"expand=items&currency=EUR&token={SECRET}".encode()
 HEADERS = [
@@ -351,7 +339,6 @@ def _django_setup() -> None:
 
 
 def _django() -> Any:
-    """Drive the real deployment path: get_wsgi_application() behind a WSGI call."""
     _django_setup()
     from django.core.wsgi import get_wsgi_application
 
@@ -359,7 +346,6 @@ def _django() -> Any:
 
 
 def _django_asgi() -> Any:
-    """The same view behind get_asgi_application(), the Django 4+ deployment path."""
     _django_setup()
     from django.core.asgi import get_asgi_application
 
