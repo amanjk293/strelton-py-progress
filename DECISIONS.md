@@ -1283,3 +1283,17 @@ cycle to diagnose. Also learned: never add a module-level helper named `_asgi` t
 `tests/test_framework_error_conformance.py`, it already has one (httpx `ASGITransport`) and a second
 definition silently shadows it for every earlier test.
 
+D84. mypy is green again (17 -> 0 over 258 files) at `1be522ee`, and none of it changes behaviour. The
+useful part was reading each error before silencing it: the spool handoff queue genuinely carries a
+`None` sentinel, so annotating it `Queue[Optional[dict | bytes]]` was the honest fix and it cleared the
+two "statement is unreachable" errors that were really the type lying about the protocol; `after_fork`
+re-annotated `_rate_limit_since`/`_spool_failed_since` that `__init__` already declares, which mypy
+reads as a redefinition rather than a second initialiser. `batch = ()` became `batch = []` because the
+intent is to release the batch's event references each round, not to promise a tuple. `tracing`'s lazy
+`http.client` handle keeps a redundant type-ignore out of the tree by binding to `loaded` and typing it
+`Any`. `safe_value._type_name` lost `lru_cache` for a capped dict: typeshed will not accept `type[Any]`
+as a Hashable argument to the wrapper, and the replacement keeps the 2048-entry bound. Conformance went
+62 -> 61 for free because one `# type: ignore` comment token disappeared. Verified: coldstart init
+97.5 ms against 104.6 ms with the change stashed (noise, in our favour), capture p99 0.196 ms,
+redaction/framework/conformance suites 145 passed, transport suites 64 passed.
+
