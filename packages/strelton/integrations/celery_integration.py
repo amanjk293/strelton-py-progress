@@ -7,6 +7,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Optional, cast
 
+from strelton.integrations._handlers import HandlerRegistry
 from strelton.observability.tracing import (
     capture_trace_context,
     continue_trace,
@@ -209,6 +210,9 @@ def _install_propagation() -> None:
     Task._strelton_propagation = True
 
 
+_HANDLERS = HandlerRegistry()
+
+
 def install_celery(
     *,
     handler: Optional[Callable[[dict[str, Any]], None]] = None,
@@ -218,9 +222,12 @@ def install_celery(
 
     _connect_task_failure()
     _install_propagation()
+    _HANDLERS.register("celery", handler)
     if getattr(Task, "_strelton_auto", False):
         return
-    instrumentation = CeleryInstrumentation(handler=handler, tracing=tracing)
+    instrumentation = CeleryInstrumentation(
+        handler=_HANDLERS.dispatcher("celery"), tracing=tracing
+    )
     original = Task.__call__
 
     def call(self: Any, *args: Any, **kwargs: Any) -> Any:

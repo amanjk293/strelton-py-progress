@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import functools
 import inspect
 import time
@@ -35,16 +36,16 @@ def instrument_data_app(
         def emit(started: float, error: Optional[BaseException] = None) -> None:
             if handler is None:
                 return
-            handler(
-                {
-                    "type": "data_app",
-                    "kind": kind,
-                    "app": app_name,
-                    "duration_ms": round((time.perf_counter() - started) * 1000.0, 3),
-                    "status": "error" if error is not None else "ok",
-                    "error_type": type(error).__name__ if error is not None else None,
-                }
-            )
+            event = {
+                "type": "data_app",
+                "kind": kind,
+                "app": app_name,
+                "duration_ms": round((time.perf_counter() - started) * 1000.0, 3),
+                "status": "error" if error is not None else "ok",
+                "error_type": type(error).__name__ if error is not None else None,
+            }
+            with contextlib.suppress(Exception):
+                handler(event)
 
         if inspect.iscoroutinefunction(func):
 

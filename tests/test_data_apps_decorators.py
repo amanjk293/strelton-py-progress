@@ -148,3 +148,16 @@ def test_render_inside_a_traced_request_is_a_child_span_and_not_reported_twice(d
         span["span_id"] for span in delivered if span.get("op") == "http.server"
     )
     assert not any(event.get("type") == "RuntimeError" for event in delivered)
+
+
+def test_data_app_runs_even_when_the_handler_raises():
+    from strelton.integrations.data_apps import streamlit_app
+
+    def explode(event):
+        raise RuntimeError("handler exploded")
+
+    @streamlit_app(name="exploding", handler=explode)
+    def page():
+        return "rendered"
+
+    assert page() == "rendered"

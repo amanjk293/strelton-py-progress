@@ -66,3 +66,21 @@ def test_worker_span_continues_the_producer_trace():
         "the worker span must join the producer trace"
     )
     assert state.span.parent_span_id == producer.span_id
+
+
+def test_second_install_celery_with_a_new_handler_joins_instead_of_being_dropped():
+    from strelton.integrations import celery_integration
+
+    first: list[dict[str, Any]] = []
+    late: list[dict[str, Any]] = []
+    celery_integration.install_celery(handler=first.append, tracing=False)
+    celery_integration.install_celery(handler=late.append, tracing=False)
+
+    instrumentation = celery_integration._HANDLERS.dispatcher("celery")
+    instrumentation(
+        {"type": "celery", "task": "work", "status": "ok", "duration_ms": 1.0}
+    )
+    assert len(first) == 1
+    assert len(late) == 1
+    registered = celery_integration._HANDLERS.handlers("celery")
+    assert first.append in registered and late.append in registered
