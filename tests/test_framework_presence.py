@@ -28,6 +28,8 @@ FRAMEWORKS = {
 
 @pytest.mark.parametrize("framework,module", sorted(FRAMEWORKS.items()))
 def test_required_framework_is_installed(framework, module):
-    if os.environ.get("STRELTON_REQUIRE_FRAMEWORKS") != "1":
-        pytest.skip("set STRELTON_REQUIRE_FRAMEWORKS=1 to enforce the full matrix")
-    assert importlib.util.find_spec(module) is not None, f"{framework} is not installed"
+    if importlib.util.find_spec(module) is not None:
+        return
+    if os.environ.get("STRELTON_REQUIRE_FRAMEWORKS") == "1":
+        raise AssertionError(f"{framework} is not installed")
+    pytest.skip(f"{framework} is not installed here; set STRELTON_REQUIRE_FRAMEWORKS=1 to enforce")
