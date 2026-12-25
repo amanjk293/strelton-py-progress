@@ -1751,7 +1751,7 @@ this table" was updated to replace the "full rerun still owed" caveat with these
 ### D107 - G priced: 75 ms of init and 32 ms of first POST, and neither moves by deferral
 
 D106 left G at 6 / 136 / 153 ms against bugsnag's 58 / 83 / 96. The open question was whether the G
-subsystem redesign (Dwalkthrough in D104) would close the first-event column. It will not, and the
+subsystem redesign (priced in D104) would close the first-event column. It will not, and the
 measurement says why.
 
 **Where the 133 ms goes.** A local sink plus per-phase timestamps in the child process (7 spawns each,
