@@ -1233,3 +1233,13 @@ masks that key's scalars. `{"sql": "SELECT id FROM orders WHERE kind = 'signup'"
 tests in `tests/test_redaction_capture_paths.py` stay as the guard: they assert on the JSON that would
 be uploaded, not on intermediate strings. Suite 890 passed; ten-run bands unchanged.
 
+D80. Secret query parameters in URL strings (`e8a70a7f`). A span attribute carrying
+`https://maps.example/geocode?key=value` shipped the key, because a bare `key=` is deliberately not a
+string key name (it is an ordinary English word) and query scrubbing only ran on the request-path
+side. The new rule is scoped twice: the string must look like a URL, and the parameter name must start
+right after `?` or `&`, which is why `?status_code=200`, `?page=2&sort=asc`, `?q=red+shoes` and the
+prose `the map key=abc is set` are all byte-identical. The parameter list covers `key`, `apikey`,
+`auth*`, `sig`, `signature`, the token family, `secret`, `client_secret`, the password family,
+`subscription-key`, `sharedaccesskey` and `sas`. Suite 899 passed (CLAIMS.md regenerated for the new
+green date); the 06:05 arena run is unchanged on every row.
+

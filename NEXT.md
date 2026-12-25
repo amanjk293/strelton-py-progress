@@ -156,6 +156,10 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
     smaller batches trade A linearly. Do not reopen without a batch design that beats
     64 x dict. D74 ran the arena app under `-X dev -W error::ResourceWarning` in sweep, memory and
     http modes: exit 0, no warnings, so the transport's socket and the source-context reader are
+39. D80 closed the URL-query gap on span attributes. The capture-path file now covers message,
+    exception, logging, breadcrumb and span containers. Next in order: the same treatment for the
+    other span-attribute shapes the instrumentation emits by itself (db.statement parameters, forms),
+    more H2 frameworks, an E probe that exercises the inline path as well as the worker.
 38. D79 found the first container leak (sibling bind parameters) and settled the 17:50 p99 as noise.
     Guard is `tests/test_redaction_capture_paths.py`, which asserts on the uploaded JSON rather than on
     bare strings - extend it, not just the string matrix, whenever a container shape is suspected. Next

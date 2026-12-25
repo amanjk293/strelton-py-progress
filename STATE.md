@@ -703,6 +703,7 @@ Repo: `/workspace/strelton-py`, branch `redaction/platform-tokens`. Two commits,
    Full suite: 774 passed, 55 skipped. Three consecutive full runs (13:59 / 14:14 / 14:35) reproduce
    D 0.84-0.85, A 27.1x, G 5 / 137 / 156 ms. D70 (`191a3f14`): tornado positional route rules now
    render as `{arg}` templates; 775 tests pass and the 14:35 run is the recorded table.
+   D80 (`e8a70a7f`): URL query secret parameters masked (span attributes).
    D79 (`e2aff771`): sibling bind parameters masked; capture-path test guard added.
    D78 (`937c1357`): log-record shapes (%r repr dicts, `pass=` keys).
    D77 (`cfe08811`): SQL breadcrumbs (column-aligned INSERT values, bound params, psycopg execute).

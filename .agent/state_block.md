@@ -1,11 +1,12 @@
 
 ## state of this table
 
-Ten full nine-target runs on `redaction/platform-tokens` (`e2aff771`, one delivery worker by
+Eleven full nine-target runs on `redaction/platform-tokens` (`e8a70a7f`, one delivery worker by
 default) at 2026-12-24 13:59, 14:14, 14:35, 15:59, 16:19, 16:50, 17:08, 17:30, 17:50 and 2026-12-25
-05:44 agree on D, A and G (D 0.84-0.89 MB, peak 0.75-0.78, gc 7/3; A 27.0-27.2x at 21268-21370 bytes; G
-5-6 / 136-140 / 154-158 ms) and E to 0.011 ms, so these rows are reproducible rather than lucky samples.
-The 17:50 unique p99 of 0.244 did not repeat (05:44: p50 0.122, spread 0.121-0.124), so it was noise.
+05:44, 06:05 agree on D, A and G (D 0.84-0.89 MB, peak 0.75-0.78, gc 7/3; A 27.0-27.2x at
+21268-21370 bytes; G 5-6 / 136-140 / 154-158 ms) and E to 0.011 ms, so these rows are reproducible
+rather than lucky samples. The 17:50 unique p99 of 0.244 did not repeat (05:44: p50 0.122, spread
+0.121-0.124), so it was noise.
 
 Where strelton stands, per section:
 - D memory: **43% of the gap closed this cycle, column still lost**. rss delta 0.85 MB against
