@@ -101,3 +101,25 @@ def test_late_messaging_handler_joins_and_cannot_break_publish():
         set_span_sink(None)
     assert [event["system"] for event in first] == ["google_pubsub"]
     assert [event["system"] for event in late] == ["google_pubsub"]
+
+
+def test_user_handler_survives_reinit_without_duplicating():
+    import strelton
+
+    class Publisher:
+        def publish(self, topic, data=b"", **kwargs):
+            return "future"
+
+    events: list[dict] = []
+    dsn = "https://bra_test_" + "b" * 24 + "@localhost/1"
+    install_messaging_instrumentation(
+        {"google.cloud.pubsub_v1": SimpleNamespace(PublisherClient=Publisher)},
+        handler=events.append,
+    )
+    for _ in range(3):
+        strelton.init(dsn=dsn, dry_run=True, handler=lambda event: None)
+        try:
+            assert Publisher().publish("topic", b"payload") == "future"
+        finally:
+            strelton.close(0.5)
+    assert len(events) == 3
