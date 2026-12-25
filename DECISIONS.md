@@ -1526,3 +1526,25 @@ Correction to my own first pass: the capture rows initially read 0.041 ms becaus
 breadcrumbs, i.e. a ~700-byte event that never reaches `queue_compact_min_bytes`. The realistic 3.7 KB event
 is where the JSON cost shows up. The bench now adds the same context to that session, and the number quoted
 above is the corrected one.
+
+### D99 - Invalid option values are rejected at the init boundary
+
+Measured today on `init()` with a bad value inside a known option: `mode="weird"`,
+`queue_policy="bogus"`, `wire_format="xml"`, `queue_encoding="gzip"` and
+`envelope_type="text/plain"` each reached the transport constructor, raised there, and non-strict
+`init` swallowed the exception: `init()` returned `False`, the SDK disabled itself, and the only
+trace was the log line `strelton disabled after init failure: ...`. `profile="turbo"` and
+`sample_rate=2.0` already raised `ValueError` naming the option, so the same class of mistake got
+two different treatments. `wire_version=1` was worse: it passed as an int and then failed the
+transport's string comparison, disabling the SDK.
+
+Fixed in `_validate_init_options`, which now owns the enumerable options (`mode`, `queue_policy`,
+`wire_format`, `wire_version`, `queue_encoding`) and the `envelope_type` media prefix, and reports
+the option plus its accepted values. Value problems raise `ValueError`, type problems `TypeError`,
+matching the existing `sample_rate` behaviour. `wire_version` accepts an int and is normalised to a
+string in `TransportConfig.__post_init__`; the field is typed `str | int` so the check is honest.
+
+Deliberately unchanged: a bad DSN or a transport that fails for another reason still leaves the SDK
+disabled with `init()` returning `False`, since that is the documented fail-open path and
+`strict=True` already escalates it. `tests/test_init_option_values.py` pins all of the above;
+`docs/guides/troubleshooting.md` gained a section on the two failure shapes.

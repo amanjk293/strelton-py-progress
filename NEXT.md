@@ -47,6 +47,11 @@ E3. ~~**Loose end**~~ RESOLVED (same sitings as D98): `stats()['queue_depth']` i
    an artifact: that session carried no breadcrumbs, so the ~700 B event never passed
    `queue_compact_min_bytes=2048`. Instrumenting the encoder showed 500/500 byte payloads for a
    3.7 KB event at depth 20-40 and 489/500 at depth 5 (the loop itself pushes depth past 16).
+F. ~~**invalid option values**~~ DONE (D99): `_validate_init_options` owns the enumerable options
+   (`mode`, `queue_policy`, `wire_format`, `wire_version`, `queue_encoding`) and the
+   `envelope_type` prefix, so a bad value raises `ValueError` naming the option instead of letting
+   the transport raise into the fail-open handler and quietly disabling the SDK. `wire_version=1`
+   works. Tests in `tests/test_init_option_values.py`, gate 876 passed / 85 skipped.
 
 ## Gap queue (user harm order)
 1. ~~H — extra `type: request` event per HTTP request~~ DONE (e03824e7).

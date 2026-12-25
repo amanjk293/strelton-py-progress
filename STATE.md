@@ -1,5 +1,21 @@
 # STATE.md
 
+## Init option values validated (2026-12-23)
+- D99: a bad value inside a known option (`mode="weird"`, `queue_policy="bogus"`, `wire_format="xml"`,
+  `queue_encoding="gzip"`, `envelope_type="text/plain"`) used to reach the transport, raise there, and
+  get swallowed by non-strict `init`: the SDK disabled itself and one log line said why, while
+  `profile="turbo"` and `sample_rate=2.0` already raised `ValueError` naming the option.
+  `wire_version=1` failed the same way because the transport compares against `"1"`/`"2"`.
+- `_validate_init_options` now owns the enumerable options plus the `envelope_type` media prefix and
+  reports the option with its accepted values; value problems raise `ValueError`, type problems
+  `TypeError`. `wire_version` accepts an int and is normalised in `TransportConfig.__post_init__`
+  (field typed `str | int`). New `tests/test_init_option_values.py` (10 tests);
+  `docs/guides/troubleshooting.md` gained a section on the two failure shapes.
+- Gate green: ruff clean, mypy 259 files, refs current, drifts 173/173, conformance 443/0, pytest
+  **876 passed / 85 skipped (247 s)**, ultimate loop 3/3. Commit `0d64d649`, pushed to `fork`.
+- Note for next time: the first gate run failed on ruff SIM105 in the new test and the second on mypy
+  unreachable-code after narrowing `wire_version`; both were caught by the gate, not by the probes.
+
 ## p99 stage profile (2026-12-23)
 - D98: profiled instead of guessing. `tools/bench_capture_stages.py` (new) times every stage of one
   realistic 3.7 KB event, 2000 samples each, and writes `docs/benchmarks/capture-stages.json`.

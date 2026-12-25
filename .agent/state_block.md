@@ -1,7 +1,7 @@
 # State block
 
-Gate: `bash tools/verify.sh` green at `f68929f9` (2026-12-23) - secret-scan 0, items 173/173,
-conformance 0/441 files, ruff clean, mypy clean over 259 files, pytest 866 passed / 85 skipped,
+Gate: `bash tools/verify.sh` green at `0d64d649` (2026-12-23) - secret-scan 0, items 173/173,
+conformance 0/443 files, ruff clean, mypy clean over 259 files, pytest 876 passed / 85 skipped,
 ultimate loop 3 cycles, exit 0.
 
 Scores: `/workspace/project/.agent/SCORES.md` is the single source for the arena narrative - thirteen
@@ -23,9 +23,11 @@ all executed first (`da7e7290`, D90). Open and needing design, not patches: the 
 (A2). The `dedupe_window` default question is settled (D97: off, field-measured 120/120 for sentry,
 rollbar, bugsnag, honeybadger and strelton) and the p99 profile is done (D98): caller path 0.041 ms p50
 with no stage above a quarter of it, worker redaction 0.360 ms per event, so the tail is worker
-throughput and the transport is not the place to fix it. HEAD `00e700fa`, pushed to `fork`. Closed since: eventlet detection (D94), asyncio loops
-created after init (D95) and the P2 byte ceiling (D96, `queue_max_bytes`, 23x lower queue footprint at a
-256 KiB ceiling, measured in `tools/bench_queue_memory.py`).
+throughput and the transport is not the place to fix it. HEAD `0d64d649`, pushed to `fork`. Closed since: eventlet detection (D94), asyncio loops
+created after init (D95), the P2 byte ceiling (D96, `queue_max_bytes`, 23x lower queue footprint at a
+256 KiB ceiling, measured in `tools/bench_queue_memory.py`) and invalid option values (D99: the
+enumerable options and the `envelope_type` prefix raise `ValueError` naming the option instead of
+disabling the SDK behind one log line; `wire_version=1` now works).
 
 Push (2026-12-23): unblocked at the fixture, not at GitHub. `benchmarks/arena/workload.py` builds its fake
 provider credentials from halves, history from `0a75afac` forward was rewritten clean, and
