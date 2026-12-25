@@ -3,6 +3,18 @@
 Mission: `.agent/WORKER.md` (arena, Phase 2 loop). Scores: `/workspace/project/.agent/SCORES.md`.
 All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D35).
 
+## Brief gaps (from `REMAINING.md`, the audit of `improvements.txt`)
+A. **eventlet** — nothing in `packages/strelton` detects `eventlet.monkey_patch()`, so the sender
+   "thread" is a greenlet and blocking I/O stalls the hub. Only verified-absent capture item.
+B. **P2 byte ceiling** — design first: events enter the queue as raw dicts and are serialised only
+   when the queue is deep, so size is unknown at admission. Needs a size-tracking decision, then the
+   backlog test, then the guard.
+C. **asyncio loops created after `init()`** — the exception handler binds to the loop running at
+   `install()`. uvicorn workers that start after init are uninstrumented.
+D. **dedupe on by default?** — implemented (`core/dedupe.py`) and `dedupe_window=0.0` turns it off;
+   the brief's default behaviour does not happen. Decide, do not silently flip.
+E. **p99 tail (P0)** — no stage-timing profile exists; profile before touching the transport.
+
 ## Gap queue (user harm order)
 1. ~~H — extra `type: request` event per HTTP request~~ DONE (e03824e7).
 2. ~~Phase 2 — wire rollbar, bugsnag, honeybadger, elastic, ddtrace, otel into the report~~ DONE:

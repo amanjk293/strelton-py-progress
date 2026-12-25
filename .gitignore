@@ -8,3 +8,6 @@ strelton-agent-kit.zip
 .agent/PIPELINE_OFF
 .agent/PIPELINE.pid
 scorecard/last_run.json
+.env
+.env.*
+!.env.example

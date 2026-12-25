@@ -15,3 +15,9 @@ reasoning they carried lives in AGENTS.md's "Invariants that intentionally live 
 source", D86 lint is clean repo-wide including tests and benchmarks.
 
 Next: NEXT.md items 43-45.
+
+Brief audit (2026-12-23): the master brief is statused in `/workspace/project/REMAINING.md` - one of
+DONE / PRESENT / OFF BY DEFAULT / OPEN / UNTESTED per box, with evidence. Code this round: rejected-key
+visibility and recovery in the transport (`53a2024b`, D89) and a Sentry migration guide whose claims were
+all executed first (`da7e7290`, D90). Open and needing design, not patches: eventlet, asyncio loops created
+after init, and the P2 byte ceiling (D91).

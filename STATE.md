@@ -743,3 +743,12 @@ Not done / next: init is ~112 ms of module loading (NEXT.md item 21) — the par
 experiment made it *worse* (120 -> 124 ms) and was reverted. The unique-capture gap is closed
 (D64); the E scenarios now lead the field, so the next target is section G's `first event`
 (138 ms vs bugsnag 82), which is init-bound, and then p99 tails.
+
+2026-12-23 (brief audit): `improvements.txt` audited item by item into `REMAINING.md` (D91). Capture
+coverage was already mostly there - RQ, Huey, APScheduler, Pyramid, Jupyter, boto3, asyncio loop handler
+all present and tested; the two real gaps are eventlet (nothing in the package) and asyncio loops created
+after `init()`. Two code changes landed in `/workspace/strelton-py`: `53a2024b` makes a rejected key log
+once, count itself in `stats()` (`auth_rejected` / `auth_recovered` / `auth_blocked`), report
+`health_reason="auth_rejected"`, and recover on the next accepted delivery (D89); `da7e7290` adds
+`docs/migration/sentry.md`, every claim executed before it was written (D90). P2's byte ceiling is
+undecidable with the current queue design and needs a design pass, not a guard (D91).

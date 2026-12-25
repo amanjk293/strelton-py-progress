@@ -1,0 +1,172 @@
+STRELTON PYTHON SDK: MASTER IMPROVEMENT BRIEF
+For the Strelton SDK agent. Source: third evidence.zip, branch
+redaction/platform-tokens, Python 3.13, Linux.
+
+MISSION
+Make Strelton the best measured Python error SDK against sentry-sdk,
+honeybadger, bugsnag, rollbar, elastic-apm, newrelic and ddtrace in speed,
+memory, delivery, capture coverage, data quality, privacy, developer experience
+and features. Win by improving the SDK, never by bending the tests.
+Keep going until every row is WIN, or LOSS/TIE with a proven reason.
+
+RULES
+1. Per item: reproduce > failing test > root cause > smallest fix > full test
+   suite > before and after numbers (10 runs, fresh process).
+2. Never weaken redaction, drop events, raise memory limits silently, skip or
+   relax tests, or tune the harness to favour Strelton.
+3. Same workload for every SDK, with each vendor's recommended settings.
+4. Zero runtime dependencies. No breaking API change without a note.
+5. Unrun = UNTESTED. Unproven cause = HYPOTHESIS.
+6. No release, publish or push to main without owner approval.
+
+CURRENT SCOREBOARD vs sentry-sdk
+LEADING (protect with regression tests)
+- Median error-path latency (ms), Strelton vs Sentry:
+  Flask 0.68/2.92, Django 0.49/1.55, FastAPI 3.21/18.17, ASGI 0.33/1.35
+  (Sentry delivered fewer errors in this run; recheck with P1)
+- Delivered 200/200 errors per framework; Sentry 107-185 at default queue 100
+- Import 11.7 ms vs 190 ms
+- Default redaction of headers, messages and locals
+- Disk spool recovery after SIGKILL; oversized events capped
+LOSING
+- p99 added latency (ms): Flask 23.7/4.2, Django 21.6/2.2,
+  FastAPI 130/28, ASGI 15.2/2.1
+- Capture: RQ, Huey, eventlet, PyInstaller, boto3, Pyramid
+- No recovery after a 401 (Sentry resumed)
+ALREADY CLOSED, DO NOT "FIX" AGAIN
+- flush(2.0) returns in 2000 ms (old 4000 ms was a harness error)
+- Recovery after 429 and 500 works after the 5 s breaker reset
+- Old 76 events/s soak figure was limited by the test sink
+- No request events at traces_sample_rate=0.0 (fixed, has tests)
+
+P0. TAIL LATENCY (biggest loss)
+Median is good and p99 is 5-10x worse than Sentry, so find the stalls.
+[ ] Trace the slowest 1% of requests: stage timings, py-spy with GIL view,
+    gc callbacks, lock wait time
+HYPOTHESES to test one at a time:
+[ ] Sender thread holds the GIL while serializing or gzipping large batches
+[ ] Lock contention between capture and sender
+[ ] Flush or batch wake-up runs on the request thread
+[ ] GC pauses from retained frames, locals or event objects
+[ ] Redaction or source reading is uncached
+Candidate fixes after proof: smaller time-sliced batches, short critical
+sections, immutable snapshots, caching, lazy work off the request path.
+ACCEPT: added p99 <= Sentry on all four frameworks, median no worse than now,
+200/200 delivered, under steady and burst load.
+
+P1. FAIR RERUN
+[ ] Sentry transport_queue_size=1000 so both deliver 200/200
+[ ] Also report defaults, labelled separately
+[ ] Add p99.9, CPU time, allocations, concurrency 1/10/100
+[ ] Investigate the Sentry SIGTERM hang with default integrations; say whether
+    harness or SDK
+[ ] Regenerate every score and report (scores predate the latest fixes)
+
+P2. BOUNDED MEMORY (open defect, xfail test)
+[ ] queued=10718 exceeded max_queue=10000 with dropped=0; enforce a hard limit
+    by count AND bytes, including in-flight batches
+[ ] Overflow: spool if enabled, else drop by a documented policy and count it
+[ ] Make test_queue_backlog_is_bounded pass without xfail
+ACCEPT: limit never exceeded; accounted = delivered + queued + dropped;
+RSS flat over a 24 h soak.
+
+P3. DELIVERY
+[ ] 401: decide and document; allow recovery after key correction, log once
+[ ] Crash with server down, no spool (100% lost): evaluate a safe default spool
+    with size cap, file permissions, redaction before disk and opt-out
+[ ] os._exit and segfault: measure with spool on; document hard limits
+[ ] Keep 0% loss on graceful and SIGTERM at 1k, 10k, 100k events
+
+P4. CAPTURE COVERAGE
+[ ] asyncio unretrieved task errors
+[ ] RQ worker failures
+[ ] Huey immediate mode
+[ ] APScheduler (Sentry also fails)
+[ ] eventlet greenlets
+[ ] PyInstaller one-file (currently silent)
+[ ] boto3 ClientError and the botocore hook crash
+[ ] Pyramid: real exception as primary, not HTTPNotFound
+[ ] Jupyter cell errors (Sentry also fails)
+[ ] Redis breadcrumbs
+
+P5. QUALITY AND DEVELOPER EXPERIENCE
+[ ] De-duplicate identical repeated errors, keep a count
+[ ] Reject or warn on an invalid plan value
+[ ] Source context lines in frames, redacted and cached
+[ ] Grouping test set: false merges and false splits
+[ ] Fork and thread safety stress tests; no flaky tests
+[ ] Explain skipped tests; type check, lint, fuzz, pip-audit, bandit
+[ ] CI fails on speed, memory or delivery regression
+[ ] Quickstart, Sentry migration guide, troubleshooting page
+[ ] init() from about 123 ms to <= 50 ms
+
+P6. OTHER VENDORS
+Honeybadger, Bugsnag, Elastic APM, Rollbar: one request each is not a
+comparison. New Relic and ddtrace: not compared.
+[ ] Run the P0-P5 delivery, speed, memory, privacy and capture tests on each
+[ ] Use a local agent or collector where needed; else UNTESTED with reason
+[ ] Set a target per metric = best measured result
+
+P7. FEATURES
+[ ] Feature table from current official docs: tracing, logs, profiling, cron
+    monitoring, context, breadcrumbs, sampling, scrubbing, integrations
+[ ] Rank gaps by user value and effort; build highest first
+[ ] List dashboard, alerting and grouping UI as platform work, not SDK wins
+
+P8. ENVIRONMENTS
+[ ] Python 3.9-3.12, 3.14, free-threaded, PyPy
+[ ] Windows, macOS, uWSGI, Gunicorn preload
+[ ] Real Redis and PostgreSQL, Docker, Kubernetes, serverless
+[ ] Worker timeout, deadlock, rolling restart
+
+TARGET SHEET (every number must pass; targets are goals, not results)
+Metric                          Strelton     Sentry       Target
+Added p99 Flask (ms)            23.7         4.2          <= 3.8
+Added p99 Django (ms)           21.6         2.2          <= 2.0
+Added p99 FastAPI (ms)          130          28           <= 25
+Added p99 ASGI (ms)             15.2         2.1          <= 1.9
+Capture p50 (ms)                0.274        0.593        <= 0.274
+Capture p99 (ms)                0.392        0.939        <= 0.392
+Captures per second (matrix)    3544         1642         >= 3544
+Import (ms)                     11.7         190          <= 11.7
+init() (ms)                     123          182          <= 50
+RSS after import (KB)           15600        37964        <= 15600
+RSS growth, 5k events (KB)      100          1648         <= 100
+Delivered in error-path test    200/200      107-185/200  200/200
+Capture FAIL items              see P4       see matrix   0
+Secrets leaked in privacy tests 0            several      0
+Runtime dependencies            0            2            0
+Baselines come from single-machine runs. Re-measure all of them after P1 and
+update this sheet to the best result of any vendor, with a 10% margin.
+
+WIN LOOP (repeat until no LOSS remains)
+1. Run every benchmark: 10+ randomized rounds, fresh processes, idle machine.
+2. Mark each metric WIN, TIE, LOSS or UNTESTED against the best competitor.
+   WIN needs a >= 10% better median AND non-overlapping run ranges.
+3. Pick the LOSS with the largest user impact.
+4. Profile, fix, test, rerun the whole sheet.
+5. Revert any change that turns a WIN into a LOSS, unless the owner accepts
+   the trade-off in writing.
+6. After 3 failed attempts on one metric, report the evidence and the
+   trade-off to the owner, then continue with the next LOSS.
+Never report "all wins" while any row is LOSS, TIE or UNTESTED.
+
+STRESS PROOF (wins must survive these)
+[ ] Payloads 1 KB, 100 KB, 5 MB; stack depth 10, 100, 1000
+[ ] 1, 10, 100, 1000 concurrent; 1k, 10k, 100k errors
+[ ] Server fast, 50 ms, 1 s, down, 401, 429, 500
+[ ] One CPU core and many cores
+[ ] A second person or clean agent reruns everything and tries to disprove it
+
+DELIVERABLES EACH ROUND
+- Code and tests
+- New evidence.zip with raw data, scripts, versions, hardware
+- SCOREBOARD.md: metric | each SDK | winner | evidence file
+- REMAINING.md: every loss, tie, hypothesis and untested item
+
+FINAL ACCEPTANCE
+- Independent clean-checkout rerun agrees
+- Zero unexplained loss; memory bounded
+- Best or tied-best on each measured metric
+- Any remaining loss is listed openly
+- Public claims name the versions and scenarios tested

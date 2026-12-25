@@ -1361,3 +1361,41 @@ of a long session. If it is attempted, the shape is: keep `_redact_ips`, `_redac
 CLI families (called only under non-default policy) eager-free and lazy, leave the always-on token family
 compiled, and re-run section G and E together - a G win with an E regression is a loss.
 
+
+D89. A rejected key now says so once, counts itself, and heals without a restart (`53a2024b`).
+The brief's P3 item was right about the symptom and wrong about the cause: 401 was already treated as a
+permanent rejection, so events were dropped and later events still flowed, but nothing anywhere said a
+word, so the only visible fact was `rejected: N` inside `stats()` and a dashboard that had simply stopped
+moving. A "no recovery" report is what that looks like from outside. The fix is visibility, not retry
+policy - retrying a 401 is how a client gets rate-limited out of its own collector. First 401/403 in an
+outage logs one warning on `strelton.transport` (never one per event: an outage must not become a log
+flood), `stats()` gained `auth_rejected`, `auth_recovered`, `auth_blocked`, and `health_reason` reports
+`auth_rejected` ahead of the breaker reasons because a wrong key is more specific news than an open
+breaker. The next accepted delivery clears the block and re-arms the warning, so a second outage is not
+silent. Rejected as a design: a "refusing" state that stops sending. It would turn a two-minute key typo
+into an SDK that needs a restart to notice the fix. The test drives 401, 401, 200, 401 against a local
+server and asserts one warning, the counters, the health reason, recovery, and the re-arm.
+
+D90. The Sentry migration page was written by execution, not by memory (`da7e7290`).
+Every claim in `docs/migration/sentry.md` was run before it went in, and three of them were wrong on the
+first draft: `before_send` takes `(event, hint)`, not `(hint)`; it sees text after redaction, which is the
+property that makes the page worth having; and `ignore_errors` is a process setting (`STRELTON_IGNORE_ERRORS`)
+rather than an `init()` argument, which the first draft described as a keyword and which `init()` answers
+with "unknown option". The lesson is cheap and repeatable: a migration guide is a claim surface against the
+public API, and hand-written option lists drift. If more guides get this treatment, the accurate way is a
+small script that imports the facade and diffs the documented names against `_KNOWN_INIT_OPTIONS` and the
+public functions in `strelton/__init__.py`.
+
+D91. Auditing the brief against the code changed the plan more than implementing from it did.
+`REMAINING.md` records every unchecked box in `improvements.txt` with one of DONE / PRESENT / OFF BY
+DEFAULT / OPEN / UNTESTED and the evidence for it. Two corrections to the brief's own picture came out of
+that pass. Capture: most of P4 is not missing - RQ, Huey, APScheduler, Pyramid, Jupyter, boto3 and the
+asyncio loop handler are implemented and tested; eventlet is the one verified-absent item, and the real
+asyncio gap is narrower than "no support": the handler binds to the loop that is running at `install()`, so
+a loop created later (uvicorn worker starting after `init()`) is uninstrumented. Memory: the P2 byte
+ceiling is not a guard that was forgotten, it is undecidable with the current queue design, because events
+enter as raw dicts and are only serialised once the queue is already deep, so their size is unknown at
+admission. Both of those want a design pass, not a patch, which is why the session's code time went to the
+401 visibility item that had a clear shape and a test. The audit also removed a wrong impression: P5's
+"quickstart, Sentry guide, troubleshooting" was two-thirds done already, so the missing third was the whole
+of that item.
