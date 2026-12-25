@@ -143,8 +143,10 @@ G. ~~**G subsystem redesign**~~ PRICED AND CLOSED (D107). First event = 22 spawn
     - ~~`verify`~~ DONE: covered by `tests/test_verify.py` (7 tests: stages, framework stage, bad DSN,
       unsupported framework, CLI JSON + exit code) and probed live - `strelton verify --dsn ...` prints
       eight stages and exits 1 when transport cannot deliver.
-    - STILL UNPROBED: a live streamlit/gradio/dash/panel run (none installed here; needs four heavy
-      packages).
+    - ~~live streamlit/gradio/dash/panel~~ DONE (D111): all four ran as real servers (streamlit through
+      its AppTest script runner) and all four captured nothing before the fix - decorators only ever
+      emitted to a caller-supplied handler and their span had no transaction. Fixed, three delivery tests
+      added. Probe queue from item 18 is now empty.
 19. ~~capture CPU: redaction walk, safe_value probes, exception message~~ DONE (D57, D58):
     redaction collected sensitive values with a full extra traversal before every walk, and
     `safe_value` probed eleven base classes per dict/list/unknown node. Both ran on the capture

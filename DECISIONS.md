@@ -1907,3 +1907,44 @@ ships, so it is gone and the installer reads `robyn.Robyn` directly - if that ev
 now records it instead of silence, which is the whole point of this decision. Rationale that cannot live in
 the source lives here (D109/D110) and in `docs/guides/test-suite.md`. Gate after the fix: ruff clean, mypy
 259 files clean, conformance 443 files 0 problems, suite 947 passed / 47 skipped, commit `c1d568e7`.
+
+### D111 - the data-app decorators captured nothing until they were probed live
+
+Last item on the probe queue. `integrations/data_apps.py` offers `streamlit_app`, `gradio_app`,
+`dash_app`, `panel_app`, `nicegui_app`, `reflex_app`, `shiny_app`, all one-line aliases of
+`instrument_data_app`. Its tests passed because each one calls `configure_tracing(True, sink=...)` and then
+asserts the sink saw an `op="data_app"` span. A sink is not the transport, and a span with no parent
+transaction is never exported - and the decorator only created a span, plus an emit to the caller's own
+`handler=` kwarg. So in a real app, `@streamlit_app()` reported **nothing**: no span, no error, no event.
+The user who trusted the integration name got silence, which is the D109 failure mode again, one layer up.
+
+Probing method, all four against their real runtime, none against a stub:
+- streamlit 1.x: `AppTest.from_file(script).run()` executes the script in streamlit's own script thread.
+  Decorated page raising -> before: `generated=0`. After: a `data_app` transaction with `status=error` and
+  a `RuntimeError` event, both delivered.
+- dash: real flask server on a port, real `POST /_dash-update-component` raising in a callback -> 500 with
+  `http.server` span status 500, the `RuntimeError` event, and the `data_app` span for the app factory.
+- gradio 6.34: real server plus `POST /gradio_api/call/probe` and the event stream, decorated **async**
+  handler -> `data_app` child span with `status=error` inside the ASGI request span, and the client got
+  `{"error": "gradio boom"}`.
+- panel: real bokeh/tornado server serving the decorated page, `GET /` -> `data_app` span error plus the
+  `RuntimeError` event from the server thread.
+
+The rule that came out of it: a data-app render starts a **transaction** when no span is current, and
+reports the exception itself; when a span *is* current (dash/gradio/panel render inside a request the
+framework already instrumented) it stays a child span and does not report, because the request
+instrumentation already does. That keeps the live dash and gradio runs at exactly one error event.
+
+Two facts worth writing down because they cost probe iterations: `traces_sample_rate` defaults to **0.1**
+(documented in CONFIG.md and DATA_COLLECTION.md, but easy to forget), so nine of ten probe runs showed
+nothing and looked like a bug - `traces_sample_rate=1.0` is what a reproduction needs; and an unparented
+span is dropped by the tracer, so hand-rolled `start_span` outside a transaction captures nothing. Both are
+now items 7 and 8 of "No events arrive" in `docs/guides/troubleshooting.md`.
+
+**Tests.** Three delivery-level tests in `tests/test_data_apps_decorators.py` against real `init()`
+(`dry_run=True`, `handler=`, `traces_sample_rate=1.0`): a bare sync render, a bare async render, and a
+parented render that must stay a child span with no second error event. Suite 950 passed / 47 skipped;
+conformance 443 files 0 problems; ruff and mypy clean. SDK commit `fd859106` pushed.
+
+**Venv.** The four runtimes live in `/tmp/da` (streamlit 1.x, dash, gradio 6.34, panel) and are not dev
+dependencies; the probes were run by hand, so nothing in the gate depends on a server or a port.

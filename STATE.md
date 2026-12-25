@@ -1,5 +1,16 @@
 # STATE.md
 
+## Data-app decorators now capture (2026-12-25, D111)
+- Probed streamlit (AppTest script thread), a live dash server + callback POST, a live gradio 6.34 server +
+  event API with an async handler, and a live panel/bokeh page GET. Before: every decorated render captured
+  nothing (span had no transaction; the only output went to a caller `handler=`).
+- Now: no ambient span -> `data_app` transaction + one error report; inside a traced request -> child span,
+  no double report. Live dash and gradio runs end with exactly one error event.
+- Three delivery-level tests added. Suite 950 passed / 47 skipped; conformance 443/0 problems; ruff + mypy
+  clean; SDK commit `fd859106` pushed.
+- Troubleshooting gained items 7-8: `traces_sample_rate` defaults to 0.1 so most missing traces are
+  sampling, and unparented spans are never exported. Runtime venv for the probes: `/tmp/da`.
+- Probe queue from NEXT 18 is now empty; the "STILL UNPROBED" line for streamlit/gradio/dash/panel is closed.
 ## Auto-instrumentation failures are now visible (2026-12-25, D110)
 - `frameworks_auto._on_import` recorded nothing when an installer raised; robyn failed 21 times per
   import silently. Now: `failed_installers()`, `registry.mark_integration(..., "FAILED", reason)`, and a
