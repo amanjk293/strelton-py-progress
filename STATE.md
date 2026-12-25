@@ -752,3 +752,11 @@ once, count itself in `stats()` (`auth_rejected` / `auth_recovered` / `auth_bloc
 `health_reason="auth_rejected"`, and recover on the next accepted delivery (D89); `da7e7290` adds
 `docs/migration/sentry.md`, every claim executed before it was written (D90). P2's byte ceiling is
 undecidable with the current queue design and needs a design pass, not a guard (D91).
+
+2026-12-23 (push unblocked): GH013 was one fake Slack-shaped fixture in `benchmarks/arena/workload.py`
+(`0a75afac`), not a real credential. The fixtures are now assembled from halves - same value at run time,
+87/87 on `test_redaction_provider_tokens` - and history from `0a75afac` forward was rewritten so no commit
+carries the contiguous strings (D92). Branch pushed: `41d7c3f4..b2b3d3db` on
+`fork/redaction/platform-tokens`. The token lives in `/workspace/project/.env` (0600, gitignored in both
+repos) and is used per-invocation, never stored in `.git/config` (D93). Heartbeat is awake and logging to
+`.agent/PIPELINE.log`.

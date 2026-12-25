@@ -3,6 +3,12 @@
 Mission: `.agent/WORKER.md` (arena, Phase 2 loop). Scores: `/workspace/project/.agent/SCORES.md`.
 All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D35).
 
+## Housekeeping
+- Push with the token from `/workspace/project/.env` per invocation:
+  `set -a && . /workspace/project/.env && set +a && git -c credential.helper= push \
+   "https://x-access-token:${GITHUB_TOKEN}@github.com/amanjk293/strelton-py-progress.git" HEAD:refs/heads/<branch>`
+- Keep the heartbeat conversation running; `tail .agent/PIPELINE.log` should show `sandbox=RUNNING`.
+
 ## Brief gaps (from `REMAINING.md`, the audit of `improvements.txt`)
 A. **eventlet** — nothing in `packages/strelton` detects `eventlet.monkey_patch()`, so the sender
    "thread" is a greenlet and blocking I/O stalls the hub. Only verified-absent capture item.

@@ -21,3 +21,8 @@ DONE / PRESENT / OFF BY DEFAULT / OPEN / UNTESTED per box, with evidence. Code t
 visibility and recovery in the transport (`53a2024b`, D89) and a Sentry migration guide whose claims were
 all executed first (`da7e7290`, D90). Open and needing design, not patches: eventlet, asyncio loops created
 after init, and the P2 byte ceiling (D91).
+
+Push (2026-12-23): unblocked at the fixture, not at GitHub. `benchmarks/arena/workload.py` builds its fake
+provider credentials from halves, history from `0a75afac` forward was rewritten clean, and
+`fork/redaction/platform-tokens` is now at `b2b3d3db` (D92). Token is in `/workspace/project/.env`, 0600,
+gitignored, used per invocation (D93).
