@@ -1,5 +1,14 @@
 # STATE.md
 
+## Late AI handlers now attach (2026-12-25, D114)
+- 47 skips are all `importorskip`; installed 24 real libraries into a scratch venv to check they are not rotted.
+  Two failed, both order-dependent: `test_langchain_integration`, `test_llamaindex_integration`.
+- Cause was product code: `instrument_langchain`/`instrument_llamaindex` patched once and dropped any handler
+  registered later (also true for a user calling the installer after auto-instrumentation on import). Both keep
+  a handler registry now; defaults are singletons; idempotence unchanged.
+- Real-library tests assert behaviour; new unit tests cover late registration without the packages installed.
+- 26 passed / 15 skipped in the scratch venv (airflow, dagster, robyn, reflex, hug, weaviate, crewai, autogen,
+  semantic-kernel absent). Suite 963 passed / 47 skipped; conformance 443/0; ruff + mypy clean; `bd6a8341` pushed.
 ## Bench gate stops measuring cold starts (2026-12-25, D113)
 - `test_bench_gate` was order-dependent: percentiles included the first capture, and the first capture in a
   process pays 21 ms for the redaction import + 54 regexes. With `--events 50` p99 is the maximum, so the

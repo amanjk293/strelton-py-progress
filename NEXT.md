@@ -83,8 +83,13 @@ G. ~~**G subsystem redesign**~~ PRICED AND CLOSED (D107). First event = 22 spawn
    is exported and unused - wiring it (or a worker-side warm) into the transport worker start would move
    the cost off the error path without putting it on init. Measure before and after, and keep
    `test_init_does_not_import_redaction` green.
-2. The same probe idea for the `*_auto` families (`messaging_auto`, `orchestration_auto`, `ai`): nothing is
-   installed here, so those installers have never been exercised at all.
+2. ~~`*_auto` families never exercised~~ PARTLY DONE (D114): 24 real libraries installed in a scratch venv
+   (`/tmp/da`) and their tests pass, except the two late-handler bugs that D114 fixed. Still unexercised there:
+   airflow, dagster, robyn, reflex, hug, weaviate, crewai, autogen, semantic-kernel - heavy installs, but each
+   is one more chance to find an installer that has drifted.
+3. `test_agent_frameworks_real.py` skips five of seven agent frameworks here; `instrument_agent_frameworks`
+   deserves the same late-handler audit D114 did for langchain/llamaindex (does a second call with a new
+   handler attach, or is it dropped the same way?).
 
 1. ~~H — extra `type: request` event per HTTP request~~ DONE (e03824e7).
 2. ~~Phase 2 — wire rollbar, bugsnag, honeybadger, elastic, ddtrace, otel into the report~~ DONE:

@@ -2022,3 +2022,32 @@ falcon, blacksheep and sanic join flask, fastapi and starlette - each driven ini
 a subprocess and asserting one captured `ValueError` with a `/boom` url plus an empty
 `failed_installers()`. Together with D112 that closes the audit of all 16 installed auto integrations.
 Suite 961 passed / 47 skipped; conformance 443 files 0 problems; ruff and mypy clean. SDK commit `26f207bb`.
+
+### D114 - handlers registered after the first patch were dropped, and the skipped tests were not rotted
+
+The 47 skips in the thin environment are all `importorskip` on real libraries. To find out whether they rot
+there, I installed a batch into a scratch venv (`nats-py`, `google-cloud-pubsub`, `azure-servicebus`, `boto3`,
+`pika`, `kafka-python`, `dramatiq`, `huey`, `fakeredis`, `redis`, `pymongo`, `asyncpg`, `pymysql`,
+`psycopg[binary]`, `apscheduler`, `aws-lambda-powertools`, `matplotlib`, `langchain-core`, `llama-index-core`,
+`prefect`, `temporalio`, `agno`, `openai-agents`, `pydantic-ai`) and ran those files for real. Most pass. Two do
+not, and only when something else ran first: `test_langchain_integration` and `test_llamaindex_integration`.
+
+Cause is product code, not the tests. `instrument_langchain(handler)` and `instrument_llamaindex(handler)` patch
+the callback manager / dispatcher once and return `[]` on every later call, and the closure captured the handler
+from the *first* call. A process that auto-instrumented on import (which is the normal case, and which
+`tests/test_integrations_real.py` triggers) then silently drops any handler the user or a test registers
+afterwards - it appears in neither `handlers` nor `event_handlers`. Fix: both installers keep a registry of the
+handlers they were given and the patched constructor / dispatcher re-applies every registered handler, so a
+late handler attaches and repeat calls with the same handler stay idempotent (`[]` and one entry, which is what
+`test_ai_instrumentation.py` pins). The default handler became a module singleton instead of a new object per
+import event, since the import callback fires on every langchain/llamaindex submodule.
+
+The two real-library tests now assert behaviour (`BaseCallbackManager.__strelton_langchain__`,
+`handler in manager.handlers`, events and spans) instead of the installer's return list, which is what made
+them order-dependent. New unit tests in `tests/test_ai_instrumentation.py` pin the late-registration path with
+fake managers so the thin environment covers it too.
+
+**Evidence.** `26 passed, 15 skipped` for the real-library files in the scratch venv; the previously failing
+pairs pass in any order. Still absent there: airflow, dagster, robyn, reflex, hug, weaviate, crewai, autogen,
+semantic-kernel. Suite 963 passed / 47 skipped; conformance 443 files 0 problems; ruff and mypy clean. SDK commit
+`bd6a8341`.
