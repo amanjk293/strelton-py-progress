@@ -1868,3 +1868,34 @@ user on hug got a RecursionError the moment their app object was constructed. `_
 installer exceptions kept both invisible, which is the design working as intended (a broken integration
 must never break the app) but also why nothing surfaced for a year of cycles. The lesson is that a
 registered installer needs a probe that asserts the *effect*, not the registration.
+
+### D110 - auto-instrumentation failures are now recorded, not swallowed
+
+D109 found two installers that had been broken for a year without anyone noticing. The mechanism that
+hid them is `frameworks_auto._on_import`: it discards the module from `_DONE` on failure so a retry can
+happen, and that retry semantics is right, but nothing recorded *that* a failure happened. robyn failed
+21 times in a single import and left no trace anywhere.
+
+Failures now land in three places: `frameworks_auto.failed_installers()` (a copy, so callers cannot mutate
+the record), the registry via `mark_integration(root, "FAILED", "Type: message")`, and a debug line on the
+`strelton.frameworks_auto` logger. Because the registry is the surface `doctor` and `verify` already read,
+this needed two small follow-ups rather than new plumbing:
+
+- `doctor`'s integrations block returned total/installed/loaded/missing_count/auto and dropped the
+  registry's `failed` list. It now includes `failed`; `strelton --json doctor` on this tree reports
+  `"failed": []` with 21 integrations installed, which is the shape a user would grep for.
+- `strelton verify --framework X` reported a failed integration as the bare detail `X failed`, discarding
+  the reason it had just been given. It now prints `X auto-instrumentation failed: <reason>`, so
+  `robyn auto-instrumentation failed: ModuleNotFoundError: No module named 'robyn.app'` is what a user
+  would have seen instead of silence.
+
+Failure stays retryable and non-fatal: the module is still dropped from `_DONE`, the exception still never
+reaches the application, and a later successful import still marks the integration INSTRUMENTED, which
+overwrites FAILED. The only behaviour change for a healthy app is one debug log line when an installer
+breaks.
+
+**Tests.** Two, both real code paths with fault injection into our own registry: a failing installer is
+recorded in all three places, stays retryable, and stays out of `_DONE`; and `_framework_stage` surfaces
+the recorded reason. Registry state is saved and restored in `finally` blocks so the tests do not depend on
+suite order (D105). Full suite 947 passed, 47 skipped; conformance file 10 passed, 22 skipped in the
+framework venv; secret scan 0 findings. SDK commit `57bc0073` pushed.

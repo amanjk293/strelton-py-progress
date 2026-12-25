@@ -140,8 +140,11 @@ G. ~~**G subsystem redesign**~~ PRICED AND CLOSED (D107). First event = 22 spawn
     - ~~hug, robyn, reflex~~ DONE (D109): all three install on 3.13 and both hug and robyn auto
       installers were dead code - hug's patch was undone by hug's own import and recursed, robyn's
       imported a module that no longer exists. Fixed, six conformance tests added.
-    - STILL UNPROBED: `verify` (the `strelton.verify` integration, not `tools/verify.sh`), and a live
-      streamlit/gradio/dash/panel run (none installed here; needs four heavy packages).
+    - ~~`verify`~~ DONE: covered by `tests/test_verify.py` (7 tests: stages, framework stage, bad DSN,
+      unsupported framework, CLI JSON + exit code) and probed live - `strelton verify --dsn ...` prints
+      eight stages and exits 1 when transport cannot deliver.
+    - STILL UNPROBED: a live streamlit/gradio/dash/panel run (none installed here; needs four heavy
+      packages).
 19. ~~capture CPU: redaction walk, safe_value probes, exception message~~ DONE (D57, D58):
     redaction collected sensitive values with a full extra traversal before every walk, and
     `safe_value` probed eleven base classes per dict/list/unknown node. Both ran on the capture

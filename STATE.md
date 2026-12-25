@@ -1,5 +1,17 @@
 # STATE.md
 
+## Auto-instrumentation failures are now visible (2026-12-25, D110)
+- `frameworks_auto._on_import` recorded nothing when an installer raised; robyn failed 21 times per
+  import silently. Now: `failed_installers()`, `registry.mark_integration(..., "FAILED", reason)`, and a
+  debug line on `strelton.frameworks_auto`.
+- `doctor` integrations block gained `failed`; `verify --framework X` prints
+  `X auto-instrumentation failed: <reason>` instead of a bare `failed`.
+- Failure stays non-fatal and retryable; success overwrites FAILED with INSTRUMENTED.
+- Tests: 2 new (fault injection into our own registry, state restored in `finally`). Suite 947 passed /
+  47 skipped; SDK commit `57bc0073` pushed; secret scan clean.
+- NEXT 18 probe queue updated: hug/robyn/reflex done (D109); `verify` confirmed already covered by
+  `tests/test_verify.py` (7 tests) plus a live CLI run; only the live
+  streamlit/gradio/dash/panel run remains.
 ## hug, robyn, reflex probed - two dead installers found and fixed (2026-12-25, D109)
 - Probed with hug 2.7.0, robyn 0.88.0, reflex 0.12.1.post1, httpx 0.29.0 in `/tmp/fw3` (all install on 3.13).
 - **hug**: `_patch_init(hug.API, ...)` was undone by hug's own import and would have recursed through
