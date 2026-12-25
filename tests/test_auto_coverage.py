@@ -77,3 +77,47 @@ def test_verify_reports_why_auto_instrumentation_failed(monkeypatch) -> None:
                 registry._REASON["starlette"] = previous_reason
     assert stage["ok"] is False
     assert "cannot import name 'Middleware'" in stage["detail"]
+
+
+def test_submodule_import_does_not_run_an_installer_early() -> None:
+    from strelton.integrations import frameworks_auto
+
+    calls: list[str] = []
+    original_installer = frameworks_auto._INSTALLERS["bottle"]
+    frameworks_auto._INSTALLERS["bottle"] = lambda: calls.append("bottle")
+    frameworks_auto._DONE.discard("bottle")
+    try:
+        frameworks_auto._on_import("bottle.ext")
+        assert calls == []
+        assert "bottle" not in frameworks_auto._DONE
+        frameworks_auto._on_import("bottle")
+        assert calls == ["bottle"]
+    finally:
+        frameworks_auto._DONE.discard("bottle")
+        frameworks_auto._INSTALLERS["bottle"] = original_installer
+
+
+def test_success_after_a_failure_clears_the_failure_record() -> None:
+    from strelton.integrations import frameworks_auto
+
+    attempts: list[int] = []
+    original_installer = frameworks_auto._INSTALLERS["bottle"]
+
+    def flaky() -> None:
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise RuntimeError("first attempt fails")
+
+    frameworks_auto._INSTALLERS["bottle"] = flaky
+    frameworks_auto._DONE.discard("bottle")
+    frameworks_auto._FAILED.pop("bottle", None)
+    try:
+        frameworks_auto._on_import("bottle")
+        assert "bottle" in frameworks_auto.failed_installers()
+        frameworks_auto._on_import("bottle")
+        assert "bottle" not in frameworks_auto.failed_installers()
+        assert "bottle" in frameworks_auto._DONE
+    finally:
+        frameworks_auto._DONE.discard("bottle")
+        frameworks_auto._FAILED.pop("bottle", None)
+        frameworks_auto._INSTALLERS["bottle"] = original_installer

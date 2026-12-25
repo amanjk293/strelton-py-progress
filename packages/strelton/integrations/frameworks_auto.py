@@ -58,7 +58,10 @@ def install_framework_auto(
 
 
 def _on_import(name: str) -> None:
-    root = name.split(".", 1)[0].lower()
+    parts = name.split(".", 1)
+    root = parts[0].lower()
+    if len(parts) > 1:
+        return
     if root in _DISABLED or root in _DONE:
         return
     installer = _INSTALLERS.get(root)
@@ -74,6 +77,9 @@ def _on_import(name: str) -> None:
         with _LOCK:
             _DONE.discard(root)
         _note_failure(root, exc)
+    else:
+        with _LOCK:
+            _FAILED.pop(root, None)
 
 
 def _note_failure(root: str, exc: BaseException) -> None:
