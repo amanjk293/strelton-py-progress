@@ -166,6 +166,10 @@ All nine targets now run; newrelic is skipped with a stated reason (DECISIONS D3
 45. `newrelic` is still skipped in the arena (collector redirect), so the field is eight targets measured
     and nine named. Emulating its redirect is the only way to a nine-target table; otherwise say "eight
     measured" whenever the table is quoted.
+46. The biggest measured lever left on G is `re` compilation at import: 43 ms of the 131 ms `init`, 54
+    eagerly-compiled constants in `redaction.py`, of which a representative capture touches 24 of 51
+    (D88). Making the non-default families lazy is the change; re-run G and E together, because E is where
+    it could cost, and a G win paid for with an E regression is not a win.
 42. Highest-value hygiene item, unclaimed by any earlier session: `tools/verify.sh` is red from before
     this branch (D83 - 62 conformance problems, 17 mypy errors, pytest already green at 900/55). A green
     gate is worth more than another score row: start with the mypy errors in `transport.py` (two

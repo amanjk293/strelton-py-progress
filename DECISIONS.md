@@ -1344,3 +1344,20 @@ incremental) through the ops path, so the deferral only changed which module pay
 are in this entry if a future run wants to attack the real 2.9 ms (defer `hashlib` in `core/dedupe` too,
 and accept that the three init imports have to be attacked together, not one file at a time).
 
+D88. Where strelton's 141 ms to first event actually goes, and why it was not attacked this session.
+`cProfile` on `strelton.init()` says the whole cost is module import: `_facade` 110 ms of a 131 ms call,
+`breadcrumbs` 49, `redaction` 31, `transport` 15, `config` 10. Inside that, `re` compilation is the
+single largest item - 43 ms across 136 `re.compile` calls, 54 of them module-level constants in
+`redaction.py` (all eagerly compiled, none shared, 89 compiles by the end of init). The obvious move is to
+compile on first use: a probe that wraps every pattern constant shows one representative capture touches
+24 of 51, so a default first event would skip roughly half the compiles. It was not done, for two
+measured reasons. First, the win lands in G (first event 141 -> maybe 120 ms, still behind bugsnag's 82)
+while the cost lands in E, where the same lazy resolution adds ~0.2 us per regex call across the redaction
+pass - E is the column strelton leads 2x (0.197 ms against 0.406), and trading a 15% cut on a second place
+for a few percent on a first place is not obviously right. Second, the only version that pays nothing at
+use time requires rewriting 54 constants and their use sites in the module that decides whether a secret
+leaks; the measurement above is the cheap part, and it should be spent deliberately rather than at the end
+of a long session. If it is attempted, the shape is: keep `_redact_ips`, `_redact_entropy` and the SQL and
+CLI families (called only under non-default policy) eager-free and lazy, leave the always-on token family
+compiled, and re-run section G and E together - a G win with an E regression is a loss.
+
