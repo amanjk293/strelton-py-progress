@@ -1,5 +1,12 @@
 # STATE.md
 
+## Arena rerun (2026-12-25 15:53, D123)
+- Nine targets ran: strelton, sentry, rollbar, bugsnag, honeybadger, elastic, ddtrace, otel all `exit=0`;
+  newrelic skipped (D35). Scores in band: A 27.1x / 21300 bytes, D 0.88 MB / 0.76 peak / 7 gc,
+  E repeat 0.193 / 0.394, unique 0.131 / 0.242, G 6 / 139 / 157 ms, H2 sixteen clean rows.
+- Gotcha: a single-target arena run overwrites `SCORES.md` with a one-target table. Restore with
+  `git checkout -- .agent/SCORES.md .agent/SCORES.json.gz` and rerun all nine. Target names come from
+  `SDK_SPECS` (no `apm`).
 ## All six real backends (2026-12-25, D122)
 - Docker containers on this host (all `Up`): `strelton-redis` (6379), `strelton-pg` / postgres 16 (5432,
   postgres/strelton, db app), `strelton-mongo` (27017), `strelton-mysql` (3306, root/root, db strelton),

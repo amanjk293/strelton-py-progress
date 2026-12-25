@@ -89,7 +89,10 @@ G. ~~**G subsystem redesign**~~ PRICED AND CLOSED (D107). First event = 22 spawn
    Live servers (D121/D122): all six are up in docker on default ports - redis 7, postgres 16, mongo 7, mysql 8.4,
    rabbitmq 3 and kafka 3.7 (KRaft). Real suite 15 passed / 1 skipped on 3.13; the skip is kafka, whose client
    cannot import on 3.13 (upstream), and it passes on `/tmp/da312` (3.12 + kafka-python 3.0.13).
-   Next real-backend work: point more of the arena targets at these servers, not just the db/queue helpers.
+   The arena is not affected by them (its runs are per-SDK venvs with a local collector), and the 15:53
+   nine-target rerun of D123 confirmed that: every cell inside the established band.
+   Next real-backend work: impossible to run the apps' db/queue paths inside arena scenarios without changing what
+   the arena measures, so treat the real-backend suite as its own axis rather than an arena input.
 3. ~~agent framework late-handler audit~~ DONE (D115): handlers accumulate, exceptions are suppressed, and
    repeated init no longer multiplies delivery.
 4. ~~other handler-carrying installers~~ DONE: messaging/orchestration (D116), celery + data_apps (D117). Audit

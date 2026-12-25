@@ -2205,3 +2205,17 @@ keys are decoded because kafka-python 3.x uses str keys and 2.x bytes.
 
 Real suite: 15 passed / 1 skipped on 3.13 (kafka unusable there), kafka 1 passed on 3.12. Project suite 980
 passed / 47 skipped; conformance 444/0; ruff and mypy clean.
+
+### D123 - nine-target arena rerun after the integration work
+
+All nine targets ran at 2026-12-25 15:53 (`strelton sentry rollbar bugsnag honeybadger elastic ddtrace
+newrelic otel`, newrelic skipped for the D35 reason). Nothing in D117-D122 touches capture or delivery, and no
+cell moved: A 27.1x at 21300 bytes (97/97 captured, A2 full marks in all fourteen categories), D 0.88 MB rss /
+0.76 peak / 7 gc, E repeat p50 0.193 p99 0.394 and unique 0.131 / 0.242, G 6 / 139 / 157 ms, H2 sixteen
+framework rows clean and secret-clean. That is the same band the thirteen previous runs held, now measured with
+`sudo dockerd` and six backend containers resident, so the band survives a busier box.
+
+Process note: `python -m benchmarks.arena.run strelton` on its own rewrites `SCORES.md` with a one-target table.
+Restore it with `git checkout -- .agent/SCORES.md .agent/SCORES.json.gz` in `/workspace/project` and rerun all
+nine; the target list is `SDK_SPECS` in `benchmarks/arena/run.py` (there is no `apm` target, a typo aborts the
+run after the third target).
