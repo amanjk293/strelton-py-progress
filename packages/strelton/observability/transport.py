@@ -28,6 +28,7 @@ from .tracing import _suppress_http_requests
 
 _LOGGER = logging.getLogger("strelton.transport")
 _ENVELOPE_FALLBACK = frozenset({400, 404, 405, 413, 415, 422})
+_AUTH_REJECTED = frozenset({401, 403})
 _HTTP: Any = None
 
 
@@ -242,6 +243,10 @@ class Transport:
         self._wire_version = 1 if config.wire_version == "auto" else int(config.wire_version)
         self._open_until = 0.0
         self._breaker_opens = 0
+        self._auth_rejected = 0
+        self._auth_recovered = 0
+        self._auth_blocked = False
+        self._auth_warned = False
         self._rate_limited_until = 0.0
         self._rate_limit_since: Optional[float] = None
         self._rate_limit_reason = ""
@@ -1192,6 +1197,9 @@ class Transport:
                 ),
                 "queue_wait_sample_limit": self._config.queue_wait_sample_limit,
                 "breaker_opens": self._breaker_opens,
+                "auth_rejected": self._auth_rejected,
+                "auth_recovered": self._auth_recovered,
+                "auth_blocked": self._auth_blocked,
                 "breaker_state": (
                     "open"
                     if self._open_until > time.monotonic()
@@ -1204,7 +1212,10 @@ class Transport:
         result["queue_wait_p95_ms"] = _percentile_ms(queue_wait_samples, 0.95)
         result["queue_wait_p99_ms"] = _percentile_ms(queue_wait_samples, 0.99)
         result["queue_wait_p999_ms"] = _percentile_ms(queue_wait_samples, 0.999)
-        if result["breaker_state"] == "open" or result["rate_limited"]:
+        if result["auth_blocked"]:
+            result["health"] = "failing"
+            result["health_reason"] = "auth_rejected"
+        elif result["breaker_state"] == "open" or result["rate_limited"]:
             result["health"] = "failing"
             result["health_reason"] = (
                 "circuit_open"
@@ -1917,20 +1928,46 @@ class Transport:
         retry: bool = False,
     ) -> tuple[bool, Optional[float], bool, int]:
         if self._config.reuse_connections and not _proxy_configured():
-            return self._request_reused(
+            result = self._request_reused(
                 endpoint,
                 payload,
                 headers,
                 batch_size=batch_size,
                 retry=retry,
             )
-        return self._request_urllib(
-            endpoint,
-            payload,
-            headers,
-            batch_size=batch_size,
-            retry=retry,
-        )
+        else:
+            result = self._request_urllib(
+                endpoint,
+                payload,
+                headers,
+                batch_size=batch_size,
+                retry=retry,
+            )
+        self._note_delivery_status(result[0], result[3])
+        return result
+
+    def _note_delivery_status(self, ok: bool, status: int) -> None:
+        if ok:
+            with self._lock:
+                recovered = self._auth_blocked
+                self._auth_blocked = False
+                self._auth_warned = False
+                if recovered:
+                    self._auth_recovered += 1
+            return
+        if status not in _AUTH_REJECTED:
+            return
+        with self._lock:
+            self._auth_rejected += 1
+            self._auth_blocked = True
+            warn = not self._auth_warned
+            self._auth_warned = True
+        if warn:
+            _LOGGER.warning(
+                "strelton: the collector rejected the key (HTTP %s); events are dropped "
+                "until the key is fixed. Delivery resumes on its own once it is accepted.",
+                status,
+            )
 
     def _request_reused(
         self,

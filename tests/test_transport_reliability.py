@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import gzip
 import json
+import logging
 import random
 import socket
 import threading
@@ -1714,3 +1715,82 @@ def test_zero_window_keeps_the_old_wait_forever_behaviour() -> None:
         finally:
             transport.close(timeout=0.5)
         assert elapsed >= 0.9
+
+
+class _AuthRecorder(BaseHTTPRequestHandler):
+    status = 401
+    requests: ClassVar[list[int]] = []
+
+    def log_message(self, fmt: str, *args: object) -> None:
+        return
+
+    def do_POST(self) -> None:
+        length = int(self.headers.get("Content-Length", "0"))
+        self.rfile.read(length)
+        type(self).requests.append(int(self.headers.get("X-Strelton-Key", "") == "good"))
+        body = b"{}"
+        self.send_response(type(self).status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+class _AuthServer:
+    def __init__(self) -> None:
+        _AuthRecorder.status = 401
+        _AuthRecorder.requests = []
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), _AuthRecorder)
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+
+    @property
+    def endpoint(self) -> str:
+        return f"http://127.0.0.1:{self.httpd.server_address[1]}/api/demo/envelope"
+
+    def __enter__(self) -> _AuthServer:
+        self.thread.start()
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.thread.join(timeout=5)
+
+
+def test_rejected_key_warns_once_and_recovers_after_the_key_is_fixed(
+    caplog: Any,
+) -> None:
+    with _AuthServer() as server:
+        transport = Transport(
+            TransportConfig(
+                endpoint=server.endpoint,
+                key="bad",
+                mode="inline",
+                max_retries=0,
+                compress=False,
+                client_reports=False,
+            )
+        )
+        try:
+            with caplog.at_level(logging.WARNING, logger="strelton.transport"):
+                assert transport.send({"event_id": "a", "message": "one"}) is False
+                assert transport.send({"event_id": "b", "message": "two"}) is False
+                blocked = transport.stats()
+                _AuthRecorder.status = 200
+                assert transport.send({"event_id": "c", "message": "three"}) is True
+                recovered = transport.stats()
+                _AuthRecorder.status = 401
+                assert transport.send({"event_id": "d", "message": "four"}) is False
+                rearmed = transport.stats()
+        finally:
+            transport.close()
+    warnings = [r.message for r in caplog.records if "rejected the key" in r.message]
+    assert len(warnings) == 2, warnings
+    assert blocked["auth_rejected"] == 2
+    assert blocked["auth_blocked"] is True
+    assert blocked["health_reason"] == "auth_rejected"
+    assert recovered["auth_blocked"] is False
+    assert recovered["auth_recovered"] == 1
+    assert recovered["health_reason"] != "auth_rejected"
+    assert recovered["auth_rejected"] == 2
+    assert rearmed["auth_blocked"] is True
