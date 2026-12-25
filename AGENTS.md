@@ -189,10 +189,12 @@ Queue memory: large pending events are stored as raw deflate frames once the que
 Stage budgets, measured with `tools/bench_capture_stages.py` (`docs/benchmarks/capture-stages.json`):
 the caller pays 0.089 ms p50 / 0.163 ms p99 for a realistic 3.7 KB event, and the largest slice is JSON
 encoding at 0.037 ms, paid only when the queue passes `queue_compact_after=16` or the event passes
-`queue_compact_min_bytes=2048`; the worker pays 0.367 ms of redaction per event (92% of
+`queue_compact_min_bytes=2048`; the worker pays 0.255 ms of redaction per event (~90% of
 `_finalize_event`, ~234 nodes and ~211 `_key_is_sensitive` calls), so delivery tail latency under load
 is a worker-throughput problem, not a transport-queue problem, and the transport should not be tuned
-for it.
+for it. Redacted values are cached by their text at every length, not only above 16 characters, which
+is worth 30% of `_finalize_event` when values repeat and 6% when every string is unique; the cache
+must keep being cleared when the sensitive-string set is learned mid-event.
 
 Capture fast path: disabled dedupe skips fingerprint computation entirely, and redaction dispatches exact built-in types before falling back to `Mapping`/sequence checks. The benchmark gate measures p50 capture around 0.056-0.058 ms and 18-20k events/s on this host; keep redaction corpus tests green when changing that path.
 

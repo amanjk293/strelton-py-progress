@@ -63,7 +63,7 @@ tags, user, three-frame traceback). Numbers are `--count 2000` on this host; the
 | queue payload, exact (`queue_max_bytes`) | 0.052 ms | 0.084 ms |
 | `capture_exception`, end to end | 0.089 ms | 0.163 ms |
 | `capture_exception`, `queue_max_bytes` on, spooling | 0.820 ms | 1.233 ms |
-| redaction, on the worker | 0.367 ms | 0.588 ms |
+| redaction, on the worker | 0.255 ms | 0.427 ms |
 
 Read it as two budgets. The caller pays about 0.09 ms for a realistic event, and the largest single
 slice is JSON encoding at 0.037 ms once the queue is deeper than `queue_compact_after` (16) or the
@@ -71,10 +71,14 @@ event is over `queue_compact_min_bytes` (2048); a small event on a shallow queue
 and costs 0.0005 ms for the payload. No other caller stage dominates, so there is no cheap win hiding
 in the capture path.
 
-The worker pays 0.367 ms of redaction per event, 92% of `_finalize_event`, walking about 234 nodes and
-making about 211 `_key_is_sensitive` calls per event. One worker therefore tops out near 2,700
-events/s, which is what turns a slow receiver into a deep queue and a p99 tail. That is the number to
-attack for throughput, and it is why `workers` is the setting that moves delivery tail latency.
+The worker pays 0.255 ms of redaction per event, about 90% of `_finalize_event`, walking about 234
+nodes and making about 211 `_key_is_sensitive` calls per event. One worker therefore tops out near
+3,900 events/s, which is what turns a slow receiver into a deep queue and a p99 tail. That is the
+number to attack for throughput, and it is why `workers` is the setting that moves delivery tail
+latency. Redacted values are cached by their own text, so a repeated key name, log level or module
+path costs one dict lookup; a workload where every string is unique gains less. Measured on the same
+event with every breadcrumb message and traceback line made unique: 1.81 vs 1.93 ms per event, a 6%
+win against 30% when values repeat.
 
 Two costs are worth knowing before you turn a knob on. `queue_max_bytes` encodes and compresses every
 admission, which is 0.052 ms against 0.0005 ms, and once the ceiling is reached the overflow path

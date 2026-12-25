@@ -778,7 +778,7 @@ class Redactor:
         return {"__type__": type(value).__name__}
 
     def _string(self, text: str, context: _Context) -> str:
-        if len(text) >= 16 and not context.sensitive and not self._patterns:
+        if not context.sensitive and not self._patterns:
             cached = self._value_cache.get(text)
             if cached is not None:
                 return cached

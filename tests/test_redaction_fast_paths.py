@@ -235,3 +235,18 @@ def test_a_value_cached_before_a_secret_appeared_is_not_reused():
     result = redactor.redact({"token": secret, "message": f"leaked {secret}"})
     assert result["token"] == "[Filtered]"
     assert secret not in result["message"]
+
+
+def test_short_values_are_cached_across_events():
+    redactor = Redactor()
+    assert redactor.redact({"kind": "ValueError"}) == {"kind": "ValueError"}
+    assert "ValueError" in redactor._value_cache
+
+
+def test_a_short_value_cached_before_a_secret_appeared_is_not_reused():
+    redactor = Redactor()
+    secret = "s3cr3t-9f2a"
+    assert redactor.redact({"message": secret})["message"] == secret
+    result = redactor.redact({"token": secret, "message": f"leaked {secret}"})
+    assert result["token"] == "[Filtered]"
+    assert secret not in result["message"]
