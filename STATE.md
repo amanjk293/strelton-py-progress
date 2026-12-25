@@ -1,5 +1,15 @@
 # STATE.md
 
+## Async db verbs and live servers (2026-12-25, D121)
+- asyncpg spans now report `db.operation` from the statement (SELECT/INSERT/UPDATE) with the driver call in
+  `db.method` (fetchval/fetch/executemany), matching psycopg and sqlalchemy grouping.
+- Live servers in docker on this host: redis 7, postgres 16, mongo 7 (default ports).
+  Env: `STRELTON_TEST_REDIS_URL=redis://localhost:6379/0`,
+  `STRELTON_TEST_POSTGRES_DSN=postgresql://postgres:strelton@localhost:5432/app` (same for `..._POSTGRES_URL`),
+  `STRELTON_TEST_MONGO_URI=mongodb://localhost:27017`. Postgres password/db: `strelton`/`app`.
+- `tests/test_integrations_real.py` now checks sanitisation, no secret leakage and error status per driver:
+  13 passed / 3 skipped (kafka, rabbitmq, mysql).
+- Suite 980 passed / 47 skipped; conformance 444/0; ruff + mypy clean.
 ## Redis pipelines (2026-12-25, D120)
 - `instrument_redis`/`instrument_async_redis` now wrap `pipeline().execute()`: one span per MULTI/EXEC round trip
   with `db.pipeline.commands` (an attribute, because `sanitize_statement` masks digits in statements).

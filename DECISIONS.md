@@ -2170,3 +2170,20 @@ port 6379 makes `STRELTON_TEST_REDIS_URL=redis://localhost:6379/0` run the redis
 `tests/test_redis_pipeline.py` cover sync, async, non-leakage and a pipeline with no command stack.
 
 Suite 978 passed / 47 skipped; conformance 444/0; ruff and mypy clean.
+
+### D121 - async db spans report the SQL verb; real postgres and mongo installed
+
+`AsyncConnectionProxy` (asyncpg and the other async drivers) passed a literal `operation` for `fetch`, `fetchrow`,
+`fetchval` and `executemany`, so an asyncpg SELECT shipped as `db.operation=fetchval` and a span named "fetchval ".
+That cannot be grouped with the psycopg/dbapi/sqlalchemy paths, which parse the verb. Operation now always comes
+from the statement and the driver call moves to `db.method`.
+
+Real servers: `sudo dockerd` works on this host, so `redis:7-alpine`, `postgres:16-alpine` and `mongo:7` run on
+their default ports. With `STRELTON_TEST_REDIS_URL`, `STRELTON_TEST_POSTGRES_DSN`,
+`STRELTON_TEST_POSTGRES_URL` and `STRELTON_TEST_MONGO_URI` set, the psycopg, asyncpg, pymongo and redis tests in
+`tests/test_integrations_real.py` run for real; they now assert statement sanitisation ("SELECT ? AS token"), that
+the secret value appears nowhere in the span JSON, and that a failing statement marks the span as an error.
+13 passed / 3 skipped (kafka, rabbitmq, mysql still need servers).
+
+Fake-client tests in `tests/test_db_async_proxy.py` pin the verb/method split and the error status without a server.
+Suite 980 passed / 47 skipped; conformance 444/0; ruff and mypy clean.
