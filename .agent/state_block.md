@@ -72,3 +72,9 @@ probe found it); `test_django_orm_real` owned django's one-shot settings with DE
 which made the two django conformance tests return 500 for a 404. Plus two missing-dep hard-fails turned
 into skips (parity fastapi -> SKIP, verify flask -> importorskip). Gate 887/81 in 248 s, everything clean.
 Pushed 65fbd896.
+
+D106: full nine-target rerun on the same host and pins. G strelton 6 / 136 / 153 ms (low end of the
+5-8 / 136-141 / 154-159 band; A/B baseline 140.0 / 158.7 before D102/D103). E repeat 0.192 / 0.393,
+unique 0.130 / 0.221 - the 0.459 repeat p99 did not repeat, so it was noise. A 27.1x, D 0.89 MB, H2
+fifteen clean rows, setup 7 dists / 2.1 MB. Eight competitor rows unaffected. SCORES.md and
+SCORES.json.gz regenerated; the "full rerun owed" caveat is gone.

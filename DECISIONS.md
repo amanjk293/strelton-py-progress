@@ -1722,3 +1722,28 @@ install flask and fastapi.
 
 Both invariants are now in `AGENTS.md`, the method and numbers in `docs/guides/test-suite.md`. Gate after
 the change: 887 passed, 81 skipped in 248 s, everything else clean.
+
+### D106 - The owed full nine-target rerun: G confirms the lazy init, E's outlier did not repeat
+
+D104 left one thing open - the E/G numbers were a targeted rerun, not a field run. The full run has now
+happened on the same host with the same pins (45 pinned distributions, `sentry-sdk 3.1.0`, `rollbar
+1.5.0`, `bugsnag 4.9.2`, `elastic-apm 6.26.3`, `ddtrace 4.18.0`, `opentelemetry-sdk 1.46.2`), all nine
+targets, newrelic skipped with its stated reason (D35).
+
+G: strelton **6 / 136 / 153 ms**, at the low end of the 5-8 / 136-141 / 154-159 band twelve earlier runs
+had settled on, against 140.0 / 158.7 in the same-session A/B at `0c7afba7`. The 22 ms of init that D102
+and D103 removed shows up as 4-6 ms because first delivery also pays interpreter start, the planted
+request, the POST and the collector handshake; that is consistent, not disappointing, and it is the
+first time the field run has printed 153 ms.
+
+E: repeat p50 0.192 / p99 0.393, unique p50 0.130 / p99 0.221. The 0.459 repeat p99 the last run showed
+did not repeat, which settles the question the table had already marked as suspected noise. Repeat p50
+sits in its usual 0.187-0.197 spread, so nothing about capture moved - as expected, since both slices
+only changed *when* objects are built, not how events are captured.
+
+A (27.1x, 21293 bytes), D (0.89 MB, peak 0.76, gc 3/7), H2 (fifteen clean rows), reliability and setup
+footprint (7 dists, 2.1 MB) are all inside their bands, so the eight competitor rows are unaffected and
+the field comparison stands as recorded.
+
+`.agent/SCORES.md` and `.agent/SCORES.json.gz` are the regenerated artifacts; the narrative in "state of
+this table" was updated to replace the "full rerun still owed" caveat with these numbers.

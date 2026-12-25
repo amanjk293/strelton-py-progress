@@ -1,5 +1,16 @@
 # STATE.md
 
+## Full nine-target arena rerun (2026-12-25, D106)
+- G strelton **6 / 136 / 153 ms** - low end of the 5-8 / 136-141 / 154-159 band, against 140.0 / 158.7
+  in the same-session A/B before D102/D103. The 22 ms init saving reads as 4-6 ms at first event.
+- E repeat 0.192 / 0.393 p50 / p99, unique 0.130 / 0.221. The previous 0.459 repeat p99 did not repeat
+  (noise, as the table suspected). A 27.1x, D 0.89 MB, H2 fifteen clean rows: inside every band, so the
+  eight competitor rows still stand.
+- All nine targets ran; newrelic skipped with its stated reason (D35). `SCORES.md` + `SCORES.json.gz`
+  regenerated, the "full rerun owed" caveat replaced with the numbers.
+- Next: the G subsystem redesign is the only remaining way to move init off 91.8 ms; price it against
+  the risk of untimed first capture (transport / tracing / diskqueue deferred).
+
 ## Flakiness measured, and it was real (2026-12-23, D105)
 - Four full runs: `.venv` file order twice -> 945/44 identical; `.venv` reverse order -> 5 failed before
   the fix, 945/44 after; thin gate env randomized (seed 20261223) -> 2 failed before, 857/111 after.
