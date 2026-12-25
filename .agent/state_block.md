@@ -91,3 +91,10 @@ D108: last G lever falsified and reverted. Lazy runtime/__init__ (D103 style) ga
 diskqueue gave 132.0 / 133.3, nothing more. Both reverted, tree unchanged. G closed: 75-85 ms init is
 modules the first POST needs, 31-32 ms is stdlib+connect, and the rest is the eight _init_impl
 auto-instrumentations whose import hooks must precede user libraries.
+
+D109: hug/robyn/reflex probed (hug 2.7.0, robyn 0.88.0, reflex 0.12.1.post1). hug auto-patch was undone
+by hug's import (marker True inside installer, False after import) and recursed via hug.route.API -> now
+patches metaclass __call__ with thread-local guard. robyn imported robyn.app (absent in 0.88; 21 silent
+failures) and patched __init__ before routes existed -> now robyn.Robyn + App.start. reflex_instrument
+skips already-instrumented apps. 6 conformance tests pass (robyn/reflex auto run in child interpreter:
+second server aborts the process). Main suite 945 passed/47 skipped. SDK 11190e67 pushed.

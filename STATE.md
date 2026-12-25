@@ -1,5 +1,16 @@
 # STATE.md
 
+## hug, robyn, reflex probed - two dead installers found and fixed (2026-12-25, D109)
+- Probed with hug 2.7.0, robyn 0.88.0, reflex 0.12.1.post1, httpx 0.29.0 in `/tmp/fw3` (all install on 3.13).
+- **hug**: `_patch_init(hug.API, ...)` was undone by hug's own import and would have recursed through
+  `hug.route.API`; now patches the metaclass `__call__` with a thread-local depth guard.
+- **robyn**: `from robyn.app import App` does not exist in 0.88 (21 failures per import, silently
+  discarded); now resolves `robyn.Robyn` and patches `App.start` so routes exist. Error events gained
+  `method`/`route`/`transaction`.
+- **reflex**: `reflex_instrument` now skips an app already in `_INSTRUMENTED_APPS` (double wrap).
+- Six conformance tests (explicit + auto per framework) pass; robyn/reflex auto tests use a child
+  interpreter because a second server aborts the process. Main suite 945 passed / 47 skipped.
+- SDK commit `11190e67` pushed to `redaction/platform-tokens`; secret scan 0 findings.
 ## Last G lever falsified and reverted (2026-12-25, D108)
 - Lazy `runtime/__init__` (D103 style): first event 132.0 / 130.1 / 132.2 / 132.8 against baseline
   134.0 / 135.5 / 137.3 - **3.4 ms**, under D107's 8 ms bar. Attributes verified, 5 passed / 13 skipped

@@ -1822,3 +1822,49 @@ D107's 10-12 ms was an estimate from instrumented self times and it was wrong by
 why the bar existed. G is now closed with no open lever: init is 75-85 ms of modules that the first POST
 needs, the first POST is 31-32 ms of stdlib import plus connect, and the only remaining way to move the
 column is to remove features. Recorded so no future cycle reopens this without new information.
+
+### D109 - hug and robyn auto-instrumentation were dead code; probe found both
+
+NEXT 18 listed hug, robyn and reflex as "registered installers in `frameworks_auto.py` that nothing
+exercises". They are installable on 3.13 (hug 2.7.0, robyn 0.88.0, reflex 0.12.1.post1, httpx 0.29.0 in a
+side venv), so the probe ran and found real defects.
+
+**hug: the patch never survived hug's own import, and would have recursed.** `_install_hug` called
+`_patch_init(hug.API, install_hug)`. `hug.API` is a metaclass singleton (`hug.api.ModuleSingleton`), and
+two things went wrong: the import callback fires while `hug` is still initialising, so the attribute set
+on `API.__init__` was replaced again by the rest of hug's import - measured directly, the marker read
+`True` inside the installer and `False` after `import hug` returned - and `install_hug` itself builds a
+second API through `hug.route.API(app)`, which re-entered the patched constructor, recursing until
+RecursionError. Fixed by patching the metaclass `__call__` instead, with a thread-local depth guard
+(`_begin_install`) around the nested construction. With that, an auto-instrumented hug app that raises
+produces a complete event: `RuntimeError`, framework hug, GET, 500, route and transaction `/boom`.
+
+**robyn: the installer imported a module that does not exist.** `_install_robyn` did
+`from robyn.app import App`; robyn 0.88 has no `robyn.app`, so every import callback attempt raised
+ModuleNotFoundError - 21 consecutive failures in one trace - and `_on_import` silently discarded the flag.
+Even with the path fixed, patching `App.__init__` was wrong for a second reason: `install_robyn` walks
+`app.router.routes` and wraps each route function, and at `__init__` there are no routes, so only the
+context-free exception handler was registered and the resulting error event had no `method`. Fixed by
+resolving `robyn.Robyn` and patching `App.start`, which runs once routes exist. The event now matches the
+contract on every field the conformance helper checks.
+
+**reflex: double instrumentation.** `reflex_instrument` had a process-wide marker but no per-app one, so
+the new auto path plus a manual `reflex_instrument(app)` wrapped `api_transformer` twice. It now returns
+early for an app in `_INSTRUMENTED_APPS`, the same guard `install_hug`, `install_robyn` and the WSGI
+installers already used.
+
+**Coverage.** Six conformance tests now cover hug, robyn and reflex, explicit and auto, and all six pass.
+The auto tests for robyn and reflex run their scenario in a child interpreter: robyn's `start()` spawns a
+process pool and reflex allows one `App` per process, so a second server inside pytest aborts the run
+with `Fatal Python error: Aborted` from `robyn/processpool.py` - observed, not hypothesised. The explicit
+tests disable auto for their own framework (`_DISABLED`) so they measure explicit instrumentation, and the
+reflex one also disables starlette, whose own auto instrumentation was reporting the same exception
+(`'starlette' == 'reflex'`), an order dependence that predates this change. Main-venv suite: 945 passed,
+47 skipped (three more skips than D105: the new auto tests). docs/guides/test-suite.md records the probe,
+the versions and the child-interpreter requirement.
+
+**Why it matters.** These were silent failures: a user on robyn got no auto instrumentation at all, and a
+user on hug got a RecursionError the moment their app object was constructed. `_on_import` swallowing
+installer exceptions kept both invisible, which is the design working as intended (a broken integration
+must never break the app) but also why nothing surfaced for a year of cycles. The lesson is that a
+registered installer needs a probe that asserts the *effect*, not the registration.
