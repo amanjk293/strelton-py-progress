@@ -212,6 +212,13 @@ Capture budget (`core/stack.py`): a frame shows at most 25 locals as one-line va
 
 Delivery (`observability/transport.py`): failures where no HTTP exchange completed are not retried milliseconds later; the event is spooled, so delivery is deferred rather than lost. Gzip level 6 costs half the CPU of level 9 and lands within 0.1% of its output size on envelope payloads, so nothing above 1 MiB buys a better ratio. `close()` that follows a flush which already gave up with nothing delivered shuts down instead of spending the budget twice: the events are on disk. The idle worker releases its batch each round because the worker blocks between batches, and otherwise every idle worker pins `workers x batch_size` events of user data. The spool handoff queue carries a `None` sentinel to stop the writer, which is why its element type is optional.
 
+Init options (`_facade._validate_init_options`): the boundary owns the enumerable options (`mode`,
+`queue_policy`, `wire_format`, `wire_version`, `queue_encoding`) and the `envelope_type` media prefix,
+because a bad value that reaches `TransportConfig` raises there and non-strict `init` swallows it into
+"SDK disabled" with a single log line. Value problems raise `ValueError`, type problems `TypeError`.
+`TransportConfig.wire_version` is typed `str | int` and normalised to a string in `__post_init__`,
+since the send path compares against `"1"`/`"2"` and an int used to disable the SDK.
+
 Lazy re-exports (`ai/__init__.py`, `ops/__init__.py`): every export resolves through `__getattr__` so that importing one module does not drag in the other twelve; `init` imports five of them and the other seven cost about 10 ms that a non-AI process never uses. `ops` stays lazy because `init` imports `kube_health` to register its import hook, and an eager `__init__` there would pull the notifier stack (and with it `urllib.request`, `http.client`, `ssl`) into every process that never sends an alert.
 
 Tornado routing (`integrations/frameworks.py`): frameworks that hand over a parsed mapping (blacksheep) must not leak values, and the tornado rule matcher is matched against the request path before its pattern is turned into a route template, because an unmatched rule would produce a template for a different handler.
