@@ -1,14 +1,18 @@
 from __future__ import annotations
 
+import contextlib
 import functools
+import logging
 import sys
 import threading
 from typing import Any, Optional
 
 from strelton.core.import_hook import register_import_callback
 
+_LOGGER = logging.getLogger("strelton.frameworks_auto")
 _LOCK = threading.Lock()
 _DONE: set[str] = set()
+_FAILED: dict[str, str] = {}
 _DISABLED: set[str] = set()
 _HANDLER: Optional[Any] = None
 _TRACING: Optional[bool] = None
@@ -66,9 +70,31 @@ def _on_import(name: str) -> None:
         _DONE.add(root)
     try:
         installer()
-    except Exception:
+    except Exception as exc:
         with _LOCK:
             _DONE.discard(root)
+        _note_failure(root, exc)
+
+
+def _note_failure(root: str, exc: BaseException) -> None:
+    """Installers run unattended mid-import, so a failure has to be recorded, not swallowed.
+
+    Without this a broken installer is silent: hug's patch was undone by hug's own import and
+    robyn's installer imported a module that no longer exists, and both went unnoticed (D109).
+    """
+    detail = f"{type(exc).__name__}: {exc}"
+    with _LOCK:
+        _FAILED[root] = detail
+    _LOGGER.debug("auto-instrumentation for %s failed: %s", root, detail)
+    with contextlib.suppress(Exception):
+        from .registry import mark_integration
+
+        mark_integration(root, "FAILED", detail)
+
+
+def failed_installers() -> dict[str, str]:
+    with _LOCK:
+        return dict(_FAILED)
 
 
 def _install_django() -> None:

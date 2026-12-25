@@ -151,9 +151,13 @@ def _framework_stage(framework: str) -> dict[str, Any]:
         )
     current = integration_status(name)
     state = str(current.get("state") or "NOT_DETECTED")
+    reason = str(current.get("reason") or "")
     patched = _auto_patch_active(name)
     ok = state in {"INSTRUMENTED", "VERIFIED"} or patched
-    detail = f"{name} {state.lower()}" if not patched else f"{name} auto hook installed"
+    if state == "FAILED" and reason and not patched:
+        detail = f"{name} auto-instrumentation failed: {reason}"
+    else:
+        detail = f"{name} {state.lower()}" if not patched else f"{name} auto hook installed"
     return _stage(
         "framework",
         ok,

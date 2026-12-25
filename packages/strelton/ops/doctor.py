@@ -192,6 +192,7 @@ def _integration_health() -> dict[str, Any]:
         "loaded": health["loaded"],
         "missing_count": len(health["missing"]),
         "auto": health["auto"],
+        "failed": health.get("failed", []),
     }
 
 
