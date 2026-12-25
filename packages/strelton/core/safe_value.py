@@ -4,7 +4,6 @@ import enum
 import time
 import uuid
 from collections.abc import Callable
-from functools import lru_cache
 from typing import Any, Optional
 
 _KEY_STRING_LIMIT = 256
@@ -356,8 +355,13 @@ def _enum_name(value: Any) -> str:
     return ""
 
 
-@lru_cache(maxsize=2048)
-def _type_name(tp: type) -> str:
+_TYPE_NAMES: dict[Any, str] = {}
+
+
+def _type_name(tp: Any) -> str:
+    cached = _TYPE_NAMES.get(tp)
+    if cached is not None:
+        return cached
     try:
         module = type.__getattribute__(tp, "__module__")
     except Exception:
@@ -370,9 +374,11 @@ def _type_name(tp: type) -> str:
         module = ""
     if not isinstance(qualname, str):
         qualname = "object"
-    if module and module != "builtins":
-        return f"{module}.{qualname}"
-    return qualname
+    name = f"{module}.{qualname}" if module and module != "builtins" else qualname
+    if len(_TYPE_NAMES) >= 2048:
+        _TYPE_NAMES.clear()
+    _TYPE_NAMES[tp] = name
+    return name
 
 
 def _truncate(text: str, limit: int) -> str:

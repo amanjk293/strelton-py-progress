@@ -184,7 +184,7 @@ class Transport:
         self._connection_reuses = 0
         self._finalize_lock = threading.Lock()
         self._spool_lock = threading.Lock()
-        self._spool_handoff: Optional[queue.Queue[dict[str, Any] | bytes]] = None
+        self._spool_handoff: Optional[queue.Queue[Optional[dict[str, Any] | bytes]]] = None
         self._spool_stop = threading.Event()
         self._spool_thread: Optional[threading.Thread] = None
         self._spool_handoff_dropped = 0
@@ -1043,7 +1043,7 @@ class Transport:
         self._endpoint = self._config.endpoint
         self._rate_limited = 0
         self._rate_limited_until = 0.0
-        self._rate_limit_since: Optional[float] = None
+        self._rate_limit_since = None
         self._rate_limit_reason = ""
         self._open_until = 0.0
         self._wire_version = (
@@ -1053,7 +1053,7 @@ class Transport:
         self._compression_supported = None
         self._spool = None
         self._spool_retry_after = 0.0
-        self._spool_failed_since: Optional[float] = None
+        self._spool_failed_since = None
         self._spool_stalled = False
         self._open_spool()
         if self._config.mode == "thread":
@@ -1424,7 +1424,7 @@ class Transport:
                 self._maybe_idle()
                 # The worker blocks between batches; without this each idle worker pins the
                 # last batch it sent, i.e. `workers x batch_size` events of user data.
-                batch = ()
+                batch = []
                 collected = None
 
     def _acquire_delivery_slot(self) -> None:

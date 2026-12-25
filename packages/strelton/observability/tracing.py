@@ -1068,9 +1068,10 @@ def _mark_status(span: Span, response: Any) -> None:
 def _patch_http_client() -> None:
     # Resolve through `sys.modules`: when this runs from the import callback the parent package
     # has not bound the `client` attribute yet, so `http.client` would raise.
-    client = sys.modules.get("http.client")
-    if client is None:
-        import http.client as client  # type: ignore[no-redef]
+    loaded = sys.modules.get("http.client")
+    if loaded is None:
+        import http.client as loaded
+    client: Any = loaded
 
     original_request = client.HTTPConnection.request
     original_getresponse = client.HTTPConnection.getresponse

@@ -534,7 +534,7 @@ def _tornado_route(handler: Any) -> str:
     for rule in getattr(router, "rules", ()) or ():
         regex = getattr(getattr(rule, "matcher", None), "regex", None)
         pattern = getattr(regex, "pattern", "")
-        if not isinstance(pattern, str) or not pattern:
+        if regex is None or not isinstance(pattern, str) or not pattern:
             continue
         try:
             if not regex.match(path):
