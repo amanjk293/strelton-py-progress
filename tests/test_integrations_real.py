@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import operator
 import os
 import threading
@@ -227,10 +228,18 @@ def test_psycopg_real(events: list[dict[str, Any]]) -> None:
         cursor = wrapped.cursor()
         cursor.execute("SELECT 1")
         assert cursor.fetchone() == (1,)
+        cursor.execute("SELECT %s AS token", ("sk-live-abcdef1234567890",))
+        assert cursor.fetchone() == ("sk-live-abcdef1234567890",)
+        with pytest.raises(psycopg.Error):
+            cursor.execute("SELECT * FROM strelton_missing_table")
     finally:
         connection.close()
     _flush()
-    assert _spans(events, "postgresql")
+    spans = _spans(events, "postgresql")
+    statements = [span["attributes"].get("db.statement") for span in spans]
+    assert "SELECT ? AS token" in statements
+    assert not any("sk-live" in json.dumps(span) for span in spans)
+    assert any(span["status"] == "error" for span in spans)
 
 
 def test_pymysql_real(events: list[dict[str, Any]]) -> None:
@@ -263,12 +272,25 @@ def test_asyncpg_real(events: list[dict[str, Any]]) -> None:
         try:
             wrapped = db.instrument_asyncpg(connection)
             assert await wrapped.fetchval("SELECT 1") == 1
+            assert await wrapped.fetchval("SELECT $1::text", "sk-live-abcdef1234567890") == (
+                "sk-live-abcdef1234567890"
+            )
+            with pytest.raises(asyncpg.UndefinedTableError):
+                await wrapped.fetchval("SELECT * FROM strelton_missing_table")
         finally:
             await connection.close()
 
     asyncio.run(run())
     _flush()
-    assert _spans(events, "postgresql")
+    spans = _spans(events, "postgresql")
+    assert [span["attributes"]["db.operation"] for span in spans].count("SELECT") == 3
+    assert [span["attributes"]["db.method"] for span in spans] == [
+        "fetchval",
+        "fetchval",
+        "fetchval",
+    ]
+    assert not any("sk-live" in json.dumps(span) for span in spans)
+    assert any(span["status"] == "error" for span in spans)
 
 
 def test_django_orm_real(events: list[dict[str, Any]]) -> None:
@@ -307,12 +329,17 @@ def test_pymongo_real(events: list[dict[str, Any]]) -> None:
     try:
         collection = db.instrument_pymongo(client["strelton"]["real"])
         collection.delete_many({})
-        collection.insert_one({"value": 1})
+        collection.insert_one({"value": 1, "token": "sk-live-abcdef1234567890"})
         assert collection.find_one({"value": 1})["value"] == 1
+        assert collection.count_documents({"value": 1}) == 1
     finally:
         client.close()
     _flush()
-    assert _spans(events, "mongodb")
+    spans = _spans(events, "mongodb")
+    assert {"find_one", "insert_one", "count_documents"} <= {
+        span["attributes"].get("db.operation") for span in spans
+    }
+    assert not any("sk-live" in json.dumps(span) for span in spans)
 
 
 def test_redis_real(events: list[dict[str, Any]]) -> None:

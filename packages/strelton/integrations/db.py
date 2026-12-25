@@ -308,36 +308,36 @@ class AsyncConnectionProxy:
     async def executemany(self, statement: str, args: Any) -> Any:
         with db_span(
             self._system,
-            operation="executemany",
             statement=statement,
             target=self._target,
+            attributes={"db.method": "executemany"},
         ):
             return await self._connection.executemany(statement, args)
 
     async def fetch(self, statement: str, *args: Any, **kwargs: Any) -> Any:
         with db_span(
             self._system,
-            operation="fetch",
             statement=statement,
             target=self._target,
+            attributes={"db.method": "fetch"},
         ):
             return await self._connection.fetch(statement, *args, **kwargs)
 
     async def fetchrow(self, statement: str, *args: Any, **kwargs: Any) -> Any:
         with db_span(
             self._system,
-            operation="fetchrow",
             statement=statement,
             target=self._target,
+            attributes={"db.method": "fetchrow"},
         ):
             return await self._connection.fetchrow(statement, *args, **kwargs)
 
     async def fetchval(self, statement: str, *args: Any, **kwargs: Any) -> Any:
         with db_span(
             self._system,
-            operation="fetchval",
             statement=statement,
             target=self._target,
+            attributes={"db.method": "fetchval"},
         ):
             return await self._connection.fetchval(statement, *args, **kwargs)
 
