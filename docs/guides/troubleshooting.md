@@ -115,6 +115,21 @@ The same facts are in `transport.stats()` as `green_runtime`,
 `green_threads_green`, `green_sockets_green`, `green_delivery_stalls_hub` and
 `green_off_hub_delivery`.
 
+## A `handler` that raises, and what `dry_run` counts
+
+`handler=` is your own sink. When it raises, strelton keeps capturing: it logs
+one warning naming the exception the first time, counts the failure, and stops
+repeating the message so a broken sink cannot flood your logs. In `dry_run` the
+handler is the only sink, so an event it failed on is not delivered - it appears
+in `stats()["filtered"]`, not in `delivered`. In the network modes the handler is
+a tap beside the POST, so the event is still delivered.
+
+`dry_run` counts like the queue does, which is what you want when you use it to
+preview production numbers: `generated` counts every capture, `admitted` counts
+what the transport accepted, and an event your `before_send` returns `None` for
+lands in `filtered`. So `generated == admitted + queue_rejected` and
+`accounted == sent + dropped + rejected + filtered + pending` both hold.
+
 `close()` joins the worker threads with a deadline. Under eventlet, a patched
 `Thread.join` raises `eventlet.timeout.Timeout` instead of returning when the
 deadline passes, so strelton absorbs a green `Timeout` raised while joining its

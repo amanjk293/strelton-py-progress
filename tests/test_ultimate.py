@@ -518,7 +518,8 @@ def test_capture_accounting_balances_admitted_and_rejected() -> None:
         report = strelton.flush_report(2.0)
         assert report["ok"] is True
         assert report["balanced"] is True
-        assert report["accounted"] == 2
+        assert report["accounted"] == 3
+        assert strelton.stats()["filtered"] == 1
         snapshot = strelton.get_telemetry()
     finally:
         strelton.close(0.2)

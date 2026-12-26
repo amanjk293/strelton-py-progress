@@ -553,11 +553,12 @@ class Transport:
                 self._admitted += 1
             return True
         if self._config.mode == "dry_run":
+            with self._lock:
+                self._admitted += 1
             finalized, _, dropped_indexes = self._finalize_batch([event])
             with self._lock:
-                self._generated = max(0, self._generated - len(dropped_indexes))
+                self._filtered += len(dropped_indexes)
                 self._sent += len(finalized)
-                self._admitted += len(finalized)
             return not dropped_indexes
         if self._stop.is_set():
             with self._lock:

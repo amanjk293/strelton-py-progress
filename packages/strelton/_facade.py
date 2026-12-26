@@ -568,6 +568,7 @@ class _State:
         self.options = options or {}
         self.replay = replay
         self.last_event_id: Optional[str] = None
+        self.handler_errors = 0
 
 
 def _install_lifecycle_handlers() -> None:
@@ -2189,8 +2190,18 @@ def _finalize_event(state: _State, event: dict[str, Any]) -> dict[str, Any]:
         if state.handler is not None:
             try:
                 state.handler(enriched)
-            except Exception:
+            except Exception as exc:
                 _reject("handler")
+                state.handler_errors += 1
+                if state.handler_errors == 1:
+                    logging.getLogger("strelton").warning(
+                        "capture handler raised %s: %s; this event missed the handler and "
+                        "later handler failures are counted without another message",
+                        type(exc).__name__,
+                        exc,
+                    )
+                if state.transport.mode == "dry_run":
+                    enriched["_dropped"] = True
         return enriched
     except Exception:
         _reject("finalize")
