@@ -91,13 +91,28 @@ too, and whether delivery can stall the hub.
   importing strelton) leaves `delivery_stalls_hub` false. The worker greenlet
   yields at every socket call, so it behaves.
 - Patching threads but leaving sockets blocking leaves `delivery_stalls_hub`
-  true. The delivery worker then runs as a greenlet that blocks the hub for the
-  length of each POST. Strelton logs one warning on `strelton.transport` and the
-  same flag appears in `stats()`. Fix it by patching sockets too, or by setting
-  `mode="at_exit"`, which never posts from the request path.
+  true. In `mode="thread"` (the default) the delivery worker runs on the
+  runtime's thread pool - `eventlet.tpool` or gevent's hub thread pool - so a
+  POST no longer stops the hub; `stats()["green_off_hub_delivery"]` is `true`
+  while that is happening, and strelton logs one warning suggesting you patch
+  sockets before importing strelton if you would rather deliver on green
+  sockets. `mode="inline"` and `mode="at_exit"` have no worker, so they post on
+  the caller's greenlet and do stall it for the length of the request; the
+  warning says so and names the mode. `mode="dry_run"` never posts and logs
+  nothing.
 
 The same facts are in `transport.stats()` as `green_runtime`,
-`green_threads_green`, `green_sockets_green` and `green_delivery_stalls_hub`.
+`green_threads_green`, `green_sockets_green`, `green_delivery_stalls_hub` and
+`green_off_hub_delivery`.
+
+`close()` joins the worker threads with a deadline. Under eventlet, a patched
+`Thread.join` raises `eventlet.timeout.Timeout` instead of returning when the
+deadline passes, so strelton absorbs a green `Timeout` raised while joining its
+own threads and reports the outcome in the `close()` report
+(`shutdown_incomplete`, `shutdown_remaining`) rather than raising at you. The
+filter cannot tell your timeout from ours: if you wrap `close()` in
+`eventlet.Timeout(...)` and it expires inside that join, it is absorbed too.
+Bound shutdown with `strelton.close(timeout=...)` and read the report instead.
 
 ## Privacy review
 
