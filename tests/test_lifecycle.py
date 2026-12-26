@@ -325,9 +325,7 @@ def test_asgi_lifespan_defers_close_until_final_event() -> None:
         async def send(message):
             return None
 
-        await ASGIMiddleware(app, tracing=False)(
-            {"type": "lifespan"}, receive, send
-        )
+        await ASGIMiddleware(app, tracing=False)({"type": "lifespan"}, receive, send)
 
     asyncio.run(run())
     assert any(event.get("type") == "lifespan" for event in events)
@@ -357,9 +355,7 @@ def test_asgi_lifespan_flushes_shutdown_events_without_explicit_close() -> None:
             async def send(message):
                 return None
 
-            await ASGIMiddleware(app, tracing=False)(
-                {"type": "lifespan"}, receive, send
-            )
+            await ASGIMiddleware(app, tracing=False)({"type": "lifespan"}, receive, send)
 
         asyncio.run(run())
         body = b"".join(server.requests)
@@ -389,9 +385,7 @@ def test_asgi_lifespan_close_still_delivers_final_event() -> None:
             async def send(message):
                 return None
 
-            await ASGIMiddleware(app, tracing=False)(
-                {"type": "lifespan"}, receive, send
-            )
+            await ASGIMiddleware(app, tracing=False)({"type": "lifespan"}, receive, send)
 
         asyncio.run(run())
         body = b"".join(server.requests)
@@ -421,9 +415,7 @@ def test_asgi_lifespan_cancellation_still_emits_final_event() -> None:
             return None
 
         with pytest.raises(asyncio.CancelledError):
-            await ASGIMiddleware(app, tracing=False)(
-                {"type": "lifespan"}, receive, send
-            )
+            await ASGIMiddleware(app, tracing=False)({"type": "lifespan"}, receive, send)
 
     asyncio.run(run())
     assert [event.get("type") for event in events] == ["lifespan"]
@@ -476,3 +468,61 @@ strelton.close(5.0)
         body = b"".join(server.requests)
         assert b"before sigterm" in body
         assert b"during signal" in body
+
+
+def test_captures_after_close_are_counted_instead_of_vanishing() -> None:
+    delivered: list[dict[str, object]] = []
+    strelton.init(
+        dsn="http://" + "bra_test_" + "c" * 24 + "@127.0.0.1:9/1",
+        dry_run=True,
+        handler=delivered.append,
+        integrations=[],
+        default_integrations=False,
+    )
+    strelton.close(0.5)
+    before = strelton.stats()
+    strelton.capture_message("after close")
+    strelton.capture_exception(ValueError("after close"))
+    after = strelton.stats()
+    assert delivered == []
+    assert after["post_shutdown"] - before["post_shutdown"] == 2
+    assert after["dropped"] - before["dropped"] == 2
+    assert after["accounted"] == after["generated"]
+    assert after["balanced"] is True
+    drops = strelton.get_telemetry()["drops"]
+    assert drops.get("after_shutdown", 0) >= 2
+    strelton.init(
+        dsn="http://" + "bra_test_" + "c" * 24 + "@127.0.0.1:9/1",
+        dry_run=True,
+        handler=delivered.append,
+        integrations=[],
+        default_integrations=False,
+    )
+    try:
+        assert "post_shutdown" not in strelton.stats()
+        strelton.capture_message("after re-init")
+        assert strelton.flush_report(1.0)["flushed"] is True
+    finally:
+        strelton.close(0.5)
+    assert [event["message"] for event in delivered] == ["after re-init"]
+
+
+def test_stats_reports_no_post_shutdown_before_any_init() -> None:
+    script = """
+import json
+import strelton
+print(json.dumps(strelton.stats()))
+"""
+    output = subprocess.run(
+        [sys.executable, "-c", script],
+        env=_environment(),
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert output.returncode == 0, output.stderr
+    stats = __import__("json").loads(output.stdout.strip().splitlines()[-1])
+    assert stats["post_shutdown"] == 0
+    assert stats["dropped"] == 0
+    assert stats["generated"] == 0
+    assert stats["balanced"] is True

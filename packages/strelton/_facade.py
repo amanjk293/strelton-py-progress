@@ -497,11 +497,14 @@ _EVENT_ID_RNG = threading.local()
 _YIELD_COUNTER = itertools.count()
 _YIELD_EVERY = 256
 _state: Optional[_State] = None
+_CLOSED = False
 
 
 def _request_events_enabled() -> bool:
     state = _state
     return bool(state is not None and state.config.request_events)
+
+
 _INIT_ATTEMPTS = 0
 _DUPLICATE_INITS = 0
 _SIGNAL_HANDLERS: dict[int, Any] = {}
@@ -968,10 +971,11 @@ def _init_impl(
         replay=replay,
     )
     transport.set_finalizer(lambda event: _finalize_event(state, event))
-    global _state
+    global _CLOSED, _state
     with _LOCK:
         previous = _state
         _state = state
+        _CLOSED = False
         if previous is not None:
             previous.hooks.uninstall()
             if (
@@ -1078,6 +1082,7 @@ def capture_exception(
 ) -> Optional[str]:
     state = _state
     if state is None:
+        _drop_after_shutdown()
         return None
     if exc is None:
         exc = sys.exc_info()[1]
@@ -1095,11 +1100,7 @@ def capture_exception(
                 exc = candidate
         if not isinstance(exc, BaseException):
             candidate = next(
-                (
-                    item
-                    for item in tuple.__iter__(exc)
-                    if isinstance(item, BaseException)
-                ),
+                (item for item in tuple.__iter__(exc) if isinstance(item, BaseException)),
                 None,
             )
             if candidate is None:
@@ -1136,9 +1137,7 @@ def capture_exception(
     if state.replay is not None:
         try:
             if state.replay.active:
-                state.replay.record(
-                    {"type": "error", "event_id": enriched.get("event_id", "")}
-                )
+                state.replay.record({"type": "error", "event_id": enriched.get("event_id", "")})
         except Exception:
             pass
     with contextlib.suppress(Exception):
@@ -1156,6 +1155,7 @@ def capture_message(
 ) -> Optional[str]:
     state = _state
     if state is None:
+        _drop_after_shutdown()
         return None
     selected = _event_text(level) or _event_text(severity) or "info"
     event = message_snapshot(message, selected)
@@ -1177,6 +1177,7 @@ def capture_event(
 ) -> Optional[str]:
     state = _state
     if state is None:
+        _drop_after_shutdown()
         return None
     priority = scope_kwargs.pop("priority", Priority.DEFAULT)
     try:
@@ -1204,6 +1205,7 @@ def capture_feedback(
 ) -> Optional[str]:
     state = _state
     if state is None:
+        _drop_after_shutdown()
         return None
     feedback: dict[str, Any] = {"message": _event_text(message)}
     contact = _event_text(email) or _event_text(contact_email)
@@ -1237,6 +1239,7 @@ def capture_replay(
 ) -> Optional[str]:
     state = _state
     if state is None:
+        _drop_after_shutdown()
         return None
     if not _is_mapping(payload):
         return None
@@ -1245,9 +1248,7 @@ def capture_replay(
     event["timestamp"] = (
         event.get("timestamp") if _event_bool(event.get("timestamp")) else time.time()
     )
-    event["replay_id"] = (
-        _event_text(replay_id) or _event_text(event.get("replay_id")) or ""
-    )
+    event["replay_id"] = _event_text(replay_id) or _event_text(event.get("replay_id")) or ""
     event["segment_id"] = _event_int(segment_id)
     event.update(extra)
     _apply_scope(event, scope)
@@ -1704,16 +1705,18 @@ def flush(timeout: Optional[float] = None) -> bool:
 def stats() -> dict[str, Any]:
     state = _state
     if state is None:
+        after_shutdown = int(telemetry.snapshot()["drops"].get("after_shutdown", 0))
         return {
-            "generated": 0,
+            "generated": after_shutdown,
             "delivered": 0,
             "sent": 0,
-            "dropped": 0,
+            "dropped": after_shutdown,
             "rejected": 0,
             "queued": 0,
             "in_flight": 0,
-            "accounted": 0,
+            "accounted": after_shutdown,
             "balanced": True,
+            "post_shutdown": after_shutdown,
         }
     return state.transport.stats()
 
@@ -1758,7 +1761,7 @@ def _defer_close() -> Iterator[list[Optional[float]]]:
 
 
 def close(timeout: Optional[float] = 5.0) -> dict[str, Any]:
-    global _state
+    global _CLOSED, _state
     timeout = _event_timeout(timeout)
     deferred = _DEFERRED_CLOSE.get()
     if deferred is not None:
@@ -1793,6 +1796,7 @@ def close(timeout: Optional[float] = 5.0) -> dict[str, Any]:
     with _LOCK:
         state = _state
         _state = None
+        _CLOSED = state is not None
         if state is not None:
             state.hooks.uninstall()
             uninstall_logging(state.breadcrumb_handler)
@@ -1848,16 +1852,12 @@ def apply_remote_config(remote: RemoteConfig) -> bool:
     state = _state
     if state is None or not isinstance(remote, RemoteConfig):
         return False
-    if not _is_mapping(remote.settings) or not _is_mapping(
-        remote.sampling
-    ):
+    if not _is_mapping(remote.settings) or not _is_mapping(remote.sampling):
         return False
     try:
         if remote.expired():
             return False
-        effective_sample_rate, effective_traces_sample_rate = _effective_rates(
-            state.config, remote
-        )
+        effective_sample_rate, effective_traces_sample_rate = _effective_rates(state.config, remote)
         breadcrumb_limit = _effective_breadcrumbs(state.config, remote)
         from .core.breadcrumbs import configure_breadcrumbs
         from .observability.tracing import _tracing_sampler, configure_tracing
@@ -1991,6 +1991,11 @@ def _sampled(identifier: str, rate: float) -> bool:
     except ValueError:
         bucket = int.from_bytes(identifier.encode("utf-8"), "big") % 10000
     return bucket < int(rate * 10000)
+
+
+def _drop_after_shutdown() -> None:
+    if _CLOSED:
+        telemetry.TELEMETRY.drop("after_shutdown")
 
 
 def _record_init_attempt() -> int:
@@ -2256,10 +2261,7 @@ def _enrich(event: dict[str, Any], *, metadata: bool = True) -> dict[str, Any]:
     enriched.setdefault("platform", "python")
     event_type = _event_text(enriched.get("event_type"))
     trace_id = _event_text(enriched.get("trace_id"))
-    if (
-        event_type in {"exception", "message", "log"}
-        and not trace_id
-    ):
+    if event_type in {"exception", "message", "log"} and not trace_id:
         from .observability.tracing import current_span
 
         span = current_span()
