@@ -221,6 +221,48 @@ def _rollbar_request(data: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
+def _bugsnag_request(event: dict[str, Any]) -> dict[str, Any] | None:
+    request = (event.get("metaData") or {}).get("request")
+    if not isinstance(request, dict):
+        return None
+    context = str(event.get("context") or "")
+    method = context.split(" ", 1)[0] if " " in context else None
+    mapped = {
+        "url": request.get("url"),
+        "method": method,
+        "headers": request.get("headers") or None,
+        "query_string": request.get("params") or None,
+    }
+    return mapped if any(mapped.values()) else None
+
+
+def _honeybadger_request(payload: dict[str, Any]) -> dict[str, Any] | None:
+    request = payload.get("request")
+    if not isinstance(request, dict):
+        return None
+    cgi = request.get("cgi_data") or {}
+    headers = {
+        key: value
+        for key, value in cgi.items()
+        if str(key).upper().startswith("HTTP_") and str(key).upper() != "HTTP_COOKIE"
+    }
+    params = request.get("params") or {}
+    query = (
+        "&".join(
+            f"{key}={','.join(map(str, value)) if isinstance(value, list) else value}"
+            for key, value in params.items()
+        )
+        or None
+    )
+    mapped = {
+        "url": request.get("url"),
+        "method": cgi.get("REQUEST_METHOD"),
+        "headers": headers or None,
+        "query_string": query,
+    }
+    return mapped if any(mapped.values()) else None
+
+
 def decode_bugsnag(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     events: list[dict[str, Any]] = []
     for record in records:
@@ -253,7 +295,7 @@ def decode_bugsnag(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     "level": event.get("severity"),
                     "handled": (event.get("unhandled") is False),
                     "user": event.get("user"),
-                    "request": event.get("request"),
+                    "request": _bugsnag_request(event),
                     "breadcrumbs": event.get("breadcrumbs") or [],
                     "breadcrumb_count": len(event.get("breadcrumbs") or []),
                     "release": event.get("app", {}).get("releaseStage"),
@@ -294,7 +336,7 @@ def decode_honeybadger(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "level": "error",
                 "handled": True,
                 "user": None,
-                "request": request if isinstance(request, dict) else None,
+                "request": _honeybadger_request(payload),
                 "breadcrumbs": payload.get("breadcrumbs") or [],
                 "breadcrumb_count": len(payload.get("breadcrumbs") or []),
                 "release": request.get("revision"),
@@ -471,6 +513,27 @@ def _ddtrace_frames(stack: str) -> list[dict[str, Any]]:
     return frames
 
 
+def _ddtrace_request(meta: dict[str, Any], resource: Any) -> dict[str, Any] | None:
+    url = meta.get("http.url")
+    query = urlsplit(str(url)).query if url else None
+    headers = {
+        key[len("http.request.headers.") :]: value
+        for key, value in meta.items()
+        if key.startswith("http.request.headers.")
+    }
+    method = meta.get("http.method")
+    if not method and isinstance(resource, str) and " " in resource:
+        method = resource.split(" ", 1)[0]
+    mapped = {
+        "url": url,
+        "method": method,
+        "headers": headers or None,
+        "query_string": query or None,
+        "route": meta.get("http.route") or meta.get("flask.url_rule"),
+    }
+    return mapped if any(mapped.values()) else None
+
+
 def decode_ddtrace(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     events: list[dict[str, Any]] = []
     for record in records:
@@ -512,7 +575,9 @@ def decode_ddtrace(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
                         "level": "error",
                         "handled": None,
                         "user": None,
-                        "request": None,
+                        "request": _ddtrace_request(
+                            meta, fields.get("resource")
+                        ),
                         "breadcrumbs": [],
                         "breadcrumb_count": 0,
                         "release": meta.get("version") or meta.get("service.version"),
@@ -536,6 +601,7 @@ def _ddtrace_span(span: Any, tokens: list[str]) -> dict[str, Any] | None:
             "type": span.get("type"),
             "trace_id": span.get("trace_id"),
             "span_id": span.get("span_id"),
+            "resource": span.get("resource"),
         }
     if not isinstance(span, list) or len(span) < 12:
         return None
@@ -552,6 +618,7 @@ def _ddtrace_span(span: Any, tokens: list[str]) -> dict[str, Any] | None:
         "type": token(span[11]),
         "trace_id": span[3],
         "span_id": span[4],
+        "resource": token(span[2]),
     }
 
 

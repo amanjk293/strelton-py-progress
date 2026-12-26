@@ -205,7 +205,7 @@ class _BugsnagAdapter(Adapter):
             release_stage=options.get("environment", "arena"),
             endpoint=endpoint + "/notify",
             session_endpoint=endpoint + "/sessions",
-            auto_notify=False,
+            auto_notify=True,
             send_code=False,
             project_root=os.getcwd(),
         )
@@ -222,7 +222,9 @@ class _BugsnagAdapter(Adapter):
         return self._bugsnag.notify(RuntimeError(message))
 
     def flush(self, timeout: float = 10.0) -> None:
-        return None
+        from bugsnag.legacy import default_client
+
+        default_client.flush(int(timeout * 1000))
 
 
 @dataclass
@@ -230,9 +232,11 @@ class _HoneybadgerAdapter(Adapter):
     name = "honeybadger"
 
     def init(self, dsn: str, endpoint: str, options: dict[str, Any]) -> None:
-        import honeybadger
+        from honeybadger import honeybadger
 
-        self._honeybadger = honeybadger.Honeybadger()
+        self._honeybadger = honeybadger
+        self._options = dict(options)
+        self._endpoint = endpoint
         kwargs: dict[str, Any] = {
             "api_key": "hbp_arenaapikey1234567890",
             "environment": options.get("environment", "arena"),
@@ -240,12 +244,20 @@ class _HoneybadgerAdapter(Adapter):
             "params_filters": ["password", "token"],
         }
         if endpoint:
-            kwargs["endpoint"] = endpoint + "/v1/notices"
-        self._honeybadger.configure(**kwargs)
+            kwargs["endpoint"] = endpoint
+        honeybadger.configure(**kwargs)
 
     def instrument_app(self, app: Any) -> None:
         from honeybadger.contrib.flask import FlaskHoneybadger
 
+        app.config["HONEYBADGER_API_KEY"] = "hbp_arenaapikey1234567890"
+        app.config["HONEYBADGER_ENVIRONMENT"] = self._options.get(
+            "environment", "arena"
+        )
+        app.config["HONEYBADGER_FORCE_SYNC"] = True
+        app.config["HONEYBADGER_PARAMS_FILTERS"] = ["password", "token"]
+        if self._endpoint:
+            app.config["HONEYBADGER_ENDPOINT"] = self._endpoint
         FlaskHoneybadger(app, report_exceptions=True)
 
     def capture(self, exc: BaseException, plant: dict[str, Any]) -> Any:

@@ -80,6 +80,10 @@ SDK_SPECS: dict[str, dict[str, Any]] = {
         "decoder": "ddtrace",
         "module": "ddtrace",
         "dist": "ddtrace",
+        "http_env": {
+            "DD_TRACE_PARTIAL_FLUSH_ENABLED": "1",
+            "DD_TRACE_PARTIAL_FLUSH_MIN_SPANS": "1",
+        },
     },
     "newrelic": {
         "pip": ["newrelic", "flask"],
@@ -186,12 +190,14 @@ def installed_versions(python: Path) -> dict[str, str]:
     return {str(k).lower(): str(v) for k, v in raw.items()}
 
 
-def _run_command_capture(argv: list[str]) -> str:
+def _run_command_capture(
+    argv: list[str], env: Optional[dict[str, str]] = None
+) -> str:
     read_fd, write_fd = os.pipe()
     pid = os.posix_spawn(
         argv[0],
         argv,
-        os.environ.copy(),
+        {**os.environ, **env} if env else os.environ.copy(),
         file_actions=[(os.POSIX_SPAWN_DUP2, write_fd, 1)],
     )
     os.close(write_fd)
@@ -323,10 +329,9 @@ def run_http(
     plant_id: str = "unhandled/ValueError",
 ) -> dict[str, Any]:
     python = ensure_env(sdk, pins)
+    env = {"ARENA_PLANT": plant_id, **(SDK_SPECS[sdk].get("http_env") or {})}
     with arena_collector.collect() as collector:
-        code, stdout, stderr = spawn_app(
-            sdk, python, "http", collector, {"ARENA_PLANT": plant_id}
-        )
+        code, stdout, stderr = spawn_app(sdk, python, "http", collector, env)
         events = arena_decode.decode(
             collector.records(), SDK_SPECS[sdk]["decoder"], python
         )
@@ -370,14 +375,19 @@ print(json.dumps(sizes))
 """
 
 
-def measure_import_ms(python: Path, module: str, samples: int = 3) -> Optional[float]:
+def measure_import_ms(
+    python: Path,
+    module: str,
+    samples: int = 3,
+    env: Optional[dict[str, str]] = None,
+) -> Optional[float]:
     code = (
         f"import time;t=time.perf_counter();import {module};"
         "print((time.perf_counter()-t)*1000.0)"
     )
     values: list[float] = []
     for _ in range(samples):
-        out = _run_command_capture([str(python), "-c", code])
+        out = _run_command_capture([str(python), "-c", code], env)
         tail = out.strip().splitlines()[-1] if out.strip() else ""
         with contextlib.suppress(ValueError):
             values.append(float(tail))
@@ -595,7 +605,10 @@ def run_setup(
 ) -> dict[str, Any]:
     spec = SDK_SPECS[sdk]
     python = ensure_env(sdk, pins)
-    import_ms = measure_import_ms(python, str(spec["module"]))
+    source_env = (
+        {"PYTHONPATH": f"{ROOT}:{ROOT / 'packages'}"} if spec.get("local") else None
+    )
+    import_ms = measure_import_ms(python, str(spec["module"]), env=source_env)
     sizes = measure_footprint(python)
     if spec.get("local"):
         own = _tree_bytes(ROOT / "packages" / str(spec["module"]).split(".")[0])
@@ -933,10 +946,23 @@ NOTES: tuple[str, ...] = (
     "sentry's auto-enabled FlaskIntegration, `rollbar.contrib.flask.init`, "
     "`bugsnag.flask.handle_exceptions`, `elasticapm.contrib.flask.ElasticAPM` (sharing the "
     "adapter's client), honeybadger's `FlaskHoneybadger`, `FlaskInstrumentor` for otel, and "
-    "`ddtrace.patch(flask=True)` from the adapter's init. What each reports is then its own "
-    "behaviour: bugsnag, honeybadger and ddtrace emit nothing for a flask-handled 500, elastic "
-    "emits an event with no request context, rollbar omits the query string, otel omits headers "
-    "(its flask instrumentation does not capture them in 0.67b2).",
+    "`ddtrace.patch(flask=True)` from the adapter's init. Seven of the eight report the 500; "
+    "what each carries is then its own behaviour: bugsnag and rollbar drop the query string, "
+    "honeybadger keeps only its whitelisted `cgi_data` keys so a custom header never arrives, otel "
+    "omits headers (its flask instrumentation does not capture them in 0.67b2), and elastic and "
+    "ddtrace carry no request context. ddtrace is the odd one twice over: its writer drops an "
+    "unfinished trace in a short-lived process, so only its row runs with "
+    "`DD_TRACE_PARTIAL_FLUSH_ENABLED=1` (the spec's `http_env`, never the A/E processes), and even "
+    "then its flask spans carry `flask.url_rule` and a `GET /path` resource but no `http.method`, "
+    "`http.url` or `http.request.headers.*` - wrapping the same app in `DDWSGIMiddleware` and "
+    "setting `DD_TRACE_HEADER_TAGS` changes nothing, while a bare WSGI app under that middleware "
+    "does upload all four. Its 3 events are the three error spans one trace holds.",
+    "Each decoder maps its own payload into the four request keys the table reads (`url`, "
+    "`method`, `headers`, `query_string`), so a cell measures what the SDK uploaded rather than "
+    "where its JSON happens to keep it: bugsnag's `metaData.request` plus the method prefix of "
+    "`context`, honeybadger's `cgi_data` plus flattened `params`. Two cells stayed empty because "
+    "the SDK never sends the value: bugsnag strips the query string, honeybadger's "
+    "`filter_env_vars` keeps `Host` and cookies but drops arbitrary `X-*` headers.",
     "otel's request context is rebuilt by the decoder from the http semantic conventions "
     "(`http.target` + `http.scheme` + `http.host` -> url, `http.route`, `http.status_code`, "
     "`http.request.header.*` -> headers); before that change the decoder hard-coded "
@@ -1216,10 +1242,7 @@ def main(argv: list[str]) -> int:
         return request_events_main()
     if argv[:1] == ["--render-only"]:
         return render_only()
-    requested = argv or [
-        "strelton",
-        "sentry",
-    ]
+    requested = argv or list(SDK_SPECS)
     pins = load_pins()
     results: list[RunResult] = []
     perf: dict[str, dict[str, Any]] = {}
@@ -1279,6 +1302,19 @@ def main(argv: list[str]) -> int:
             frameworks = run_http_frameworks()
         except Exception as exc:
             frameworks = {"flask": {"error": f"{type(exc).__name__}: {exc}"}}
+    stored = _stored_state()
+    if stored:
+        results = _merged_results(stored.get("results") or [], results)
+        perf = {**(stored.get("perf") or {}), **perf}
+        http = {**(stored.get("http") or {}), **http}
+        reliability = {**(stored.get("reliability") or {}), **reliability}
+        setup = {**(stored.get("setup") or {}), **setup}
+        memory = {**(stored.get("memory") or {}), **memory}
+        frameworks = frameworks or (stored.get("frameworks") or {})
+        pins = {**(stored.get("pins") or {}), **pins}
+        results = sorted(results, key=lambda item: _sdk_rank(item.sdk))
+        perf, http, reliability = (_ordered(perf), _ordered(http), _ordered(reliability))
+        setup, memory = _ordered(setup), _ordered(memory)
     SCORES.parent.mkdir(parents=True, exist_ok=True)
     generated_at = time.strftime("%Y-%m-%d %H:%M:%S")
     with gzip.GzipFile(DATA, "wb", mtime=0) as handle:
@@ -1314,6 +1350,38 @@ def main(argv: list[str]) -> int:
     )
     print(f"wrote {SCORES}", flush=True)
     return 0
+
+
+def _stored_state() -> dict[str, Any]:
+    if not DATA.exists():
+        return {}
+    try:
+        return json.loads(gzip.decompress(DATA.read_bytes()))
+    except (OSError, ValueError):
+        return {}
+
+
+def _sdk_rank(sdk: str) -> int:
+    names = list(SDK_SPECS)
+    return names.index(sdk) if sdk in names else len(names)
+
+
+def _ordered(section: dict[str, Any]) -> dict[str, Any]:
+    known = [name for name in SDK_SPECS if name in section]
+    return {**{name: section[name] for name in known},
+            **{name: value for name, value in section.items() if name not in SDK_SPECS}}
+
+
+def _merged_results(
+    stored: list[dict[str, Any]], fresh: list[RunResult]
+) -> list[RunResult]:
+    by_name = {item["sdk"]: item for item in stored}
+    order = [item["sdk"] for item in stored]
+    for result in fresh:
+        if result.sdk not in by_name:
+            order.append(result.sdk)
+        by_name[result.sdk] = dataclasses.asdict(result)
+    return [RunResult(**by_name[name]) for name in order]
 
 
 def _existing_state() -> str:
