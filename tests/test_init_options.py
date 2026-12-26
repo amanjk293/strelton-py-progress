@@ -64,3 +64,62 @@ def test_diagnostics_include_option_sources(monkeypatch):
     monkeypatch.setenv("STRELTON_TRACES_SAMPLE_RATE", "0.5")
     diagnostics = strelton.get_init_diagnostics()
     assert diagnostics["option_sources"]["traces_sample_rate"]["set"] is True
+
+
+Http404 = type("Http404", (Exception,), {"__module__": __name__})
+_ENV_ONLY = frozenset(
+    {
+        "connection",
+        "environment_source",
+        "host_agent_socket",
+        "importtime_path",
+        "perf",
+        "process_model",
+        "release_source",
+        "tunnel",
+    }
+)
+
+
+def _capture(options):
+    seen = []
+    try:
+        assert strelton.init(
+            dsn=DSN,
+            dry_run=True,
+            handler=seen.append,
+            integrations=[],
+            default_integrations=False,
+            **options,
+        )
+        strelton.capture_exception(Http404("nope"))
+        strelton.capture_exception(ValueError("real"))
+    finally:
+        strelton.close(0.2)
+    return [event["type"].split(".")[-1] for event in seen]
+
+
+def test_every_config_field_is_accepted_by_init():
+    import dataclasses
+
+    from strelton import _facade
+    from strelton.core.config import Config
+
+    fields = {field.name for field in dataclasses.fields(Config)}
+    assert fields - _ENV_ONLY - _facade._KNOWN_INIT_OPTIONS == set()
+
+
+def test_control_flow_capture_sends_a_framework_exception():
+    assert _capture({}) == ["ValueError"]
+    assert _capture({"control_flow": "capture"}) == ["Http404", "ValueError"]
+
+
+def test_ignore_errors_takes_a_tuple():
+    assert _capture({"ignore_errors": ("Http404",)}) == ["ValueError"]
+    assert _capture({"ignore_errors": ("ValueError", "Http404")}) == []
+
+
+def test_unknown_option_warns_without_strict(caplog):
+    with caplog.at_level(logging.WARNING, logger="strelton"):
+        _capture({"nonsense_option": 1})
+    assert any("unknown option" in record.message for record in caplog.records)

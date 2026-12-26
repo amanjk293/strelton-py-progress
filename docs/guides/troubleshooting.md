@@ -115,6 +115,21 @@ The same facts are in `transport.stats()` as `green_runtime`,
 `green_threads_green`, `green_sockets_green`, `green_delivery_stalls_hub` and
 `green_off_hub_delivery`.
 
+## Exceptions that are dropped before they are sent
+
+With the default `control_flow="drop"` strelton classifies a group of exceptions as control flow rather than
+errors and never sends them: `KeyboardInterrupt`, `SystemExit`, `GeneratorExit`, `CancelledError`,
+`Cancelled`, and the framework signals `HTTPException`, `Http404`, `NotFound`, `PermissionDenied`, `BadRequest`,
+`SuspiciousOperation`, `DisallowedHost`, `Redirect`, `RedirectException`, `ClientDisconnect`,
+`WebSocketDisconnect`. A Django or DRF user who expects 404s and permission denials to show up will see nothing,
+and nothing is logged. `stats()` will not count them either, because they stop at the filter and never reach the
+transport: `generated` stays at zero for them.
+
+`strelton.init(control_flow="capture")` sends them like any other exception, and
+`strelton.init(ignore_errors=("ValueError", "payment.*"))` adds your own types, with `type:`, `module:` and
+`message:` prefixes available. Both are the same settings as `STRELTON_CONTROL_FLOW` and
+`STRELTON_IGNORE_ERRORS`.
+
 ## What `close()` reports, and where unsent events go
 
 `close()` returns the same shape as `flush_report()` plus an outcome, and

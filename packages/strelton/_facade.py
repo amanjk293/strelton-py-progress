@@ -226,6 +226,22 @@ _KNOWN_INIT_OPTIONS = frozenset(
         "wire_version",
         "envelope_type",
         "workers",
+        "breadcrumbs_db",
+        "breadcrumbs_http",
+        "breadcrumbs_logging",
+        "consent_default",
+        "control_flow",
+        "enabled",
+        "ignore_errors",
+        "init",
+        "log_level",
+        "redaction_entropy",
+        "redaction_ip",
+        "redaction_keys_add",
+        "redaction_patterns_add",
+        "region",
+        "service",
+        "tracing_enabled",
     }
 )
 _INIT_OPTION_ENV: dict[str, str] = {
@@ -268,6 +284,22 @@ _INIT_OPTION_ENV: dict[str, str] = {
     "allow_source_context": "STRELTON_ALLOW_SOURCE_CONTEXT",
     "allow_locals": "STRELTON_ALLOW_LOCALS",
     "request_events": "STRELTON_REQUEST_EVENTS",
+    "breadcrumbs_db": "STRELTON_BREADCRUMBS_DB",
+    "breadcrumbs_http": "STRELTON_BREADCRUMBS_HTTP",
+    "breadcrumbs_logging": "STRELTON_BREADCRUMBS_LOGGING",
+    "consent_default": "STRELTON_CONSENT_DEFAULT",
+    "control_flow": "STRELTON_CONTROL_FLOW",
+    "enabled": "STRELTON_ENABLED",
+    "ignore_errors": "STRELTON_IGNORE_ERRORS",
+    "init": "STRELTON_INIT",
+    "log_level": "STRELTON_LOG_LEVEL",
+    "redaction_entropy": "STRELTON_REDACTION_ENTROPY",
+    "redaction_ip": "STRELTON_REDACTION_IP",
+    "redaction_keys_add": "STRELTON_REDACTION_KEYS_ADD",
+    "redaction_patterns_add": "STRELTON_REDACTION_PATTERNS_ADD",
+    "region": "STRELTON_REGION",
+    "service": "STRELTON_SERVICE",
+    "tracing_enabled": "STRELTON_TRACING_ENABLED",
 }
 _NUMERIC_OPTIONS = frozenset(
     {
@@ -792,7 +824,10 @@ def _init_impl(
         value = options.get(option)
         if value is None:
             continue
-        env[variable] = "1" if value is True else "0" if value is False else str(value)
+        if isinstance(value, (list, tuple, set, frozenset)):
+            env[variable] = ",".join(str(item) for item in value)
+        else:
+            env[variable] = "1" if value is True else "0" if value is False else str(value)
     env.setdefault("STRELTON_ALLOW_SOURCE_CONTEXT", "1")
     env.setdefault("STRELTON_ALLOW_LOCALS", "1")
     from .core.stack import configure_capture
