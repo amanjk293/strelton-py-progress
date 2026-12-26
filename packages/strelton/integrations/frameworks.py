@@ -571,6 +571,17 @@ def install_quart(app: Any) -> None:
         )
 
     got_request_exception.connect(_receiver, app, weak=False)
+
+    async def _stamp_route() -> None:
+        from quart import request
+
+        template = getattr(getattr(request, "url_rule", None), "rule", None)
+        scope = getattr(request, "scope", None)
+        if template and isinstance(scope, dict):
+            scope["strelton.route"] = template
+
+    with contextlib.suppress(Exception):
+        app.before_request(_stamp_route)
     _mark_app_instrumented(app)
     _mark_instrumented("quart")
 
@@ -762,6 +773,16 @@ def install_blacksheep(app: Any) -> None:
         )
         return text("Internal Server Error", status=500)
 
+    async def _stamp(request: Any, handler: Any) -> Any:
+        scope = getattr(request, "scope", None)
+        if isinstance(scope, dict) and not scope.get("strelton.route"):
+            route = _blacksheep_route(app, getattr(request, "path", ""))
+            if route:
+                scope["strelton.route"] = route
+        return await handler(request)
+
+    with contextlib.suppress(Exception):
+        app.middlewares.append(_stamp)
     _mark_app_instrumented(app)
     _mark_instrumented("blacksheep")
 

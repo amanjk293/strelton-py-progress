@@ -271,6 +271,39 @@ def _wrap_wsgi_callable(cls: Any, framework: str, installer: Any) -> None:
     cls.__call__ = _call
 
 
+def _wrap_asgi_callable(cls: Any, framework: str, installer: Any) -> None:
+    from .frameworks import ASGIMiddleware
+
+    original = cls.__call__
+    if getattr(original, "_strelton_auto", False):
+        return
+
+    @functools.wraps(original)
+    async def _call(self: Any, scope: Any, receive: Any, send: Any) -> Any:
+        if (
+            not isinstance(scope, dict)
+            or scope.get("type") != "http"
+            or getattr(self, "_strelton_skip_auto", False)
+        ):
+            return await original(self, scope, receive, send)
+
+        def build() -> Any:
+            installer(self)
+            return ASGIMiddleware(
+                original.__get__(self, type(self)),
+                handler=_HANDLER,
+                framework=framework,
+                tracing=_TRACING,
+                auto=True,
+            )
+
+        middleware = _cached_middleware(self, framework, build)
+        return await middleware(scope, receive, send)
+
+    _call._strelton_auto = True
+    cls.__call__ = _call
+
+
 def _patch_init(cls: Any, installer: Any) -> None:
     original = cls.__init__
     if getattr(original, "_strelton_auto", False):
@@ -334,6 +367,7 @@ def _install_quart() -> None:
     from .frameworks import install_quart
 
     _patch_init(Quart, install_quart)
+    _wrap_asgi_callable(Quart, "quart", install_quart)
 
 
 def _install_litestar() -> None:
@@ -342,6 +376,7 @@ def _install_litestar() -> None:
     from .frameworks import install_litestar
 
     _patch_init(Litestar, install_litestar)
+    _wrap_asgi_callable(Litestar, "litestar", install_litestar)
 
 
 def _install_aiohttp() -> None:
@@ -372,17 +407,13 @@ def _install_aiohttp() -> None:
 def _install_blacksheep() -> None:
     from blacksheep.server.application import Application
 
-    from .frameworks import blacksheep_instrument
+    from .frameworks import install_blacksheep
 
-    _patch_init(
-        Application,
-        lambda app: blacksheep_instrument(
-            app,
-            handler=_HANDLER,
-            tracing=_TRACING,
-            auto=True,
-        ),
-    )
+    def _install(app: Any) -> None:
+        install_blacksheep(app)
+
+    _patch_init(Application, _install)
+    _wrap_asgi_callable(Application, "blacksheep", _install)
 
 
 def _install_pyramid() -> None:
