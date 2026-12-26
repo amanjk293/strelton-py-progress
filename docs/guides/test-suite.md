@@ -63,6 +63,24 @@ was silently undone by hug's own import and robyn's installer imported a module 
 pool and reflex allows one `App` per process, so a second one inside pytest aborts the whole run
 (`Fatal Python error: Aborted` from `robyn/processpool.py`).
 
+## Proving the claims for a run
+
+`CLAIMS.md` is generated from the test definitions: a row is `VERIFIED` because a named real-library test
+exists for it. To see which rows a particular run actually proved, point the claims check at that run's
+junit XML:
+
+```
+PYTHONPATH=packages:. uv run --with pytest --with django --with falcon pytest \
+  tests/test_framework_error_conformance.py --junitxml=/tmp/junit.xml
+python3 tools/claims.py --check --junit /tmp/junit.xml
+```
+
+It prints one line per row the run did not prove, separating `was skipped in this run` (install the package
+and rerun) from `failed in this run` and `is absent from this run` (the file was not collected). With the
+gate's packages and three extra framework test files selected, 23 of the 43 rows were proven here, hug,
+robyn and reflex skipped, and the service rows (PostgreSQL, MySQL, MongoDB, Redis, RabbitMQ, Redpanda) were
+absent - no environment on this host runs those servers.
+
 ## Order and flakiness
 
 The suite is order-dependent by accident, not by design, so it is worth knowing what was measured.
