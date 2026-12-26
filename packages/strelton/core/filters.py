@@ -55,8 +55,10 @@ class ErrorFilter:
         self.types: set[str] = set()
         self.modules: tuple[str, ...] = ()
         self.messages: tuple[str, ...] = ()
+        self.globs: tuple[str, ...] = ()
         modules: list[str] = []
         messages: list[str] = []
+        globs: list[str] = []
         for raw in entries:
             entry = raw.strip()
             if not entry:
@@ -76,6 +78,7 @@ class ErrorFilter:
                 else:
                     raise FilterError(f"unknown ignore prefix {kind!r}")
             elif "*" in entry or "?" in entry:
+                globs.append(entry)
                 messages.append(entry)
             elif "." in entry:
                 modules.append(entry)
@@ -83,6 +86,7 @@ class ErrorFilter:
                 self.types.add(entry)
         self.modules = tuple(modules)
         self.messages = tuple(messages)
+        self.globs = tuple(globs)
 
     @classmethod
     def from_config(cls, config: Any) -> "ErrorFilter":
@@ -97,14 +101,19 @@ class ErrorFilter:
             type_name = ""
         simple = _simple_type(type_name)
         if (
-            simple in _CONTROL_FLOW_TYPES
-            or simple in _FRAMEWORK_CONTROL_FLOW
+            simple in _CONTROL_FLOW_TYPES or simple in _FRAMEWORK_CONTROL_FLOW
         ) and self.control_flow == "drop":
             return FilterDecision(True, "control_flow")
         if not self.types and not self.modules and not self.messages:
             return FilterDecision(False)
         for ignored in self.types:
             if type_name == ignored or simple == ignored:
+                return FilterDecision(True, "exception_type")
+        for pattern in self.globs:
+            folded = pattern.casefold()
+            if fnmatch.fnmatchcase(simple.casefold(), folded) or fnmatch.fnmatchcase(
+                type_name.casefold(), folded
+            ):
                 return FilterDecision(True, "exception_type")
         modules = _modules(event)
         for pattern in self.modules:

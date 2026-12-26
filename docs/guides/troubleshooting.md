@@ -144,10 +144,22 @@ errors and never sends them: `KeyboardInterrupt`, `SystemExit`, `GeneratorExit`,
 and nothing is logged. `stats()` will not count them either, because they stop at the filter and never reach the
 transport: `generated` stays at zero for them.
 
-`strelton.init(control_flow="capture")` sends them like any other exception, and
-`strelton.init(ignore_errors=("ValueError", "payment.*"))` adds your own types, with `type:`, `module:` and
-`message:` prefixes available. Both are the same settings as `STRELTON_CONTROL_FLOW` and
-`STRELTON_IGNORE_ERRORS`.
+`strelton.init(control_flow="capture")` sends them like any other exception. Both settings are the same as
+`STRELTON_CONTROL_FLOW` and `STRELTON_IGNORE_ERRORS`.
+
+`ignore_errors` takes five shapes, and they are not interchangeable:
+
+| entry | drops an event when |
+| --- | --- |
+| `ValueError` | the type name, or its last segment, is exactly `ValueError` |
+| `type:ValueError` | the same thing, spelled out |
+| `payment*` | the type name matches the glob, case-insensitively (`PaymentDeclined` matches) |
+| `payments.*` | the qualified type name matches the glob (`payments.Declined` matches; `PaymentDeclined` does not) |
+| `module:app.payments` | a frame module equals that or starts with it plus a dot; needs a traceback, so an exception object passed to `capture_exception` without one never matches |
+| `message:card*` | the message matches the glob, case-insensitively |
+
+A bare glob is matched against both the type name and the message, so `card*` covers a message starting with
+"card" and a type called `CardDeclined`.
 
 ## What `flush_report()` means by `ok`
 
