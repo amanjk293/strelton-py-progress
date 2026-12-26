@@ -17,6 +17,16 @@ print(strelton.stats())
 `stats()["balanced"]` must be `true`. If it is `false`, compare `generated`,
 `delivered`, `dropped`, `rejected`, `filtered` and `pending`.
 
+The report has the same keys in every phase, so a health endpoint can read
+`stats()["failed"]` on its first request without a `KeyError`:
+
+- before `init()`, every counter is zero, `health` is `"uninitialized"` and
+  `post_shutdown` counts captures that arrived with no session to take them;
+- while running, the report describes the live transport and has no `final` or
+  `post_shutdown` key;
+- after `close()`, the last report is kept, `final` is `true`, and
+  `post_shutdown` counts captures that arrived since the close.
+
 ## `init` raised, or the SDK is silently disabled
 
 Option values are checked before anything is built. A wrong type raises

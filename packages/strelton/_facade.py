@@ -45,7 +45,7 @@ from .core.scopes import scope as _scope
 from .core.stack import capture_exception as exception_snapshot
 from .observability.logging_bridge import StreltonLoggingHandler, install_logging, uninstall_logging
 from .observability.session_replay import ReplayRecorder
-from .observability.transport import Priority, Transport, TransportConfig
+from .observability.transport import Priority, Transport, TransportConfig, empty_stats
 
 if TYPE_CHECKING:
     from .ops.remote_config import RemoteConfig
@@ -1709,18 +1709,15 @@ def flush(timeout: Optional[float] = None) -> bool:
 def _closed_stats() -> dict[str, Any]:
     after_shutdown = int(telemetry.snapshot()["drops"].get("after_shutdown", 0))
     if _FINAL_STATS is None:
-        return {
-            "generated": after_shutdown,
-            "delivered": 0,
-            "sent": 0,
-            "dropped": after_shutdown,
-            "rejected": 0,
-            "queued": 0,
-            "in_flight": 0,
-            "accounted": after_shutdown,
-            "balanced": True,
-            "post_shutdown": after_shutdown,
-        }
+        report = empty_stats()
+        report["generated"] = after_shutdown
+        report["total"] = after_shutdown
+        report["dropped"] = after_shutdown
+        report["accounted"] = after_shutdown
+        report["post_shutdown"] = after_shutdown
+        report["health"] = "uninitialized"
+        report["health_reason"] = "no_init"
+        return report
     after_shutdown = max(0, after_shutdown - _FINAL_DROPS_BASE)
     result = dict(_FINAL_STATS)
     result["post_shutdown"] = after_shutdown

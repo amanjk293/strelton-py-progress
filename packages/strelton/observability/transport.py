@@ -176,6 +176,18 @@ class TransportConfig:
             raise ValueError("queue_max_bytes must not be negative")
 
 
+_EMPTY_STATS: Optional[dict[str, Any]] = None
+_EMPTY_STATS_LOCK = threading.Lock()
+
+
+def empty_stats() -> dict[str, Any]:
+    global _EMPTY_STATS
+    with _EMPTY_STATS_LOCK:
+        if _EMPTY_STATS is None:
+            _EMPTY_STATS = Transport(TransportConfig(endpoint="", mode="dry_run")).stats()
+        return dict(_EMPTY_STATS)
+
+
 class Transport:
     def __init__(self, config: TransportConfig) -> None:
         self._config = config
@@ -2694,4 +2706,4 @@ def _retry_after(value: Optional[str]) -> Optional[float]:
     return max(0.0, min(seconds, 3600.0))
 
 
-__all__ = ["Priority", "Transport", "TransportConfig"]
+__all__ = ["Priority", "Transport", "TransportConfig", "empty_stats"]

@@ -511,7 +511,18 @@ def test_stats_reports_no_post_shutdown_before_any_init() -> None:
     script = """
 import json
 import strelton
-print(json.dumps(strelton.stats()))
+
+before = strelton.stats()
+strelton.init(
+    dsn="http://" + "bra_test_" + "f" * 24 + "@127.0.0.1:9/1",
+    dry_run=True,
+    handler=lambda event: None,
+    integrations=[],
+    default_integrations=False,
+)
+live = strelton.stats()
+strelton.close(0.5)
+print(json.dumps({"before": before, "live": live}))
 """
     output = subprocess.run(
         [sys.executable, "-c", script],
@@ -521,11 +532,15 @@ print(json.dumps(strelton.stats()))
         timeout=60,
     )
     assert output.returncode == 0, output.stderr
-    stats = __import__("json").loads(output.stdout.strip().splitlines()[-1])
+    payload = __import__("json").loads(output.stdout.strip().splitlines()[-1])
+    stats = payload["before"]
     assert stats["post_shutdown"] == 0
     assert stats["dropped"] == 0
     assert stats["generated"] == 0
+    assert stats["accounted"] == 0
     assert stats["balanced"] is True
+    assert stats["health"] == "uninitialized"
+    assert set(stats) - {"post_shutdown"} == set(payload["live"])
 
 
 def test_stats_keeps_the_session_summary_after_close() -> None:
