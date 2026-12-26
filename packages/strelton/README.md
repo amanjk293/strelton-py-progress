@@ -153,8 +153,9 @@ Covered by default, including:
 - **Webhook URLs** for Discord and Slack, whose path tokens act as credentials.
 - **Credentials and PII**: passwords, API keys, bearer/basic tokens, private
   keys, credit cards, SSNs, Aadhaar, PAN, emails, phone numbers, IBAN and UPI.
-- **IP addresses** truncated to their network, and long strings capped at 4096
-  characters.
+- **IP addresses** truncated to their network, and long strings capped: the
+  `message` you pass is cut at 1024 characters and other string values at 4096,
+  both marked `...[truncated]`.
 
 Sensitive keys are matched by name, secret-looking values are caught by entropy,
 and truncated prefixes such as `monkey-` or `sbp_short` are left alone so

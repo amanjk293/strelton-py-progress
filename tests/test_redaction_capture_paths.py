@@ -134,3 +134,15 @@ def test_non_sensitive_pairs_stay_readable(captured):
     wire = _wire(captured)
     assert "abc-123" in wire
     assert "*/*" in wire
+
+
+def test_documented_string_limits_hold_on_the_wire(captured):
+    strelton.capture_message("m" * 5000, blob="z" * 6000)
+    event = captured[-1]
+    assert event["message"] == "m" * 1024 + "...[truncated]"
+    assert event["blob"] == "z" * 4096 + "...[truncated]"
+
+
+def test_documented_ip_truncation_holds_on_the_wire(captured):
+    strelton.capture_message("client 203.0.113.77 and 2001:db8:1:2:3:4:5:6 connected")
+    assert captured[-1]["message"] == "client 203.0.113.0 and 2001:db8:1:2:: connected"
