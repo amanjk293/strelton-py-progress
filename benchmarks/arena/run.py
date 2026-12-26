@@ -142,12 +142,13 @@ def _run_command(argv: list[str], env: dict[str, str] | None = None) -> int:
     return os.waitstatus_to_exitcode(status)
 
 
-def ensure_env(sdk: str, pins: dict[str, str]) -> Path:
+def ensure_env(sdk: str, pins: dict[str, str], extra: tuple[str, ...] = ()) -> Path:
     spec = SDK_SPECS[sdk]
-    target = ENVS / sdk
+    target = ENVS / "-".join((sdk, *extra))
     python = target / "bin" / "python"
     marker = target / ".arena-pin"
-    wanted = ",".join(f"{name}=={pins[name]}" if name in pins else name for name in spec["pip"])
+    packages = [*spec["pip"], *extra]
+    wanted = ",".join(f"{name}=={pins[name]}" if name in pins else name for name in packages)
     if python.exists() and marker.exists() and marker.read_text().strip() == wanted:
         return python
     if target.exists():
@@ -157,9 +158,9 @@ def ensure_env(sdk: str, pins: dict[str, str]) -> Path:
     code = _run_command([uv, "venv", "--python", "3.13", str(target)])
     if code != 0:
         raise RuntimeError(f"uv venv failed for {sdk} with {code}")
-    if spec["pip"]:
+    if packages:
         argv = [uv, "pip", "install", "--python", str(python)]
-        argv.extend(f"{name}=={pins[name]}" if name in pins else name for name in spec["pip"])
+        argv.extend(f"{name}=={pins[name]}" if name in pins else name for name in packages)
         code = _run_command(argv)
         if code != 0:
             raise RuntimeError(f"uv pip install failed for {sdk} with {code}")
@@ -190,9 +191,7 @@ def installed_versions(python: Path) -> dict[str, str]:
     return {str(k).lower(): str(v) for k, v in raw.items()}
 
 
-def _run_command_capture(
-    argv: list[str], env: Optional[dict[str, str]] = None
-) -> str:
+def _run_command_capture(argv: list[str], env: Optional[dict[str, str]] = None) -> str:
     read_fd, write_fd = os.pipe()
     pid = os.posix_spawn(
         argv[0],
@@ -312,9 +311,7 @@ def run_sweep(sdk: str, pins: dict[str, str]) -> RunResult:
         result.records = len(records)
         result.wire_bytes = sum(record["wire_bytes"] for record in records)
         result.raw_bytes = sum(record.get("json_bytes", 0) for record in records)
-        result.events = arena_decode.decode(
-            records, SDK_SPECS[sdk]["decoder"], python
-        )
+        result.events = arena_decode.decode(records, SDK_SPECS[sdk]["decoder"], python)
         emits = parse_emits(stdout)
         result.capture_ms = [item["capture_ms"] for item in emits if "capture_ms" in item]
         result.completed = sum(item.get("completed", 0) for item in emits)
@@ -332,9 +329,7 @@ def run_http(
     env = {"ARENA_PLANT": plant_id, **(SDK_SPECS[sdk].get("http_env") or {})}
     with arena_collector.collect() as collector:
         code, stdout, stderr = spawn_app(sdk, python, "http", collector, env)
-        events = arena_decode.decode(
-            collector.records(), SDK_SPECS[sdk]["decoder"], python
-        )
+        events = arena_decode.decode(collector.records(), SDK_SPECS[sdk]["decoder"], python)
         emits = parse_emits(stdout)
     status = next((item.get("http_status") for item in emits if "http_status" in item), None)
     carried = [event for event in events if isinstance(event.get("request"), dict)]
@@ -382,8 +377,7 @@ def measure_import_ms(
     env: Optional[dict[str, str]] = None,
 ) -> Optional[float]:
     code = (
-        f"import time;t=time.perf_counter();import {module};"
-        "print((time.perf_counter()-t)*1000.0)"
+        f"import time;t=time.perf_counter();import {module};print((time.perf_counter()-t)*1000.0)"
     )
     values: list[float] = []
     for _ in range(samples):
@@ -451,9 +445,7 @@ PARITY_FRAMEWORKS = (
 
 def _wire_has_secret(records: list[dict[str, Any]]) -> bool:
     needle = parity_app.SECRET.encode()
-    return any(
-        needle in base64.b64decode(record["body_b64"]) for record in records
-    )
+    return any(needle in base64.b64decode(record["body_b64"]) for record in records)
 
 
 def _leak_mark(leaked: Any) -> str:
@@ -496,9 +488,7 @@ def run_http_frameworks(
             except Exception as exc:
                 outcome[framework] = {"error": f"{type(exc).__name__}: {exc}"}
                 continue
-            events = arena_decode.decode(
-                collector.records(), "strelton", python
-            )
+            events = arena_decode.decode(collector.records(), "strelton", python)
         carried = [event for event in events if isinstance(event.get("request"), dict)]
         request = carried[0]["request"] if carried else {}
         tail = stderr.strip().splitlines()[-1][:160] if stderr.strip() else ""
@@ -605,9 +595,7 @@ def run_setup(
 ) -> dict[str, Any]:
     spec = SDK_SPECS[sdk]
     python = ensure_env(sdk, pins)
-    source_env = (
-        {"PYTHONPATH": f"{ROOT}:{ROOT / 'packages'}"} if spec.get("local") else None
-    )
+    source_env = {"PYTHONPATH": f"{ROOT}:{ROOT / 'packages'}"} if spec.get("local") else None
     import_ms = measure_import_ms(python, str(spec["module"]), env=source_env)
     sizes = measure_footprint(python)
     if spec.get("local"):
@@ -627,9 +615,7 @@ def run_setup(
                 sdk, python, "single", collector, {"ARENA_PLANT": plant_id}
             )
             wall_samples.append((time.perf_counter() - spawned) * 1000.0)
-            accepted = [
-                record for record in collector.records() if 200 <= record["status"] < 300
-            ]
+            accepted = [record for record in collector.records() if 200 <= record["status"] < 300]
         if accepted:
             first_samples.append((min(record["at"] for record in accepted) - started) * 1000.0)
     first_ms = _median(first_samples)
@@ -674,9 +660,7 @@ def run_reliability(
             elapsed = time.perf_counter() - started
             records = collector.records()
             accepted = [record for record in records if 200 <= record["status"] < 300]
-            events = arena_decode.decode(
-                accepted, SDK_SPECS[sdk]["decoder"], python
-            )
+            events = arena_decode.decode(accepted, SDK_SPECS[sdk]["decoder"], python)
         tail = stderr.strip().splitlines()[-1] if stderr.strip() else ""
         outcome[mode] = {
             "exit_code": code,
@@ -877,6 +861,48 @@ def run_perf(
     }
 
 
+def run_green(sdk: str, pins: dict[str, str]) -> dict[str, Any]:
+    if sdk != "strelton":
+        return {}
+    python = ensure_env(sdk, pins, extra=("eventlet",))
+    results: dict[str, Any] = {}
+    for mode, iterations in (("thread", 40), ("inline", 6)):
+        attempts: list[dict[str, Any]] = []
+        for _ in range(2):
+            with arena_collector.collect(delay_ms=400) as collector:
+                code, stdout, stderr = spawn_app(
+                    sdk,
+                    python,
+                    "green",
+                    collector,
+                    {"ARENA_SDK_MODE": mode, "ARENA_ITERATIONS": str(iterations)},
+                    timeout=180,
+                    module="benchmarks.arena.apps.green_app",
+                )
+            if code != 0:
+                tail = (stderr or stdout).strip().splitlines()
+                attempts.append({"error": tail[-1][:200] if tail else f"exit {code}"})
+                continue
+            for item in parse_emits(stdout):
+                if "worst_gap_ms" in item:
+                    attempts.append(item)
+                    break
+        measured = [item for item in attempts if "worst_gap_ms" in item]
+        if not measured:
+            results[mode] = attempts[-1] if attempts else {"error": "no attempts"}
+            continue
+        results[mode] = {
+            "p50_ms": statistics.median(item["p50_ms"] for item in measured),
+            "p99_ms": statistics.median(item["p99_ms"] for item in measured),
+            "worst_gap_ms": statistics.median(item["worst_gap_ms"] for item in measured),
+            "median_gap_ms": statistics.median(item["median_gap_ms"] for item in measured),
+            "gap_samples": max(item["gap_samples"] for item in measured),
+            "iterations": measured[0]["iterations"],
+            "samples": len(measured),
+        }
+    return results
+
+
 def run_memory(
     sdk: str,
     pins: dict[str, str],
@@ -936,7 +962,7 @@ NOTES: tuple[str, ...] = (
     "with peak 0.77 MB — the lowest of any SDK here that delivers an event. Halving the batch "
     "instead buys less: 32 measures 1.4 MB and 16 measures 0.5, but each halving doubles the POST "
     "count and A's ratio falls with it (27.1x, 25.3x, 20.1x), so the defaults protect A.",
-"D captures 300 unique errors after a 30-event warmup, with tracemalloc on for `peak`. "
+    "D captures 300 unique errors after a 30-event warmup, with tracemalloc on for `peak`. "
     "Rows where an SDK buffers instead of building an event (rollbar, honeybadger, ddtrace, "
     "otel) show a real cost but not a comparable per-event one. The rss delta is not a leak "
     "indicator: a six-round, 1200-capture probe plateaus at 38.0 MB and a no-tracemalloc run "
@@ -999,11 +1025,13 @@ def report(
     setup: dict[str, dict[str, Any]] | None = None,
     frameworks: dict[str, dict[str, Any]] | None = None,
     memory: dict[str, dict[str, Any]] | None = None,
+    green: dict[str, dict[str, Any]] | None = None,
     state: str = "",
     generated: str | None = None,
 ) -> str:
     reliability = reliability or {}
     memory = memory or {}
+    green = green or {}
     setup = setup or {}
     frameworks = frameworks or {}
     lines: list[str] = []
@@ -1031,11 +1059,7 @@ def report(
     lines.append("| --- | --- | --- | --- | --- | --- | --- | --- |")
     for result in results:
         cov = coverage(result)
-        ratio = (
-            f"{result.raw_bytes / result.wire_bytes:.1f}x"
-            if result.wire_bytes
-            else "n/a"
-        )
+        ratio = f"{result.raw_bytes / result.wire_bytes:.1f}x" if result.wire_bytes else "n/a"
         lines.append(
             f"| {result.sdk} | {cov['captured']}/{cov['planted']} | {len(result.events)} | "
             f"{result.wire_bytes} | {result.raw_bytes} | {ratio} | "
@@ -1043,8 +1067,7 @@ def report(
         )
     lines.append("")
     categories = sorted(
-        {plant.category for plant in workload.PLANTS}
-        - {"crash_at_exit", "fork"},
+        {plant.category for plant in workload.PLANTS} - {"crash_at_exit", "fork"},
     )
     lines.append("## A2. coverage by category (captured/planted)")
     lines.append("")
@@ -1116,7 +1139,7 @@ def report(
     lines.append("")
     lines.append(
         "strelton's plain rows run its default delivery (a worker thread), so they time"
-        " the capture call only; its `(inline)` rows run `mode=\"inline\"`, which"
+        ' the capture call only; its `(inline)` rows run `mode="inline"`, which'
         " redacts, serializes and posts on the caller thread. Every other row is that"
         " SDK's own default."
     )
@@ -1136,11 +1159,36 @@ def report(
                 f"{stats['spread_p50'][0]:.3f}-{stats['spread_p50'][1]:.3f} |"
             )
     lines.append("")
+    if green:
+        lines.append("## E2. green runtime (eventlet threads-only patch, 400 ms collector)")
+        lines.append("")
+        lines.append(
+            "`eventlet.monkey_patch(thread=True)` is the half patch that leaves sockets"
+            " blocking; `worst hub gap` is the longest a 5 ms greenlet ticker went"
+            " without running while the app captured and delivered. `thread` is the"
+            " default delivery mode, `inline` posts on the caller's greenlet."
+        )
+        lines.append("")
+        lines.append(
+            "| sdk | mode | p50 ms | worst hub gap ms | median gap ms | iterations | "
+            "samples | error |"
+        )
+        lines.append("| --- | --- | --- | --- | --- | --- | --- | --- |")
+        for sdk, modes in green.items():
+            for mode, stats in modes.items():
+                if not stats or "worst_gap_ms" not in stats:
+                    error = (stats or {}).get("error", "n/a")
+                    lines.append(f"| {sdk} | {mode} | n/a | n/a | n/a | n/a | 0 | {error} |")
+                    continue
+                lines.append(
+                    f"| {sdk} | {mode} | {stats['p50_ms']:.3f} | "
+                    f"{stats['worst_gap_ms']:.1f} | {stats['median_gap_ms']:.1f} | "
+                    f"{stats['iterations']} | {stats['samples']} |  |"
+                )
+        lines.append("")
     lines.append("## F. reliability (collector misbehaving, one planted failure)")
     lines.append("")
-    lines.append(
-        "| sdk | mode | exit | attempts | delivered | seconds | error |"
-    )
+    lines.append("| sdk | mode | exit | attempts | delivered | seconds | error |")
     lines.append("| --- | --- | --- | --- | --- | --- | --- |")
     for sdk, modes in reliability.items():
         for mode in RELIABILITY_MODES:
@@ -1187,8 +1235,10 @@ def report(
             reason = (info or {}).get("error", "") or "n/a"
             lines.append(f"| {sdk} | 0 | n/a | n/a | n/a | n/a | n/a | {reason} |")
             continue
+
         def mark(flag: Any) -> str:
             return "yes" if flag else "no"
+
         lines.append(
             f"| {sdk} | {info['events']} | {info['http_status']} | {mark(info['url'])} | "
             f"{mark(info['method'])} | {mark(info['headers'])} | {mark(info['query_string'])} | "
@@ -1251,6 +1301,7 @@ def main(argv: list[str]) -> int:
     setup: dict[str, dict[str, Any]] = {}
     frameworks: dict[str, dict[str, Any]] = {}
     memory: dict[str, dict[str, Any]] = {}
+    green: dict[str, dict[str, Any]] = {}
     for sdk in requested:
         result = run_sdk(sdk, pins)
         results.append(result)
@@ -1267,9 +1318,7 @@ def main(argv: list[str]) -> int:
             }
             if sdk == "strelton":
                 perf[sdk]["repeat (inline)"] = run_perf(sdk, pins, delivery="inline")
-                perf[sdk]["unique (inline)"] = run_perf(
-                    sdk, pins, unique=True, delivery="inline"
-                )
+                perf[sdk]["unique (inline)"] = run_perf(sdk, pins, unique=True, delivery="inline")
             try:
                 http[sdk] = run_http(sdk, pins)
             except Exception as exc:
@@ -1286,6 +1335,10 @@ def main(argv: list[str]) -> int:
                 memory[sdk] = run_memory(sdk, pins)
             except Exception as exc:
                 memory[sdk] = {"error": f"{type(exc).__name__}: {exc}"}
+            try:
+                green[sdk] = run_green(sdk, pins)
+            except Exception as exc:
+                green[sdk] = {"error": {"error": f"{type(exc).__name__}: {exc}"}}
         except Exception as exc:
             error = f"{type(exc).__name__}: {exc}"
             perf[sdk] = {"repeat": {"error": error}, "unique": {"error": error}}
@@ -1310,6 +1363,7 @@ def main(argv: list[str]) -> int:
         reliability = {**(stored.get("reliability") or {}), **reliability}
         setup = {**(stored.get("setup") or {}), **setup}
         memory = {**(stored.get("memory") or {}), **memory}
+        green = {**(stored.get("green") or {}), **green}
         frameworks = frameworks or (stored.get("frameworks") or {})
         pins = {**(stored.get("pins") or {}), **pins}
         results = sorted(results, key=lambda item: _sdk_rank(item.sdk))
@@ -1320,19 +1374,20 @@ def main(argv: list[str]) -> int:
     with gzip.GzipFile(DATA, "wb", mtime=0) as handle:
         handle.write(
             json.dumps(
-            {
-                "results": [dataclasses.asdict(result) for result in results],
-                "perf": perf,
-                "http": http,
-                "reliability": reliability,
-                "setup": setup,
-                "frameworks": frameworks,
-                "memory": memory,
-                "pins": pins,
-                "generated": generated_at,
-            },
-            indent=1,
-        ).encode()
+                {
+                    "results": [dataclasses.asdict(result) for result in results],
+                    "perf": perf,
+                    "http": http,
+                    "reliability": reliability,
+                    "setup": setup,
+                    "frameworks": frameworks,
+                    "memory": memory,
+                    "green": green,
+                    "pins": pins,
+                    "generated": generated_at,
+                },
+                indent=1,
+            ).encode()
         )
     SCORES.write_text(
         report(
@@ -1344,6 +1399,7 @@ def main(argv: list[str]) -> int:
             setup,
             frameworks,
             memory,
+            green,
             state=_existing_state(),
             generated=generated_at,
         )
@@ -1368,13 +1424,13 @@ def _sdk_rank(sdk: str) -> int:
 
 def _ordered(section: dict[str, Any]) -> dict[str, Any]:
     known = [name for name in SDK_SPECS if name in section]
-    return {**{name: section[name] for name in known},
-            **{name: value for name, value in section.items() if name not in SDK_SPECS}}
+    return {
+        **{name: section[name] for name in known},
+        **{name: value for name, value in section.items() if name not in SDK_SPECS},
+    }
 
 
-def _merged_results(
-    stored: list[dict[str, Any]], fresh: list[RunResult]
-) -> list[RunResult]:
+def _merged_results(stored: list[dict[str, Any]], fresh: list[RunResult]) -> list[RunResult]:
     by_name = {item["sdk"]: item for item in stored}
     order = [item["sdk"] for item in stored]
     for result in fresh:
@@ -1411,6 +1467,7 @@ def render_only() -> int:
             data["setup"],
             data["frameworks"],
             data["memory"],
+            data.get("green"),
             _existing_state(),
             data.get("generated"),
         )
