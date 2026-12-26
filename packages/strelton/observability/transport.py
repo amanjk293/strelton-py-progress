@@ -272,6 +272,7 @@ class Transport:
         self._last_unreachable = False
         self._flush_stalled = False
         self._issues_since_success = 0
+        self._replay_stats: Optional[Callable[[], dict[str, Any]]] = None
         self._drop_reasons: dict[str, int] = {}
         self._client_reports_sent = 0
         self._client_reports_failed = 0
@@ -946,6 +947,17 @@ class Transport:
         result["active"] = 0
         return result
 
+    def attach_replay(self, source: Optional[Callable[[], dict[str, Any]]]) -> None:
+        self._replay_stats = source
+
+    def _replay_snapshot(self) -> Optional[dict[str, Any]]:
+        if self._replay_stats is None:
+            return None
+        try:
+            return self._replay_stats()
+        except Exception:
+            return None
+
     def _spool_stats(self) -> dict[str, int]:
         if self._spool is None:
             return {"events": 0, "bytes": 0, "corrupt": 0}
@@ -1254,6 +1266,7 @@ class Transport:
                 "sent": self._sent,
                 "failed": self._failed,
                 "issues_since_success": self._issues_since_success,
+                "replay": self._replay_snapshot(),
                 "dropped": self._dropped,
                 "purged": self._purged,
                 "retries": self._retries,

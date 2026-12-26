@@ -1010,6 +1010,8 @@ def _init_impl(
         replay=replay,
     )
     transport.set_finalizer(lambda event: _finalize_event(state, event))
+    if replay is not None:
+        transport.attach_replay(replay.stats)
     global _CLOSED, _FINAL_DROPS_BASE, _FINAL_STATS, _state
     with _LOCK:
         previous = _state
@@ -1171,6 +1173,8 @@ def capture_exception(
             pass
     event = exception_snapshot(exc)
     event["event_type"] = "exception"
+    if state.replay is not None and state.replay.active and state.replay.replay_id:
+        event["replay_id"] = state.replay.replay_id
     event.setdefault("level", "error")
     event.update(extra)
     _apply_scope(event, scope)
