@@ -514,9 +514,22 @@ def _install_reflex() -> None:
 
 
 def _install_tornado() -> None:
-    from .frameworks import install_tornado
+    import tornado.web
+
+    from .frameworks import install_tornado, tornado_middleware
 
     install_tornado()
+    original = tornado.web.RequestHandler._execute
+    if getattr(original, "_strelton_auto", False):
+        return
+    wrapped = tornado_middleware(
+        original,
+        handler=_HANDLER,
+        tracing=_TRACING,
+        auto=True,
+    )
+    wrapped._strelton_auto = True
+    tornado.web.RequestHandler._execute = wrapped
 
 
 def _install_sanic() -> None:

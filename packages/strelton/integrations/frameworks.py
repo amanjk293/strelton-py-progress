@@ -1230,6 +1230,7 @@ def aiohttp_middleware(
         route_obj = getattr(getattr(request, "match_info", None), "route", None)
         resource = getattr(route_obj, "resource", None)
         route = getattr(resource, "canonical", None) or path
+        event["route"] = route
         span = _start_span(event, tracing, _headers(request))
         try:
             with request_context(
@@ -1274,6 +1275,8 @@ def sanic_middleware(
         method = str(getattr(request, "method", ""))
         path = str(getattr(request, "path", ""))
         event = _event("sanic", request_id, method, path)
+        route = getattr(getattr(request, "route", None), "path", None) or path
+        event["route"] = route if route.startswith("/") else f"/{route}"
         span = _start_span(event, tracing, _headers(request))
         request.ctx.strelton_request = (event, span, started)
         return None
@@ -1329,13 +1332,15 @@ def tornado_middleware(
         request = getattr(request_handler, "request", None)
         method = str(getattr(request, "method", ""))
         path = str(getattr(request, "path", ""))
+        route = _tornado_route(request_handler)
         event = _event("tornado", request_id, method, path)
+        event["route"] = route
         span = _start_span(event, tracing, _headers(request))
         try:
             with request_context(
                 method=method,
                 path=path,
-                route=path,
+                route=route,
             ), isolation(request_id=request_id, http_method=method, http_path=path):
                 return await function(request_handler, *args, **kwargs)
         except asyncio.CancelledError:
