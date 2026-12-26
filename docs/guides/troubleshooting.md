@@ -149,6 +149,26 @@ transport: `generated` stays at zero for them.
 `message:` prefixes available. Both are the same settings as `STRELTON_CONTROL_FLOW` and
 `STRELTON_IGNORE_ERRORS`.
 
+## What `flush_report()` means by `ok`
+
+`ok` is `flushed and not timed_out and lossless`, and `flushed` is
+`pending == 0`, where `pending` counts queued events, events in flight and
+events sitting in the spool. Measured against collectors that misbehave:
+
+| situation | ok | flushed | pending | delivered |
+| --- | --- | --- | --- | --- |
+| slow endpoint, deadline 0.4s, 2 events | false | false | 2 | 0 |
+| slow endpoint, deadline 5s, 2 events | true | true | 0 | 2 |
+| dead endpoint, `queue_dir` set | false | false | 2 | 0 |
+| dead endpoint, no `queue_dir` | false | false | 2 | 0 |
+| endpoint answering 500 | false | false | 2 | 0 |
+| `before_send` returning `None` | true | true | 0 | 0 |
+
+The last row is not a lie: you asked for those events to be dropped, and
+`filtered` now counts them in the same report, next to `dropped` and
+`rejected`. Read `ok` together with `delivered` and `filtered`; `ok` alone
+says "nothing is left over", not "everything reached the collector".
+
 ## What `close()` reports, and where unsent events go
 
 `close()` returns the same shape as `flush_report()` plus an outcome, and

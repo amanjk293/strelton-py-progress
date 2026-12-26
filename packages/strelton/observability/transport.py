@@ -858,6 +858,7 @@ class Transport:
         result["in_flight"] = stats["in_flight"]
         result["pending"] = stats["pending"]
         result["dropped"] = stats["dropped"]
+        result["filtered"] = stats["filtered"]
         result["drop_reasons"] = drop_reasons
         result["batches"] = stats["batches"]
         result["full_batches"] = stats["full_batches"]
