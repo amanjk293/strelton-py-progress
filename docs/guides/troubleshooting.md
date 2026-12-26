@@ -190,11 +190,37 @@ says "nothing is left over", not "everything reached the collector".
   back. Measured with twenty events against a dead endpoint and `close(0.3)`:
   `spool_preserved: 20, durable: true, lossless: true`, and the next run
   delivered all twenty.
+- When a shutdown drops events that were not kept on disk, the SDK logs one
+  warning - `strelton: 2 event(s) could not be delivered before shutdown and
+  were not kept on disk; set queue_dir to preserve them for the next process`.
+  It goes through the `strelton` logger, so it needs logging configured (or
+  `init(debug=True)`); with `queue_dir` set the same shutdown logs nothing
+  because the events are safe on disk.
 - Without `queue_dir` the spool is a bounded overflow buffer for this process
   only. It is purged at `close()` and the events still in it are counted in
   `drop_reasons["shutdown_drop"]`: `spool_preserved: 0, durable: false`. It
   survives a crash (SIGKILL) but not a clean shutdown, so set `queue_dir` if you
   want events to outlive the process.
+
+## `mode="at_exit"` and how the process ends
+
+`at_exit` buffers events in memory and sends them when the interpreter shuts
+down, so it only works for exits that run `atexit`: a normal return, `sys.exit`,
+an unhandled exception, or an explicit `flush_report()`/`close()`. Measured with
+two buffered events and a collector that accepts the request:
+
+| exit | posts |
+| --- | --- |
+| normal return | 2 |
+| `sys.exit(0)` | 2 |
+| `flush_report(5.0)` then exit | 2 |
+| `os._exit(0)` | 0 |
+
+`os._exit()` skips `atexit` and `mode="thread"` loses the same events, so this
+is a property of the process, not of `at_exit`; use `queue_dir` if a hard exit
+must not lose data. The shutdown flush is bounded by `close(timeout=5.0)`, so an
+endpoint that accepts connections and never answers adds about five seconds to
+the exit, and a dead endpoint adds none.
 
 ## A `before_send` that raises, or returns the wrong thing
 

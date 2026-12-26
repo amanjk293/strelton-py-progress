@@ -1118,6 +1118,12 @@ class Transport:
             and stats["spool_corrupt"] == 0
         )
         result["stopped"] = True
+        if unsaved:
+            _LOGGER.warning(
+                "strelton: %s event(s) could not be delivered before shutdown and were not kept "
+                "on disk; set queue_dir to preserve them for the next process",
+                unsaved,
+            )
         self._close_connections()
         if self._spool is not None:
             with contextlib.suppress(Exception):
