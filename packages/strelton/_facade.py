@@ -601,6 +601,7 @@ class _State:
         self.replay = replay
         self.last_event_id: Optional[str] = None
         self.handler_errors = 0
+        self.warned_hooks: set[str] = set()
 
 
 def _install_lifecycle_handlers() -> None:
@@ -2111,6 +2112,13 @@ def _reject(reason: str) -> None:
     telemetry.TELEMETRY.drop(reason)
 
 
+def _warn_hook_failure(state: _State, key: str, message: str, *args: Any) -> None:
+    if key in state.warned_hooks:
+        return
+    state.warned_hooks.add(key)
+    logging.getLogger("strelton").warning(message, *args)
+
+
 def _deliver(
     state: _State,
     event: dict[str, Any],
@@ -2181,11 +2189,26 @@ def _finalize_event(state: _State, event: dict[str, Any]) -> dict[str, Any]:
         if scrubber is not None:
             try:
                 scrubbed = scrubber(dict(enriched))
-            except Exception:
+            except Exception as exc:
+                _warn_hook_failure(
+                    state,
+                    "event_scrubber",
+                    "event_scrubber raised %s: %s; events it fails on are dropped and later "
+                    "failures are counted without another message",
+                    type(exc).__name__,
+                    exc,
+                )
                 _reject("event_scrubber")
                 enriched["_dropped"] = True
                 return enriched
             if not isinstance(scrubbed, dict):
+                _warn_hook_failure(
+                    state,
+                    "event_scrubber",
+                    "event_scrubber returned %s, not a dict; events it fails on are dropped and "
+                    "later failures are counted without another message",
+                    type(scrubbed).__name__,
+                )
                 _reject("event_scrubber")
                 enriched["_dropped"] = True
                 return enriched
@@ -2212,6 +2235,9 @@ def _finalize_event(state: _State, event: dict[str, Any]) -> dict[str, Any]:
             if enriched.get("event_type") == "span"
             else state.before_send
         )
+        hook_name = (
+            "before_send_transaction" if enriched.get("event_type") == "span" else "before_send"
+        )
         if hook is not None:
             try:
                 processed = _run_hook(
@@ -2220,7 +2246,16 @@ def _finalize_event(state: _State, event: dict[str, Any]) -> dict[str, Any]:
                     {"event_id": enriched.get("event_id")},
                     state.hook_timeout,
                 )
-            except Exception:
+            except Exception as exc:
+                _warn_hook_failure(
+                    state,
+                    hook_name,
+                    "%s raised %s: %s; events it fails on are dropped and later failures "
+                    "are counted without another message",
+                    hook_name,
+                    type(exc).__name__,
+                    exc,
+                )
                 _reject("before_send")
                 enriched["_dropped"] = True
                 return enriched
@@ -2229,6 +2264,14 @@ def _finalize_event(state: _State, event: dict[str, Any]) -> dict[str, Any]:
                 enriched["_dropped"] = True
                 return enriched
             if not isinstance(processed, dict):
+                _warn_hook_failure(
+                    state,
+                    hook_name,
+                    "%s returned %s, not a dict or None; events it fails on are dropped and "
+                    "later failures are counted without another message",
+                    hook_name,
+                    type(processed).__name__,
+                )
                 _reject("before_send")
                 enriched["_dropped"] = True
                 return enriched

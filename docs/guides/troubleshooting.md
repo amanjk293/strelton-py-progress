@@ -176,6 +176,22 @@ transport: `generated` stays at zero for them.
   survives a crash (SIGKILL) but not a clean shutdown, so set `queue_dir` if you
   want events to outlive the process.
 
+## A `before_send` that raises, or returns the wrong thing
+
+`before_send(event, hint)` and `before_send_transaction(event, hint)` take two arguments, and returning `None`
+is how you drop an event on purpose. Everything else is treated as a bug in the hook and loses every event it
+touches, so strelton logs one warning naming what happened and then stays quiet:
+
+```text
+before_send raised RuntimeError: hook bug; events it fails on are dropped and later failures are counted without another message
+before_send returned str, not a dict or None; events it fails on are dropped and later failures are counted without another message
+```
+
+The first warning is the one to read, because a hook written as `def hook(event):` fails on every call with
+`TypeError: hook() takes 1 positional argument but 2 were given`. The drops show up as `stats()["filtered"]`
+with `get_telemetry()["drops"]["before_send"]` (or `before_send_transaction`, `event_scrubber`) counting the
+reason, and `health` stays `healthy` because the transport never saw the events.
+
 ## A `handler` that raises, and what `dry_run` counts
 
 `handler=` is your own sink. When it raises, strelton keeps capturing: it logs
