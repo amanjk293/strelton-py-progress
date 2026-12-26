@@ -23,6 +23,7 @@ from .web import (
     _emit_event,
     _request_details,
     _route_from_scope,
+    _set_route_override,
     _should_emit,
     report_exception,
     request_context,
@@ -528,6 +529,19 @@ def install_falcon(app: Any) -> None:
         raise falcon.HTTPInternalServerError()
 
     app.add_error_handler(Exception, _handler)
+    if hasattr(app, "add_middleware"):
+
+        class _RouteStamp:
+            def process_resource(
+                self, request: Any, response: Any, resource: Any, params: Any
+            ) -> None:
+                template = getattr(request, "uri_template", None)
+                environ = getattr(request, "env", None)
+                if template and isinstance(environ, dict):
+                    environ["strelton.route"] = template
+
+        with contextlib.suppress(Exception):
+            app.add_middleware(_RouteStamp())
     _mark_app_instrumented(app)
     _mark_instrumented("falcon")
 
@@ -801,8 +815,11 @@ def install_pyramid(config_or_app: Any) -> None:
 
 def _cherrypy_route(request: Any, route: str) -> str:
     call, args = getattr(request, "_strelton_call", (None, ()))
-    if call is None or not args:
+    kwargs = getattr(request, "_strelton_call_kwargs", None) or {}
+    if call is None or (not args and not kwargs):
         return route
+    if not args:
+        return _cherrypy_route_keywords(route, kwargs)
     try:
         parameters = inspect.signature(call).parameters.values()
     except (TypeError, ValueError):
@@ -824,6 +841,17 @@ def _cherrypy_route(request: Any, route: str) -> str:
     return "/".join(segments)
 
 
+def _cherrypy_route_keywords(route: str, kwargs: dict[str, Any]) -> str:
+    segments = route.split("/")
+    index = len(segments) - 1
+    for name, value in kwargs.items():
+        if index < 0 or segments[index] != str(value):
+            return route
+        segments[index] = f"{{{name}}}"
+        index -= 1
+    return "/".join(segments)
+
+
 def install_cherrypy() -> None:
     if "cherrypy" in _INSTRUMENTED:
         return
@@ -833,11 +861,19 @@ def install_cherrypy() -> None:
         return
 
     def _remember() -> None:
-        handler = getattr(cherrypy.serving.request, "handler", None)
-        cherrypy.serving.request._strelton_call = (
+        request = cherrypy.serving.request
+        handler = getattr(request, "handler", None)
+        request._strelton_call = (
             getattr(handler, "callable", None),
             tuple(getattr(handler, "args", ()) or ()),
         )
+        request._strelton_call_kwargs = dict(getattr(handler, "kwargs", None) or {})
+        script = str(getattr(request, "script_name", "") or "")
+        route = _cherrypy_route(request, f"{script}{getattr(request, 'path_info', '')}")
+        environ = getattr(request, "wsgi_environ", None)
+        if isinstance(environ, dict):
+            environ["strelton.route"] = route
+        _set_route_override(route)
 
     def _hook() -> None:
         exc = sys.exc_info()[1]

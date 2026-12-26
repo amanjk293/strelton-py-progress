@@ -17,6 +17,9 @@ from strelton.observability.tracing import continue_trace, start_transaction, tr
 _REQUEST_CONTEXT: contextvars.ContextVar[Optional[dict[str, Any]]] = (
     contextvars.ContextVar("strelton_request_context", default=None)
 )
+_ROUTE_OVERRIDE: contextvars.ContextVar[str] = contextvars.ContextVar(
+    "strelton_route_override", default=""
+)
 
 
 @contextlib.contextmanager
@@ -275,7 +278,15 @@ def _route_from_scope(scope: dict[str, Any], fallback: str) -> str:
     return str(name) if isinstance(name, str) and name else fallback
 
 
+def _set_route_override(route: str) -> None:
+    if route:
+        _ROUTE_OVERRIDE.set(route)
+
+
 def _route_from_environ(environ: dict[str, Any], fallback: str) -> str:
+    override = _ROUTE_OVERRIDE.get()
+    if override:
+        return override if override.startswith("/") else f"/{override}"
     value = environ.get("strelton.route")
     if isinstance(value, str) and value:
         return value if value.startswith("/") else f"/{value}"
@@ -553,6 +564,7 @@ class WSGIMiddleware:
 
     def __call__(self, environ: dict[str, Any], start_response: Callable[..., Any]) -> Any:
         started = time.perf_counter()
+        route_token = _ROUTE_OVERRIDE.set("")
         request_id = _request_id(
             {
                 "x-request-id": str(environ.get("HTTP_X_REQUEST_ID", "")),
@@ -632,6 +644,7 @@ class WSGIMiddleware:
         finally:
             event["status"] = status_holder["status"]
             event["route"] = _route_from_environ(environ, event["route"])
+            _ROUTE_OVERRIDE.reset(route_token)
             if span is not None:
                 if event["route"] and event["route"] != started_route:
                     span.set_attribute("http.route", event["route"])

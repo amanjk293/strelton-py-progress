@@ -5,6 +5,7 @@ import functools
 import logging
 import sys
 import threading
+import weakref
 from typing import Any, Optional
 
 from strelton.core.import_hook import register_import_callback
@@ -16,6 +17,9 @@ _FAILED: dict[str, str] = {}
 _DISABLED: set[str] = set()
 _HANDLER: Optional[Any] = None
 _TRACING: Optional[bool] = None
+_AUTO_MIDDLEWARE: weakref.WeakKeyDictionary[Any, dict[str, Any]] = (
+    weakref.WeakKeyDictionary()
+)
 
 
 def install_framework_auto(
@@ -224,6 +228,49 @@ def _begin_install() -> bool:
     return True
 
 
+def _cached_middleware(owner: Any, key: str, build: Any) -> Any:
+    with _LOCK:
+        try:
+            cache = _AUTO_MIDDLEWARE.get(owner)
+        except TypeError:
+            return build()
+        if cache is None:
+            cache = _AUTO_MIDDLEWARE[owner] = {}
+        middleware = cache.get(key)
+        if middleware is None:
+            middleware = cache[key] = build()
+        return middleware
+
+
+def _wrap_wsgi_callable(cls: Any, framework: str, installer: Any) -> None:
+    from .frameworks import WSGIMiddleware
+
+    original = cls.__call__
+    if getattr(original, "_strelton_auto", False):
+        return
+
+    @functools.wraps(original)
+    def _call(self: Any, environ: Any, start_response: Any) -> Any:
+        if getattr(self, "_strelton_skip_auto", False):
+            return original(self, environ, start_response)
+
+        def build() -> Any:
+            installer(self)
+            return WSGIMiddleware(
+                original.__get__(self, type(self)),
+                handler=_HANDLER,
+                framework=framework,
+                tracing=_TRACING,
+                auto=True,
+            )
+
+        middleware = _cached_middleware(self, framework, build)
+        return middleware(environ, start_response)
+
+    _call._strelton_auto = True
+    cls.__call__ = _call
+
+
 def _patch_init(cls: Any, installer: Any) -> None:
     original = cls.__init__
     if getattr(original, "_strelton_auto", False):
@@ -278,6 +325,7 @@ def _install_falcon() -> None:
     if app_cls is None:
         raise RuntimeError("falcon is not ready")
     _patch_init(app_cls, install_falcon)
+    _wrap_wsgi_callable(app_cls, "falcon", install_falcon)
 
 
 def _install_quart() -> None:
@@ -365,9 +413,14 @@ def _install_pyramid() -> None:
 
 
 def _install_cherrypy() -> None:
+    import cherrypy
+
     from .frameworks import install_cherrypy
 
     install_cherrypy()
+    tree_cls = getattr(getattr(cherrypy, "_cptree", None), "Tree", None)
+    if tree_cls is not None:
+        _wrap_wsgi_callable(tree_cls, "cherrypy", lambda _app: install_cherrypy())
 
 
 def _install_hug() -> None:
