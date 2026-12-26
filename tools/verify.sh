@@ -7,5 +7,5 @@ python3 tools/conformance.py
 PYTHONPATH=packages:tools python3 tools/edge_catalog.py --check
 uv run --with ruff ruff check .
 uv run --with mypy mypy packages/strelton
-PYTHONPATH=packages:. uv run --with pytest --with requests --with httpx --with flask --with bottle --with fastapi pytest -q
+PYTHONPATH=packages:. uv run --with pytest --with requests --with httpx --with flask --with bottle --with fastapi --with eventlet --with gevent pytest -q
 PYTHONPATH=packages:. uv run --with pytest --with coverage --with ruff python3 tools/ultimate_loop.py --cycles 3 --json-out /tmp/strelton-ultimate-loop.json

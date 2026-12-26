@@ -298,6 +298,8 @@ class Transport:
             atexit.register(self._flush_at_exit)
         elif config.mode == "at_exit":
             atexit.register(self._flush_at_exit)
+        if config.mode in {"inline", "at_exit"}:
+            self._note_green_runtime()
 
     def _open_spool(self) -> None:
         if not self._config.spool_dir:
@@ -445,15 +447,27 @@ class Transport:
             if self._green_warned:
                 return
             self._green_warned = True
+        patch = (
+            "eventlet.monkey_patch()" if info["kind"] == "eventlet" else "gevent.monkey.patch_all()"
+        )
+        mode = self._config.mode
+        if mode in {"inline", "at_exit"}:
+            _LOGGER.warning(
+                "strelton: %s has made threads green but left sockets blocking, and mode=%r "
+                "posts on the caller's greenlet, so every delivery stalls the hub while it "
+                "posts. Call %s before importing strelton to use green sockets instead.",
+                info["kind"],
+                mode,
+                patch,
+            )
+            return
         _LOGGER.warning(
             "strelton: %s has made threads green but left sockets blocking, so every delivery "
             "would stall the hub while it posts. Deliveries now run on the %s thread pool; call "
             "%s before importing strelton to keep them on green sockets instead.",
             info["kind"],
             info["kind"],
-            "eventlet.monkey_patch()"
-            if info["kind"] == "eventlet"
-            else "gevent.monkey.patch_all()",
+            patch,
         )
 
     def _start_workers(self) -> None:

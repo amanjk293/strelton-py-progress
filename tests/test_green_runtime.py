@@ -439,3 +439,51 @@ def test_eventlet_close_with_a_delivery_in_flight_is_bounded() -> None:
     assert result["stopped"] is False
     assert result["incomplete"] is True
     assert result["remaining"] == 1
+
+
+_EVENTLET_INLINE_WARNING_PROBE = """
+import json
+import logging
+
+import eventlet
+
+eventlet.monkey_patch(thread=True, time=True)
+
+import strelton
+
+seen = []
+
+
+class Capture(logging.Handler):
+    def emit(self, record):
+        seen.append(record.getMessage())
+
+
+logging.getLogger().addHandler(Capture())
+logging.getLogger().setLevel(logging.DEBUG)
+
+strelton.init(
+    dsn="http://bra_test_inline@127.0.0.1:9/1",
+    mode="inline",
+    integrations=[],
+    default_integrations=False,
+)
+strelton.init(
+    dsn="http://bra_test_inline@127.0.0.1:9/1",
+    mode="dry_run",
+    integrations=[],
+    default_integrations=False,
+)
+strelton.close(0.1)
+print(json.dumps({"green": [line for line in seen if "green" in line]}), flush=True)
+"""
+
+
+@pytest.mark.skipif(not _has("eventlet"), reason="eventlet is not installed here")
+def test_inline_mode_warns_that_deliveries_stall_the_hub() -> None:
+    result = _run(_EVENTLET_INLINE_WARNING_PROBE)
+    lines = result["green"]
+    assert len(lines) == 1, lines
+    assert "mode='inline'" in lines[0]
+    assert "caller's greenlet" in lines[0]
+    assert "eventlet.monkey_patch()" in lines[0]
