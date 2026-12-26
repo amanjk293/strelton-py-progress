@@ -32,6 +32,12 @@ _AUTH_REJECTED = frozenset({401, 403})
 _HTTP: Any = None
 
 
+def _blocking_runner() -> Any:
+    from strelton.runtime.green import blocking_runner
+
+    return blocking_runner()
+
+
 def _http_stack() -> Any:
     global _HTTP
     if _HTTP is None:
@@ -53,6 +59,8 @@ def _unreachable() -> tuple[type[BaseException], ...]:
         client.RemoteDisconnected,
         client.BadStatusLine,
     )
+
+
 _ENVELOPE_TYPE = "application/x-strelton-envelope"
 _FINALIZED_KEY = "__strelton_finalized__"
 
@@ -267,6 +275,7 @@ class Transport:
         self._threads: list[threading.Thread] = []
         self._green: Optional[dict[str, Any]] = None
         self._green_warned = False
+        self._off_hub: Optional[Callable[[Callable[..., Any], tuple[Any, ...]], Any]] = None
         self._at_exit: list[dict[str, Any] | bytes] = []
         self._envelope_supported: Optional[bool] = None
         self._compression_supported: Optional[bool] = None
@@ -417,6 +426,12 @@ class Transport:
             self._green = green_runtime_facts()
         return self._green
 
+    def _off_hub_call(self, fn: Callable[..., Any], *args: Any) -> Any:
+        runner = self._off_hub
+        if runner is None:
+            return fn(*args)
+        return runner(fn, args)
+
     def _note_green_runtime(self) -> None:
         info = self._green_info()
         if not info["delivery_stalls_hub"]:
@@ -426,9 +441,10 @@ class Transport:
                 return
             self._green_warned = True
         _LOGGER.warning(
-            "strelton: %s has made threads green but left sockets blocking, so the delivery "
-            "worker runs as a greenlet and stalls the hub while it posts. Call %s before "
-            "importing strelton, or set mode='at_exit'.",
+            "strelton: %s has made threads green but left sockets blocking, so every delivery "
+            "would stall the hub while it posts. Deliveries now run on the %s thread pool; call "
+            "%s before importing strelton to keep them on green sockets instead.",
+            info["kind"],
             info["kind"],
             "eventlet.monkey_patch()"
             if info["kind"] == "eventlet"
@@ -437,6 +453,7 @@ class Transport:
 
     def _start_workers(self) -> None:
         self._note_green_runtime()
+        self._off_hub = _blocking_runner()
         for index in range(self._config.workers):
             thread = threading.Thread(
                 target=self._worker,
@@ -1314,6 +1331,7 @@ class Transport:
                 "green_threads_green": self._green_info()["threads_green"],
                 "green_sockets_green": self._green_info()["sockets_green"],
                 "green_delivery_stalls_hub": self._green_info()["delivery_stalls_hub"],
+                "green_off_hub_delivery": self._off_hub is not None,
                 "breaker_state": (
                     "open"
                     if self._open_until > time.monotonic()
@@ -1663,11 +1681,7 @@ class Transport:
             if (
                 self._queue.unfinished_tasks == 0
                 and self._active == 0
-                and (
-                    self._spool_stalled
-                    or self._rate_limit_stalled()
-                    or not self._spool_pending()
-                )
+                and (self._spool_stalled or self._rate_limit_stalled() or not self._spool_pending())
             ):
                 self._idle.set()
 
@@ -1794,11 +1808,7 @@ class Transport:
             return False
         if time.monotonic() - since < window:
             return False
-        return (
-            self._breaker_open()
-            or self._rate_limit_active()
-            or self._spool_stalled
-        )
+        return self._breaker_open() or self._rate_limit_active() or self._spool_stalled
 
     def _rate_limit_stalled(self) -> bool:
         since = self._rate_limit_since
@@ -2085,6 +2095,11 @@ class Transport:
                 status,
             )
 
+    def _urlopen(self, request: Any) -> Any:
+        stack = _http_stack()
+        with _suppress_http_requests():
+            return stack.requests.urlopen(request, timeout=self._config.timeout)
+
     def _request_reused(
         self,
         endpoint: str,
@@ -2107,10 +2122,7 @@ class Transport:
         for attempt in range(2):
             connection, path = self._persistent_connection(endpoint)
             try:
-                with _suppress_http_requests():
-                    connection.request("POST", path, body=payload, headers=headers)
-                    response = connection.getresponse()
-                    response.read()
+                response = self._off_hub_call(self._exchange, connection, path, payload, headers)
                 status = int(response.status)
                 will_close = bool(response.will_close)
                 response_headers = response.headers
@@ -2160,6 +2172,19 @@ class Transport:
             self._last_error = f"http_{status}"
             self._last_retry_after = retry_after
         return False, retry_after, _retryable_status(status), status
+
+    @staticmethod
+    def _exchange(
+        connection: Any,
+        path: str,
+        payload: bytes,
+        headers: dict[str, str],
+    ) -> Any:
+        with _suppress_http_requests():
+            connection.request("POST", path, body=payload, headers=headers)
+            response = connection.getresponse()
+            response.read()
+        return response
 
     def _persistent_connection(self, endpoint: str) -> tuple[Any, str]:
         parsed = urllib.parse.urlsplit(endpoint)
@@ -2246,10 +2271,7 @@ class Transport:
         try:
             with (
                 _suppress_http_requests(),
-                stack.requests.urlopen(
-                    request,
-                    timeout=self._config.timeout,
-                ) as response,
+                self._off_hub_call(self._urlopen, request) as response,
             ):
                 self._negotiate_wire(response.headers.get("X-Strelton-Wire"))
                 status = int(response.status)

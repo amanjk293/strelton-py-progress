@@ -4,7 +4,7 @@ import socket
 import sys
 import threading
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 
 @dataclass(frozen=True)
@@ -58,8 +58,47 @@ def green_runtime_facts() -> dict[str, Any]:
     }
 
 
+def _eventlet_offload() -> Optional[Callable[[Callable[..., Any], tuple[Any, ...]], Any]]:
+    module = sys.modules.get("eventlet.tpool")
+    if module is None:
+        try:
+            import eventlet.tpool as eventlet_tpool
+        except Exception:
+            return None
+        module = eventlet_tpool
+    execute = getattr(module, "execute", None)
+    if not callable(execute):
+        return None
+    return lambda fn, args: execute(fn, *args)
+
+
+def _gevent_offload() -> Optional[Callable[[Callable[..., Any], tuple[Any, ...]], Any]]:
+    try:
+        from gevent import get_hub
+    except Exception:
+        return None
+    try:
+        pool = get_hub().threadpool
+    except Exception:
+        return None
+    apply = getattr(pool, "apply", None)
+    if not callable(apply):
+        return None
+    return lambda fn, args: apply(fn, args)
+
+
+def blocking_runner() -> Optional[Callable[[Callable[..., Any], tuple[Any, ...]], Any]]:
+    found = green_runtime()
+    if found is None or not found.delivery_stalls_hub:
+        return None
+    if found.kind == "eventlet":
+        return _eventlet_offload()
+    return _gevent_offload()
+
+
 __all__ = [
     "GreenRuntime",
+    "blocking_runner",
     "green_runtime",
     "green_runtime_facts",
 ]

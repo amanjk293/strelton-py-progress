@@ -188,3 +188,133 @@ def test_doctor_reports_the_green_runtime() -> None:
         "sockets_green": False,
         "delivery_stalls_hub": False,
     }
+
+
+def test_plain_interpreter_needs_no_blocking_runner() -> None:
+    from strelton.runtime.green import blocking_runner
+
+    assert blocking_runner() is None
+
+
+def test_blocking_runner_tracks_the_patch_shape(monkeypatch: pytest.MonkeyPatch) -> None:
+    import types
+
+    import strelton.runtime.green as green
+
+    tpool = types.SimpleNamespace(execute=lambda fn, *args: fn(*args))
+    monkeypatch.setitem(sys.modules, "eventlet.tpool", tpool)
+    monkeypatch.setattr(green, "green_runtime", lambda: GreenRuntime("eventlet", True, False))
+    runner = green.blocking_runner()
+    assert runner is not None
+    assert runner(lambda value: value + 1, (41,)) == 42
+
+    monkeypatch.setattr(green, "green_runtime", lambda: GreenRuntime("eventlet", True, True))
+    assert green.blocking_runner() is None
+
+
+def test_gevent_runner_uses_the_hub_threadpool(monkeypatch: pytest.MonkeyPatch) -> None:
+    import types
+
+    import strelton.runtime.green as green
+
+    seen: list[tuple[object, ...]] = []
+    hub = types.SimpleNamespace(
+        threadpool=types.SimpleNamespace(apply=lambda fn, args: (seen.append(args), fn(*args))[1])
+    )
+    monkeypatch.setitem(sys.modules, "gevent", types.SimpleNamespace(get_hub=lambda: hub))
+    monkeypatch.setattr(green, "green_runtime", lambda: GreenRuntime("gevent", True, False))
+    runner = green.blocking_runner()
+    assert runner is not None
+    assert runner(lambda left, right: left * right, (6, 7)) == 42
+    assert seen == [(6, 7)]
+
+
+_EVENTLET_STALL_PROBE = """
+import json
+import os
+import time
+
+real_sleep = time.sleep
+
+import eventlet
+
+eventlet.monkey_patch(thread=True, time=True)
+import eventlet.tpool
+
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import strelton
+from strelton.runtime.green import green_runtime_facts
+
+posts = [0]
+
+
+class Slow(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def do_POST(self):
+        posts[0] += 1
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        real_sleep(0.4)
+        body = b'{"accepted": 1}'
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        return
+
+
+server = ThreadingHTTPServer(("127.0.0.1", 0), Slow)
+eventlet.spawn(eventlet.tpool.execute, server.serve_forever)
+strelton.init(
+    dsn=f"http://bra_test_stall@127.0.0.1:{server.server_port}/1",
+    mode="thread",
+)
+
+gaps = []
+state = {"stop": False}
+
+
+def ticker():
+    last = time.monotonic()
+    while not state["stop"]:
+        eventlet.sleep(0.005)
+        now = time.monotonic()
+        gaps.append(now - last)
+        last = now
+
+
+eventlet.spawn(ticker)
+eventlet.sleep(0.05)
+strelton.capture_exception(ValueError("hub stall probe"))
+flushed = strelton.flush(timeout=5.0)
+eventlet.sleep(0.05)
+state["stop"] = True
+eventlet.sleep(0.05)
+stats = strelton.stats() or {}
+print(
+    json.dumps(
+        {
+            "facts": green_runtime_facts(),
+            "posts": posts[0],
+            "flushed": flushed,
+            "worst_gap_ms": round((max(gaps) if gaps else 0.0) * 1000, 1),
+            "off_hub": stats.get("green_off_hub_delivery"),
+        }
+    ),
+    flush=True,
+)
+os._exit(0)
+"""
+
+
+@pytest.mark.skipif(not _has("eventlet"), reason="eventlet is not installed here")
+def test_eventlet_delivers_without_stalling_the_hub() -> None:
+    result = _run(_EVENTLET_STALL_PROBE)
+    assert result["facts"]["delivery_stalls_hub"] is True
+    assert result["posts"] == 1
+    assert result["flushed"] is True
+    assert result["off_hub"] is True
+    assert result["worst_gap_ms"] < 250, result
