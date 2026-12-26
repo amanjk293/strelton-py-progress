@@ -350,6 +350,24 @@ def _install_django_handlers() -> None:
         _get_response._strelton_auto = True
         BaseHandler.get_response = _get_response
 
+    get_response_async = getattr(BaseHandler, "get_response_async", None)
+    if get_response_async is not None and not getattr(
+        get_response_async, "_strelton_auto", False
+    ):
+
+        async def _get_response_async(self: Any, request: Any) -> Any:
+            response = await get_response_async(self, request)
+            route = getattr(getattr(request, "resolver_match", None), "route", None)
+            if route:
+                scope = getattr(request, "scope", None)
+                if isinstance(scope, dict):
+                    with contextlib.suppress(Exception):
+                        scope["strelton.route"] = route
+            return response
+
+        _get_response_async._strelton_auto = True
+        BaseHandler.get_response_async = _get_response_async
+
 
 def install_django() -> None:
     if "django" in _INSTRUMENTED:

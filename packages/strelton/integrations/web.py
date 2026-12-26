@@ -251,6 +251,9 @@ def _request_id(headers: dict[str, str]) -> str:
 
 
 def _route_from_scope(scope: dict[str, Any], fallback: str) -> str:
+    stamped = scope.get("strelton.route")
+    if isinstance(stamped, str) and stamped:
+        return stamped if stamped.startswith("/") else f"/{stamped}"
     template = scope.get("path_template")
     if isinstance(template, str) and template:
         return template
