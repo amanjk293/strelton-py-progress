@@ -38,6 +38,12 @@ def _blocking_runner() -> Any:
     return blocking_runner()
 
 
+def _join_thread(thread: Any, timeout: Optional[float] = None) -> bool:
+    from strelton.runtime.green import join_thread as _join_thread
+
+    return _join_thread(thread, timeout)
+
+
 def _http_stack() -> Any:
     global _HTTP
     if _HTTP is None:
@@ -393,8 +399,7 @@ class Transport:
             with contextlib.suppress(queue.Full):
                 handoff.put_nowait(None)
         timeout = None if deadline is None else max(0.0, deadline - time.monotonic())
-        thread.join(timeout)
-        if thread.is_alive():
+        if not _join_thread(thread, timeout):
             return False
         self._spool_thread = None
         return True
@@ -1027,7 +1032,7 @@ class Transport:
             self._wake_workers()
             for thread in self._threads:
                 join_timeout = None if deadline is None else max(0.0, deadline - time.monotonic())
-                thread.join(join_timeout)
+                _join_thread(thread, join_timeout)
             self._drop_stop_sentinels()
             alive = [thread for thread in self._threads if thread.is_alive()]
             if alive:

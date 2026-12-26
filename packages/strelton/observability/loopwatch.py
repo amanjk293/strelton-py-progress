@@ -6,6 +6,8 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
+from strelton.runtime.green import join_thread
+
 
 class LoopWatchError(ValueError):
     pass
@@ -58,9 +60,7 @@ class LoopStallSampler:
             raise LoopWatchError("limit must be at least one")
         if self.interval <= 0:
             raise LoopWatchError("interval must be positive")
-        self._last = (
-            time.monotonic() if self.started_at is None else float(self.started_at)
-        )
+        self._last = time.monotonic() if self.started_at is None else float(self.started_at)
         self._stalls = deque(maxlen=self.limit)
 
     def beat(self, at: Optional[float] = None) -> float:
@@ -108,7 +108,7 @@ class LoopStallSampler:
     def stop(self) -> None:
         self._stop.set()
         if self._thread is not None:
-            self._thread.join(max(1.0, self.interval * 4))
+            join_thread(self._thread, max(1.0, self.interval * 4))
             self._thread = None
 
     def stalls(self) -> list[Stall]:

@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 from types import FrameType
 from typing import Any, Optional
 
+from strelton.runtime.green import join_thread
+
 from .tracing import current_span
 
 
@@ -83,7 +85,7 @@ class SamplingProfiler:
     def stop(self) -> None:
         self._stop.set()
         if self._thread is not None:
-            self._thread.join(max(1.0, self.interval * 4))
+            join_thread(self._thread, max(1.0, self.interval * 4))
             self._thread = None
 
     def samples(self) -> list[StackSample]:
@@ -370,7 +372,6 @@ class MonitoringCounter:
 
 
 class MixedProfiler:
-
     def __init__(
         self,
         *,
@@ -380,9 +381,7 @@ class MixedProfiler:
     ) -> None:
         self.linker = ProfileLinker(max_spans=max_spans)
         self.sampling = SamplingProfiler(interval=interval, linker=self.linker)
-        self.allocations = (
-            AllocationProfiler() if allocations else None
-        )
+        self.allocations = AllocationProfiler() if allocations else None
         self.async_profiler = AsyncProfiler()
 
     def start(self, span_id: Optional[str] = None) -> MixedProfiler:

@@ -318,3 +318,124 @@ def test_eventlet_delivers_without_stalling_the_hub() -> None:
     assert result["flushed"] is True
     assert result["off_hub"] is True
     assert result["worst_gap_ms"] < 250, result
+
+
+def test_join_thread_absorbs_a_green_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    from strelton.runtime.green import is_green_timeout, join_thread
+
+    class Timeout(BaseException):
+        pass
+
+    Timeout.__module__ = "eventlet.timeout"
+
+    class Busy:
+        def join(self, timeout=None):
+            raise Timeout("0.25 seconds")
+
+        def is_alive(self):
+            return True
+
+    class Idle(Busy):
+        def join(self, timeout=None):
+            return None
+
+        def is_alive(self):
+            return False
+
+    assert is_green_timeout(Timeout()) is True
+    assert is_green_timeout(ValueError()) is False
+    assert join_thread(Busy(), 0.25) is False
+    assert join_thread(Idle(), 0.25) is True
+
+    class Broken(Busy):
+        def join(self, timeout=None):
+            raise ValueError("boom")
+
+    with pytest.raises(ValueError):
+        join_thread(Broken(), 0.25)
+
+    class Interrupted(Busy):
+        def join(self, timeout=None):
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        join_thread(Interrupted(), 0.25)
+
+
+_EVENTLET_CLOSE_PROBE = """
+import json
+import os
+import time
+import traceback
+
+real_sleep = time.sleep
+
+import eventlet
+
+eventlet.monkey_patch(thread=True, time=True)
+import eventlet.tpool
+
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import strelton
+
+
+class Slow(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        real_sleep(5.0)
+        try:
+            self.send_response(200)
+            self.send_header("Content-Length", "16")
+            self.end_headers()
+            self.wfile.write(b'{"accepted": 1}')
+        except OSError:
+            return
+
+    def log_message(self, *args):
+        return
+
+
+server = ThreadingHTTPServer(("127.0.0.1", 0), Slow)
+eventlet.spawn(eventlet.tpool.execute, server.serve_forever)
+strelton.init(
+    dsn=f"http://bra_test_close@127.0.0.1:{server.server_port}/1",
+    mode="thread",
+)
+strelton.capture_exception(ValueError("close probe"))
+eventlet.sleep(0.2)
+
+started = time.monotonic()
+error = None
+report = {}
+try:
+    report = strelton.close(timeout=0.5)
+except BaseException:
+    error = traceback.format_exc().strip().splitlines()[-1]
+elapsed = time.monotonic() - started
+print(
+    json.dumps(
+        {
+            "close_s": round(elapsed, 2),
+            "error": error,
+            "stopped": report.get("stopped"),
+            "incomplete": report.get("shutdown_incomplete"),
+            "remaining": report.get("shutdown_remaining"),
+        }
+    ),
+    flush=True,
+)
+os._exit(0)
+"""
+
+
+@pytest.mark.skipif(not _has("eventlet"), reason="eventlet is not installed here")
+def test_eventlet_close_with_a_delivery_in_flight_is_bounded() -> None:
+    result = _run(_EVENTLET_CLOSE_PROBE)
+    assert result["error"] is None
+    assert 0.3 <= result["close_s"] <= 2.0, result
+    assert result["stopped"] is False
+    assert result["incomplete"] is True
+    assert result["remaining"] == 1

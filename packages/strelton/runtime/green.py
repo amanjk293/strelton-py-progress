@@ -96,9 +96,26 @@ def blocking_runner() -> Optional[Callable[[Callable[..., Any], tuple[Any, ...]]
     return _gevent_offload()
 
 
+def is_green_timeout(exc: BaseException) -> bool:
+    kind = type(exc)
+    module = kind.__module__ or ""
+    return kind.__name__ == "Timeout" and module.split(".")[0] in {"eventlet", "gevent"}
+
+
+def join_thread(thread: Any, timeout: Optional[float] = None) -> bool:
+    try:
+        thread.join(timeout)
+    except BaseException as exc:
+        if not is_green_timeout(exc):
+            raise
+    return not thread.is_alive()
+
+
 __all__ = [
     "GreenRuntime",
     "blocking_runner",
     "green_runtime",
     "green_runtime_facts",
+    "is_green_timeout",
+    "join_thread",
 ]
