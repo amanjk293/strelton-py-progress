@@ -31,9 +31,16 @@ history.
 
 ## Soak interpretation
 
-The soak result must report `passed: true`, no accounting imbalance, bounded
-SDK memory growth, bounded RSS growth and no thread growth. A short smoke run
-is useful for a change review but it is not a six-hour stability result.
+The soak result must report `passed: true`, which now requires `balanced: true`
+in every sample (`imbalanced_samples: 0`), bounded SDK memory growth, bounded
+RSS growth and no thread growth. Before this was enforced the tool sampled
+`stats()["balanced"]` and never looked at it, so a run that leaked accounting
+could still report `passed: true`. `dropped` is reported alongside them: it is
+not a pass criterion, because the queue policy decides what overflow means, but
+a non-zero value on a local sink is worth explaining before you trust the run.
+
+A short smoke run is useful for a change review but it is not a six-hour
+stability result.
 
 ## Canary rollout
 

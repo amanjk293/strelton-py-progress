@@ -218,6 +218,8 @@ def run(
         sink.join(timeout=2.0)
 
     requests = int(count.value)
+    imbalanced = sum(1 for sample in samples if sample.get("balanced") is not True)
+    dropped_final = samples[-1]["dropped"] if samples else 0
     growth = final["rss_mb"] - baseline["rss_mb"]
     uss_growth = final["uss_mb"] - baseline["uss_mb"]
     sdk_growth = final_sdk - baseline_sdk
@@ -232,6 +234,7 @@ def run(
         and growth <= max_growth_mb
         and sdk_growth <= max_sdk_growth_mb
         and peak_threads <= max_threads
+        and imbalanced == 0
         and (not long_run or sdk_slope <= sdk_slope_limit)
         and (not long_run or rss_slope <= rss_slope_limit)
     )
@@ -243,6 +246,9 @@ def run(
         "events": events,
         "sink_requests": requests,
         "delivered": requests,
+        "balanced": imbalanced == 0,
+        "imbalanced_samples": imbalanced,
+        "dropped": dropped_final,
         "seconds": round(seconds, 3),
         "error": error,
         "rss_baseline_mb": baseline["rss_mb"],
@@ -274,7 +280,6 @@ def run(
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(json.dumps(result, indent=2) + "\n")
     return result
-
 
 
 def main(argv: list[str] | None = None) -> int:
