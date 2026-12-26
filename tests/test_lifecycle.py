@@ -526,3 +526,42 @@ print(json.dumps(strelton.stats()))
     assert stats["dropped"] == 0
     assert stats["generated"] == 0
     assert stats["balanced"] is True
+
+
+def test_stats_keeps_the_session_summary_after_close() -> None:
+    dsn = "http://" + "bra_test_" + "f" * 24 + "@127.0.0.1:9/1"
+    strelton.init(
+        dsn=dsn,
+        dry_run=True,
+        handler=lambda event: None,
+        integrations=[],
+        default_integrations=False,
+    )
+    for index in range(3):
+        strelton.capture_message(f"summary-{index}")
+    assert strelton.flush_report(1.0)["flushed"] is True
+    live = strelton.stats()
+    strelton.close(0.5)
+    closed = strelton.stats()
+    assert closed["final"] is True
+    assert closed["generated"] == live["generated"] == 3
+    assert closed["delivered"] == live["delivered"] == 3
+    assert closed["post_shutdown"] == 0
+    strelton.capture_message("after close")
+    dropped = strelton.stats()
+    assert dropped["post_shutdown"] == 1
+    assert dropped["dropped"] == closed["dropped"] + 1
+    assert dropped["accounted"] == closed["accounted"] + 1
+    assert dropped["generated"] == closed["generated"] + 1
+    assert dropped["generated"] == dropped["accounted"]
+    strelton.init(
+        dsn=dsn,
+        dry_run=True,
+        handler=lambda event: None,
+        integrations=[],
+        default_integrations=False,
+    )
+    try:
+        assert "final" not in strelton.stats()
+    finally:
+        strelton.close(0.5)

@@ -498,6 +498,8 @@ _YIELD_COUNTER = itertools.count()
 _YIELD_EVERY = 256
 _state: Optional[_State] = None
 _CLOSED = False
+_FINAL_STATS: Optional[dict[str, Any]] = None
+_FINAL_DROPS_BASE = 0
 
 
 def _request_events_enabled() -> bool:
@@ -971,11 +973,13 @@ def _init_impl(
         replay=replay,
     )
     transport.set_finalizer(lambda event: _finalize_event(state, event))
-    global _CLOSED, _state
+    global _CLOSED, _FINAL_DROPS_BASE, _FINAL_STATS, _state
     with _LOCK:
         previous = _state
         _state = state
         _CLOSED = False
+        _FINAL_STATS = None
+        _FINAL_DROPS_BASE = 0
         if previous is not None:
             previous.hooks.uninstall()
             if (
@@ -1702,10 +1706,9 @@ def flush(timeout: Optional[float] = None) -> bool:
     return bool(flush_report(timeout)["flushed"])
 
 
-def stats() -> dict[str, Any]:
-    state = _state
-    if state is None:
-        after_shutdown = int(telemetry.snapshot()["drops"].get("after_shutdown", 0))
+def _closed_stats() -> dict[str, Any]:
+    after_shutdown = int(telemetry.snapshot()["drops"].get("after_shutdown", 0))
+    if _FINAL_STATS is None:
         return {
             "generated": after_shutdown,
             "delivered": 0,
@@ -1718,6 +1721,21 @@ def stats() -> dict[str, Any]:
             "balanced": True,
             "post_shutdown": after_shutdown,
         }
+    after_shutdown = max(0, after_shutdown - _FINAL_DROPS_BASE)
+    result = dict(_FINAL_STATS)
+    result["post_shutdown"] = after_shutdown
+    result["final"] = True
+    if after_shutdown:
+        for key in ("generated", "total", "dropped", "accounted"):
+            if key in result:
+                result[key] = int(result[key]) + after_shutdown
+    return result
+
+
+def stats() -> dict[str, Any]:
+    state = _state
+    if state is None:
+        return _closed_stats()
     return state.transport.stats()
 
 
@@ -1761,7 +1779,7 @@ def _defer_close() -> Iterator[list[Optional[float]]]:
 
 
 def close(timeout: Optional[float] = 5.0) -> dict[str, Any]:
-    global _CLOSED, _state
+    global _CLOSED, _FINAL_DROPS_BASE, _FINAL_STATS, _state
     timeout = _event_timeout(timeout)
     deferred = _DEFERRED_CLOSE.get()
     if deferred is not None:
@@ -1803,6 +1821,8 @@ def close(timeout: Optional[float] = 5.0) -> dict[str, Any]:
             if state.replay is not None:
                 state.replay.stop()
             result = state.transport.close(remaining_timeout)
+            _FINAL_STATS = state.transport.stats()
+            _FINAL_DROPS_BASE = int(telemetry.snapshot()["drops"].get("after_shutdown", 0))
     breadcrumb_clear()
     _isolation_scope_view().clear()
     _restore_lifecycle_handlers()
