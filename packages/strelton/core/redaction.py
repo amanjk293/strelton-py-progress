@@ -664,6 +664,11 @@ class Redactor:
             for index, item in enumerate(value):
                 if index >= self._policy.max_items:
                     break
+                pair = _pair_key(item)
+                if pair is not None and self._key_is_sensitive(
+                    pair, _normalize_key(pair)
+                ):
+                    self._collect_strings(item[1], found, depth + 2)
                 self._collect_sensitive(item, found, depth + 1)
         return found
 
@@ -771,6 +776,18 @@ class Redactor:
                         items.append({"__truncated__": "items"})
                         context.stats["truncated"] += 1
                         break
+                    pair = _pair_key(item)
+                    if pair is not None and self._key_is_sensitive(
+                        pair, _normalize_key(pair)
+                    ):
+                        items.append(
+                            [
+                                self._string(pair, context),
+                                self._redact_sensitive(item[1], context, depth + 2),
+                            ]
+                        )
+                        context.stats["keys"] += 1
+                        continue
                     items.append(self._walk(item, context, depth + 1, safe))
             finally:
                 context.seen.discard(marker)
@@ -1436,6 +1453,12 @@ def _holds_marker(value: Any, depth: int = 0) -> bool:
     if isinstance(value, (list, tuple, set, frozenset)):
         return any(_holds_marker(item, depth + 1) for item in value)
     return False
+
+
+def _pair_key(item: Any) -> Optional[str]:
+    if isinstance(item, (list, tuple)) and len(item) == 2 and type(item[0]) is str:
+        return item[0]
+    return None
 
 
 def _key_text(key: Any) -> str:

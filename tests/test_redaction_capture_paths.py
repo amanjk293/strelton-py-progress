@@ -96,3 +96,41 @@ def test_span_attribute_url_query_is_masked(captured):
     assert wire != "[]"
     assert VALUE not in wire
     assert "maps.example/geocode" in wire
+
+
+def test_pair_list_extra_is_masked(captured):
+    strelton.capture_message(
+        "headers", headers=[("password", VALUE), ("Accept", "application/json")]
+    )
+    wire = _wire(captured)
+    assert VALUE not in wire
+    assert "application/json" in wire
+
+
+def test_tuple_pair_authorization_is_masked(captured):
+    strelton.capture_message("headers", headers=(("Authorization", VALUE),))
+    wire = _wire(captured)
+    assert VALUE not in wire
+    assert "Authorization" in wire
+
+
+def test_pair_list_in_breadcrumb_data_is_masked(captured):
+    strelton.add_breadcrumb(
+        message="request", category="http", data={"headers": [["Cookie", VALUE]]}
+    )
+    strelton.capture_message("after")
+    assert VALUE not in _wire(captured)
+
+
+def test_pair_shaped_secret_is_scrubbed_from_the_message(captured):
+    strelton.capture_message(f"sent {VALUE}", headers=[("password", VALUE)])
+    wire = _wire(captured)
+    assert VALUE not in wire
+    assert "sent " in wire
+
+
+def test_non_sensitive_pairs_stay_readable(captured):
+    strelton.capture_message("headers", headers=[("X-Trace", "abc-123"), ("Accept", "*/*")])
+    wire = _wire(captured)
+    assert "abc-123" in wire
+    assert "*/*" in wire
