@@ -81,11 +81,14 @@ def _aiohttp_get(path: str) -> int:
     return asyncio.run(drive())
 
 
-def _tornado_get(path: str) -> int:
+def _tornado_get(path: str, decorate: bool = False) -> int:
     import tornado.web
 
+    from strelton.integrations.frameworks import tornado_middleware
+
     class Orders(tornado.web.RequestHandler):
-        def get(self, order_id: str) -> None:
+        @tornado_middleware if decorate else (lambda function: function)
+        async def get(self, order_id: str) -> None:
             self.write("ok")
 
     def fetch(port: int) -> int:
@@ -111,6 +114,10 @@ def _tornado_get(path: str) -> int:
     return asyncio.run(drive())
 
 
+def _tornado_get_decorated(path: str) -> int:
+    return _tornado_get(path, decorate=True)
+
+
 def _sanic_get(path: str) -> int:
     from sanic import Sanic, text
     from sanic_testing.testing import SanicTestClient
@@ -129,6 +136,7 @@ def _sanic_get(path: str) -> int:
     ("module", "call", "route"),
     [
         ("tornado", _tornado_get, "/orders/{arg}"),
+        ("tornado", _tornado_get_decorated, "/orders/{arg}"),
         ("aiohttp", _aiohttp_get, "/orders/{order_id}"),
         ("sanic", _sanic_get, "/orders/<order_id:str>"),
     ],

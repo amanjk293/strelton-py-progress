@@ -1327,9 +1327,14 @@ def tornado_middleware(
     async def wrapper(request_handler: Any, *args: Any, **kwargs: Any) -> Any:
         import tornado.web
 
+        request = getattr(request_handler, "request", None)
+        if getattr(request, "_strelton_request_event", False):
+            return await function(request_handler, *args, **kwargs)
+        if request is not None:
+            with contextlib.suppress(Exception):
+                request._strelton_request_event = True
         started = time.perf_counter()
         request_id = uuid.uuid4().hex
-        request = getattr(request_handler, "request", None)
         method = str(getattr(request, "method", ""))
         path = str(getattr(request, "path", ""))
         route = _tornado_route(request_handler)
