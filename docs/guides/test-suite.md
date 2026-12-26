@@ -4,31 +4,39 @@
 
 ```
 PYTHONPATH=packages:. uv run --with pytest --with requests --with httpx \
-  --with flask --with bottle --with fastapi pytest -q
+  --with flask --with bottle --with fastapi --with eventlet --with gevent pytest -q
 ```
 
-On this host that is **887 passed, 81 skipped in 248 s**. The five framework and HTTP packages in
-that line are the reason flask, bottle and fastapi rows are exercised while django, falcon, tornado
-and the rest are not.
+On this host that is **1010 passed, 107 skipped in 262 s** (measured 2026-12-26; the passed figure
+moves with every new test, the skip table below does not). The framework and
+HTTP packages in that line are the reason flask, bottle and fastapi rows are exercised while django,
+falcon, tornado and the rest are not. `eventlet` and `gevent` are in the line for the green-runtime
+tests: leave them out and `tests/test_green_runtime.py` adds five skips (four eventlet, one gevent).
 
-## Where the 81 skips come from
+## Where the 107 skips come from
 
 Audited from the junit XML of that exact command, not estimated:
 
 | Group | Tests | Why |
 |---|---|---|
-| Third-party package not installed | 51 | 37 distinct packages, each guarded by `pytest.importorskip` |
+| `pytest.importorskip` inside a test | 73 | 36 distinct packages |
+| Whole module needs a package | 14 | module-scope `importorskip`: azure servicebus, celery, dagster, django ninja, langchain, llama_index, matplotlib, messaging real packages, nats, otel bridge, pub/sub, sqs, sqlalchemy spans, weaviate |
 | Framework presence matrix | 13 | `tests/test_framework_presence.py`, the frameworks the gate does not install |
-| Whole module needs a package | 13 | `pytest.importorskip` at module scope (azure servicebus, celery, dagster, langchain, llama_index, matplotlib, nats, otel bridge, pub/sub, sqs, weaviate, sqlalchemy spans, messaging real packages) |
-| eventlet | 2 | greenlet runtime not installed |
-| gevent | 1 | greenlet runtime not installed |
+| `needs uvicorn and django installed` | 5 | `tests/test_django_deploy.py` |
+| kafka client not importable | 1 | `tests/test_integrations_real.py` |
 | Full parity matrix | 1 | `STRELTON_ULTIMATE_FULL=1` |
 
-The missing packages behind the 51: django (7), aiohttp (2), blacksheep (2), fakeredis (2), falcon (2),
-litestar (2), quart (2), sanic (2), tornado (2), and one each of agents, agno, airflow, apscheduler,
-asyncpg, autogen_agentchat, aws_lambda_powertools, azure, celery, cherrypy, crewai, dramatiq, huey,
-hug, kafka, pika, prefect, psycopg, pydantic_ai, pymongo, pymysql, pyramid, redis, reflex, robyn,
-semantic_kernel, sqlalchemy, temporalio.
+The table is not prose that rots: `tools/verify.sh` writes the junit XML of the gate run and
+`tools/skip_audit.py` compares the skipped total and every row above against it, failing the gate
+when a skip appears, disappears or stops matching its group. Regenerate the numbers by rerunning the gate;
+if a new kind of skip shows up, the audit names it as unclassified rather than silently counting it.
+
+The missing packages behind the 73: django (11), blacksheep (4), falcon (4), litestar (4), quart (4),
+sanic (4), tornado (4), aiohttp (3), pyramid (3), cherrypy (2), fakeredis (2), hug (2), reflex (2),
+robyn (2), and one each of agents, agno, `airflow.sdk.bases.operator`, apscheduler, asyncpg,
+autogen_agentchat, aws_lambda_powertools, `azure.functions`, celery, crewai, dramatiq, huey, pika,
+`prefect.tasks`, psycopg, pydantic_ai, pymongo, pymysql, redis, semantic_kernel, sqlalchemy,
+`temporalio.client`.
 
 None of these skips are permanent. Measured, not assumed: adding two of them to the same invocation
 turns four skips into four passes.
@@ -106,4 +114,5 @@ Two environment switches change the meaning of a skip:
 `tests/test_framework_presence.py` previously skipped before checking whether the framework was
 installed, so flask, fastapi, starlette and bottle skipped even in the gate environment that installs
 them. It now asserts for anything present and only skips for what is genuinely missing: the gate run
-reports 4 passed and 13 skipped for that file instead of 17 skipped.
+reports 4 passed and 13 skipped for that file instead of 17 skipped, measured on 2026-12-26 with the
+command above.
