@@ -115,6 +115,33 @@ The same facts are in `transport.stats()` as `green_runtime`,
 `green_threads_green`, `green_sockets_green`, `green_delivery_stalls_hub` and
 `green_off_hub_delivery`.
 
+## What `close()` reports, and where unsent events go
+
+`close()` returns the same shape as `flush_report()` plus an outcome, and
+`stats()` keeps that outcome after the close (`final` is `true`):
+
+- `shutdown_remaining` is how many events were still pending when the deadline
+  passed. `dropped` is cumulative and `drop_reasons["shutdown_drop"]` holds the
+  ones given up at shutdown, so the same events appear in both fields in
+  different roles: still pending at the deadline, then discarded.
+- `shutdown_incomplete` is `true` when a delivery thread was still running at
+  the deadline; then `stopped` is `false`, `memory_only` counts what is stranded
+  in memory and `durable` and `lossless` are `false`. Those events never reach
+  the network. Raise the timeout, or read the number and alert on it, because
+  `dropped` stays `0` in this case: nothing was discarded by the SDK, the
+  process simply stopped while the work was outstanding.
+- `spool_preserved` is how many events were left on disk for the next process.
+  That is only non-zero when you set `queue_dir`, which makes the spool yours:
+  the next `init` replays it and `stats()["spool_recovered"]` counts what came
+  back. Measured with twenty events against a dead endpoint and `close(0.3)`:
+  `spool_preserved: 20, durable: true, lossless: true`, and the next run
+  delivered all twenty.
+- Without `queue_dir` the spool is a bounded overflow buffer for this process
+  only. It is purged at `close()` and the events still in it are counted in
+  `drop_reasons["shutdown_drop"]`: `spool_preserved: 0, durable: false`. It
+  survives a crash (SIGKILL) but not a clean shutdown, so set `queue_dir` if you
+  want events to outlive the process.
+
 ## A `handler` that raises, and what `dry_run` counts
 
 `handler=` is your own sink. When it raises, strelton keeps capturing: it logs

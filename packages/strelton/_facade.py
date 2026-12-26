@@ -1820,6 +1820,18 @@ def close(timeout: Optional[float] = 5.0) -> dict[str, Any]:
                 state.replay.stop()
             result = state.transport.close(remaining_timeout)
             _FINAL_STATS = state.transport.stats()
+            if result is not None:
+                for key in (
+                    "shutdown_incomplete",
+                    "shutdown_remaining",
+                    "spool_preserved",
+                    "memory_only",
+                    "durable",
+                    "lossless",
+                    "stopped",
+                ):
+                    if key in result:
+                        _FINAL_STATS[key] = result[key]
             _FINAL_DROPS_BASE = int(telemetry.snapshot()["drops"].get("after_shutdown", 0))
     breadcrumb_clear()
     _isolation_scope_view().clear()
