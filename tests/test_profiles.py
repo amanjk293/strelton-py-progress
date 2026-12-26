@@ -18,6 +18,7 @@ def _capture(profile: str) -> dict:
         strict=True,
     )
     try:
+
         def boom():
             secret = "hunter2"
             if secret:
@@ -147,3 +148,35 @@ def test_throughput_profile_keeps_batch_mode():
         assert strelton.get_init_diagnostics()["profile"] == "throughput"
     finally:
         strelton.close(0.1)
+
+
+def _transport_config(profile: str | None, **options) -> object:
+    strelton.init(
+        dsn=DSN,
+        dry_run=True,
+        handler=lambda event: None,
+        profile=profile,
+        integrations=[],
+        default_integrations=False,
+        **options,
+    )
+    try:
+        return strelton._facade._state.transport._config
+    finally:
+        strelton.close(0.1)
+
+
+def test_throughput_profile_uses_larger_batches_and_no_adaptive_batching():
+    default = _transport_config(None)
+    throughput = _transport_config("throughput")
+    assert throughput.adaptive_batching is False
+    assert throughput.batch_size > default.batch_size
+
+
+def test_throughput_profile_keeps_an_explicit_batch_size():
+    config = _transport_config("throughput", batch_size=16)
+    assert config.batch_size == 16
+
+
+def test_latency_profile_uses_a_one_millisecond_window():
+    assert _transport_config("latency").batch_window == pytest.approx(0.001)

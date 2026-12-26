@@ -800,6 +800,7 @@ def _init_impl(
             env.setdefault("STRELTON_BATCH_WINDOW", "0.001")
         elif profile == "throughput":
             env.setdefault("STRELTON_ADAPTIVE_BATCHING", "0")
+            options.setdefault("batch_size", 128)
         elif profile in {"strict", "minimal"}:
             env["STRELTON_ALLOW_SOURCE_CONTEXT"] = "0"
             env["STRELTON_ALLOW_LOCALS"] = "0"

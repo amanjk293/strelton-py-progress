@@ -12,7 +12,7 @@ batch window, while a sustained burst still coalesces into large batches.
 | `minimal` | smallest footprint | no source context, no locals, zero breadcrumbs |
 | `recommended` | general production | source context, locals and 100 breadcrumbs |
 | `latency` | interactive and low-traffic services | immediate-first adaptive batching, 1 ms window |
-| `throughput` | high-volume workers and batch jobs | adaptive batching off, larger batches |
+| `throughput` | high-volume workers and batch jobs | adaptive batching off, `batch_size` 128 instead of 64 |
 
 ```python
 import strelton
@@ -24,6 +24,12 @@ strelton.init(
     environment="production",
 )
 ```
+
+Profiles only set what they name: `strict` and `minimal` turn source context and
+locals off (`minimal` also sets `max_breadcrumbs=0`), `recommended` turns them on
+with 100 breadcrumbs, `latency` sets a 1 ms window, `throughput` turns adaptive
+batching off and raises `batch_size` to 128. Anything you pass to `init()`
+overrides the profile.
 
 ## What the transport does
 
