@@ -833,12 +833,15 @@ def run_perf(
     iterations: int = 1000,
     *,
     unique: bool = False,
+    delivery: str | None = None,
 ) -> dict[str, Any]:
     python = ensure_env(sdk, pins)
     samples: list[dict[str, Any]] = []
     env = {"ARENA_ITERATIONS": str(iterations)}
     if unique:
         env["ARENA_UNIQUE"] = "1"
+    if delivery:
+        env["ARENA_SDK_MODE"] = delivery
     for _ in range(3):
         with arena_collector.collect() as collector:
             code, stdout, _stderr = spawn_app(sdk, python, "perf", collector, env)
@@ -1085,6 +1088,13 @@ def report(
 
     lines.append("## E. performance (in-process capture)")
     lines.append("")
+    lines.append(
+        "strelton's plain rows run its default delivery (a worker thread), so they time"
+        " the capture call only; its `(inline)` rows run `mode=\"inline\"`, which"
+        " redacts, serializes and posts on the caller thread. Every other row is that"
+        " SDK's own default."
+    )
+    lines.append("")
     header = "| sdk | scenario | p50 ms | p99 ms | mean ms | events/s | samples | p50 spread |"
     lines.append(header)
     lines.append("| --- | --- | --- | --- | --- | --- | --- | --- |")
@@ -1232,6 +1242,11 @@ def main(argv: list[str]) -> int:
                 "repeat": run_perf(sdk, pins),
                 "unique": run_perf(sdk, pins, unique=True),
             }
+            if sdk == "strelton":
+                perf[sdk]["repeat (inline)"] = run_perf(sdk, pins, delivery="inline")
+                perf[sdk]["unique (inline)"] = run_perf(
+                    sdk, pins, unique=True, delivery="inline"
+                )
             try:
                 http[sdk] = run_http(sdk, pins)
             except Exception as exc:

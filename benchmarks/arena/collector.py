@@ -5,6 +5,7 @@ import contextlib
 import gzip
 import json
 import os
+import socket
 import threading
 import time
 import zlib
@@ -230,13 +231,21 @@ class _Handler(BaseHTTPRequestHandler):
         self.do_POST()
 
 
+class _Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def get_request(self) -> Any:
+        sock, addr = super().get_request()
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        return sock, addr
+
+
 class Collector:
     def __init__(self, mode: str = "ok", delay_ms: int = 0, host: str = "127.0.0.1") -> None:
         if mode not in MODES:
             raise ValueError(f"unknown mode {mode!r}")
         self.recorder = Recorder(mode=mode, delay_ms=delay_ms)
-        self.server = ThreadingHTTPServer((host, 0), _Handler)
-        self.server.daemon_threads = True
+        self.server = _Server((host, 0), _Handler)
         self.server.recorder = self.recorder
         self.host = self.server.server_address[0]
         self.port = self.server.server_address[1]
