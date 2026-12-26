@@ -27,6 +27,25 @@ The report has the same keys in every phase, so a health endpoint can read
 - after `close()`, the last report is kept, `final` is `true`, and
   `post_shutdown` counts captures that arrived since the close.
 
+`health` describes the transport now, not its history. `failed`, `dropped`,
+`rejected` and `queue_rejected` are cumulative for the session and never go
+back down, so a single lost event at midnight would otherwise pin `degraded`
+on a process that has been delivering cleanly ever since - useless as an alert
+condition. Instead `degraded` means the last delivery attempt did not work, or
+events are still waiting on disk for a retry, and it clears on the next batch
+that goes through:
+
+```text
+AFTER_LOSS      delivered 1  failed 1  health degraded  reason delivery_issues
+AFTER_RECOVERY  delivered 11 failed 1  health healthy   reason ""
+```
+
+`issues_since_success` is the raw counter behind that decision, and
+`health_reason` distinguishes `delivery_issues` from `storage_issues`, which is
+reported when the spool held a corrupt record (`spool_corrupt`, `unrecoverable`)
+and stays until the next process. Alert on `health`, and audit `dropped` and
+`drop_reasons` for what was lost.
+
 ## `init` raised, or the SDK is silently disabled
 
 Option values are checked before anything is built. A wrong type raises

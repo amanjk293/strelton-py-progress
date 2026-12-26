@@ -271,6 +271,7 @@ class Transport:
         self._last_retry_after: Optional[float] = None
         self._last_unreachable = False
         self._flush_stalled = False
+        self._issues_since_success = 0
         self._drop_reasons: dict[str, int] = {}
         self._client_reports_sent = 0
         self._client_reports_failed = 0
@@ -530,6 +531,7 @@ class Transport:
             self._never_attempted += 1
             self._queue_rejected += 1
             self._rejected += 1
+            self._issues_since_success += 1
             self._drop_reasons[reason] = self._drop_reasons.get(reason, 0) + 1
 
     def send(
@@ -803,6 +805,7 @@ class Transport:
             return
         with self._lock:
             self._dropped += count
+            self._issues_since_success += count
             self._drop_reasons[reason] = self._drop_reasons.get(reason, 0) + count
 
     def _flush_at_exit(self) -> None:
@@ -1165,6 +1168,7 @@ class Transport:
         self._spooled = 0
         self._spool_in_flight = 0
         self._failures = 0
+        self._issues_since_success = 0
         self._attempted = 0
         self._invariant_warned = False
         self._rejected = 0
@@ -1189,6 +1193,7 @@ class Transport:
         self._last_error = ""
         self._last_retry_after = None
         self._last_unreachable = False
+        self._issues_since_success = 0
         self._drop_reasons = {}
         self._client_reports_sent = 0
         self._client_reports_failed = 0
@@ -1241,6 +1246,7 @@ class Transport:
                 "delivered": self._sent,
                 "sent": self._sent,
                 "failed": self._failed,
+                "issues_since_success": self._issues_since_success,
                 "dropped": self._dropped,
                 "purged": self._purged,
                 "retries": self._retries,
@@ -1386,13 +1392,10 @@ class Transport:
                 if result["breaker_state"] == "open"
                 else result["rate_limit_reason"] or "rate_limited"
             )
-        elif (
-            result["dropped"]
-            or result["spool_events"]
-            or result["spool_corrupt"]
-            or result["failed"]
-            or result["queue_rejected"]
-        ):
+        elif result["spool_corrupt"] or result["unrecoverable"]:
+            result["health"] = "degraded"
+            result["health_reason"] = "storage_issues"
+        elif result["issues_since_success"] or result["spool_events"]:
             result["health"] = "degraded"
             result["health_reason"] = "delivery_issues"
         else:
@@ -1801,6 +1804,7 @@ class Transport:
             self._sent += sent
             if failed:
                 self._failed += failed
+                self._issues_since_success += failed
                 if permanent:
                     self._rejected += failed
                 else:
@@ -1814,6 +1818,7 @@ class Transport:
             else:
                 self._failures = 0
                 self._open_until = 0.0
+                self._issues_since_success = 0
         if retryable_failed and record_failure:
             self._preserve_events(retryable_failed, "send_failed")
         merged = [True] * len(events)
