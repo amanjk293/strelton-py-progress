@@ -101,6 +101,7 @@ Entries are newest first and describe work landed in this repository.
 
 ### Added
 
+- `benchmarks/arena/run.py --error-path` measures error-path tail latency the way the owner's brief asks: five fresh processes, 300 failed Flask requests each, a no-SDK baseline first, percentiles as the median across rounds, the gap to that baseline, and a delivered/expected count. It writes `.agent/TAIL_LATENCY.md`. On this commit it reports strelton added p99 0.53 ms against sentry 3.24 ms, both delivering 301/301.
 - `install_django_ninja` captures the errors that django-ninja answers itself,
   on both the WSGI and ASGI paths.
 - request events carry the matched rule for falcon, cherrypy, quart, litestar,

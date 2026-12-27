@@ -577,6 +577,135 @@ def render_request_events(outcome: dict[str, dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+ERROR_PATH_ROUNDS = 5
+ERROR_PATH_REQUESTS = 300
+
+
+class _NoSink:
+    dsn = ""
+    url = "http://127.0.0.1:9/"
+
+
+def _error_path_round(
+    sdk: str, python: Path, requests: int, framework: str
+) -> tuple[int, str, str, Optional[int]]:
+    env = {"ARENA_REQUESTS": str(requests), "ARENA_FRAMEWORK": framework}
+    module = "benchmarks.arena.apps.error_path"
+    if sdk == "none":
+        code, stdout, stderr = spawn_app(
+            sdk, python, "single", _NoSink(), env, timeout=240.0, module=module
+        )
+        return code, stdout, stderr, None
+    with arena_collector.collect() as collector:
+        code, stdout, stderr = spawn_app(
+            sdk, python, "single", collector, env, timeout=240.0, module=module
+        )
+        events = arena_decode.decode(
+            collector.records(), SDK_SPECS[sdk]["decoder"], python
+        )
+    return code, stdout, stderr, len(events)
+
+
+def run_error_path(
+    sdk: str,
+    pins: dict[str, str],
+    rounds: int = ERROR_PATH_ROUNDS,
+    requests: int = ERROR_PATH_REQUESTS,
+    framework: str = "flask",
+) -> dict[str, Any]:
+    python = Path(sys.executable) if sdk == "none" else ensure_env(sdk, pins)
+    measured: list[dict[str, Any]] = []
+    failures: list[str] = []
+    delivered: list[int] = []
+    for _ in range(rounds):
+        code, stdout, stderr, count = _error_path_round(sdk, python, requests, framework)
+        info = next((item for item in parse_emits(stdout) if "p99_ms" in item), None)
+        if info is None or code != 0:
+            tail = stderr.strip().splitlines()[-1][:160] if stderr.strip() else f"exit {code}"
+            failures.append(tail)
+            continue
+        measured.append(info)
+        if count is not None:
+            delivered.append(count)
+    if not measured:
+        return {"error": "; ".join(failures[:2]) or "no rounds", "rounds": 0}
+    outcome: dict[str, Any] = {"framework": framework, "rounds": len(measured),
+                               "requests": requests}
+    for key in ("p50_ms", "p95_ms", "p99_ms", "max_ms"):
+        values = sorted(item[key] for item in measured)
+        outcome[key] = _median(values)
+        outcome[f"{key}_min"] = values[0]
+        outcome[f"{key}_max"] = values[-1]
+    expected = measured[0].get("expected", requests)
+    if delivered:
+        outcome["delivered"] = sorted(delivered)[len(delivered) // 2]
+        outcome["expected"] = expected
+        outcome["complete"] = all(count >= expected for count in delivered)
+    if failures:
+        outcome["error"] = failures[0]
+    return outcome
+
+
+def render_error_path(outcome: dict[str, dict[str, Any]]) -> str:
+    header = (
+        "| sdk | p50 ms | p95 ms | p99 ms | added p99 ms | p99 range | delivered | "
+        "rounds | error |"
+    )
+    lines = [
+        "# P0. error-path tail latency, Flask",
+        "",
+        f"{ERROR_PATH_REQUESTS} failed requests per round in a fresh process, "
+        f"{ERROR_PATH_ROUNDS} rounds, percentiles are the median across rounds. "
+        "Flask's own request logging is off, so the row is SDK overhead only. "
+        "added p99 is this SDK minus the no-SDK baseline. delivered counts one "
+        "warm-up error plus every measured request.",
+        "",
+        header,
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    baseline = (outcome.get("none") or {}).get("p99_ms")
+    for sdk, info in outcome.items():
+        if not info or "p99_ms" not in info:
+            reason = (info or {}).get("error", "") or "n/a"
+            lines.append(
+                f"| {sdk} | n/a | n/a | n/a | n/a | n/a | n/a | n/a | {reason[:60]} |"
+            )
+            continue
+        added = "n/a" if baseline is None or sdk == "none" else round(
+            info["p99_ms"] - baseline, 3
+        )
+        spread = f"{info['p99_ms_min']} - {info['p99_ms_max']}"
+        delivered = (
+            f"{info['delivered']}/{info['expected']}"
+            if "delivered" in info
+            else "n/a"
+        )
+        mark = "yes"
+        if "complete" in info and not info["complete"]:
+            mark = "no"
+        lines.append(
+            f"| {sdk} | {info['p50_ms']} | {info['p95_ms']} | {info['p99_ms']} | {added} | "
+            f"{spread} | {delivered} | {info['rounds']} | {info.get('error', '') or mark} |"
+        )
+    lines.append("")
+    return "\n".join(lines)
+
+
+def error_path_main(argv: list[str]) -> int:
+    sdks = argv or ["none", "strelton", "sentry"]
+    pins = load_pins()
+    outcome: dict[str, dict[str, Any]] = {}
+    for sdk in sdks:
+        print(f"error path: {sdk}", flush=True)
+        outcome[sdk] = run_error_path(sdk, pins)
+    table = render_error_path(outcome)
+    target = SCORES.parent / "TAIL_LATENCY.md"
+    target.write_text(table)
+    print(table, flush=True)
+    print(f"wrote {target}", flush=True)
+    return 0
+
+
 def request_events_main() -> int:
     outcome = run_request_events()
     table = render_request_events(outcome)
@@ -1292,6 +1421,8 @@ def main(argv: list[str]) -> int:
         return request_events_main()
     if argv[:1] == ["--render-only"]:
         return render_only()
+    if argv[:1] == ["--error-path"]:
+        return error_path_main(argv[1:])
     requested = argv or list(SDK_SPECS)
     pins = load_pins()
     results: list[RunResult] = []
