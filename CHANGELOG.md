@@ -75,9 +75,31 @@ Entries are newest first and describe work landed in this repository.
   calls, instead of passing positional arguments to `Huey.enqueue`.
 - `instrument_kafka_producer` emits Kafka-compatible headers with string keys
   and byte values.
+- delivery no longer stalls a green hub: the transport and `close()` were
+  blocking the eventlet/gevent hub for the length of a flush, and `close()`
+  could raise eventlet's `Timeout` out of its bounded join. `init()` now warns
+  when `inline` or `at_exit` delivery will stall a green hub instead of doing
+  it silently.
+- `ignore_errors` accepts a bare glob over the exception type name, so
+  `Timeout*` drops `TimeoutError` instead of only matching a qualified name.
+- `flush_report()` and `close()` account for the events the filters dropped,
+  and `close()` says how many queued events it could not deliver instead of
+  discarding them quietly; transport health clears once delivery works again.
+- `init()` accepts the configuration options it documents instead of rejecting
+  them, `stats()` keeps one shape before `init()` and after `close()`, and
+  captures that arrive after `close()` are counted rather than swallowed.
+- the throughput profile really uses its larger batches, and the soak check
+  fails when the event accounting does not balance.
+- a replayed session's exception event links back to its replay, and
+  `get_replay_stats()` exposes the per-replay counts.
 
 ### Added
 
+- `install_django_ninja` captures the errors that django-ninja answers itself,
+  on both the WSGI and ASGI paths.
+- request events carry the matched rule for falcon, cherrypy, quart, litestar,
+  blacksheep, bottle, pyramid, tornado, aiohttp and sanic, and django's ASGI
+  path reports the resolver route instead of the raw path.
 - Redaction now recognizes GitLab (`glpat-`), npm, SendGrid, Anthropic,
   HuggingFace, OpenAI (`sk-`) and Telegram bot tokens by pattern, in addition
   to entropy detection. The OpenAI rule anchors on a word boundary so
@@ -109,10 +131,12 @@ Entries are newest first and describe work landed in this repository.
 
 ### Changed
 
+- `TransportConfig.wire_version` accepts an integer as well as a string, which
+  is what the envelope writer already did with it.
 - Every entry in `CLAIMS.md` is now `VERIFIED`; the claims generator no longer
   accepts an experimental status.
 
-## [1.6.7] - 2026-12-13
+## [1.6.7] - 2026-12-22
 
 ### Fixed
 
@@ -128,7 +152,7 @@ Entries are newest first and describe work landed in this repository.
   `sample_preset` or `profile` values as validation errors without leaking raw
   exceptions.
 
-## [1.6.6] - 2026-12-13
+## [1.6.6] - 2026-12-22
 
 ### Added
 
@@ -447,7 +471,7 @@ Entries are newest first and describe work landed in this repository.
   batch size and explicit redaction state.
 - Added release-gate tests for the new target checks.
 
-## [1.5.4] - 2026-12-13
+## [1.5.4] - 2026-12-18
 
 ### Fixed
 
@@ -488,7 +512,7 @@ Entries are newest first and describe work landed in this repository.
 - `tools/soak_process.py` reports SDK-only `tracemalloc` growth alongside RSS
   and USS for long-running memory soaks.
 
-## [1.5.3] - 2026-12-13
+## [1.5.3] - 2026-12-18
 
 ### Added
 
@@ -620,7 +644,7 @@ Entries are newest first and describe work landed in this repository.
   docs no longer expose billing or payment routes. See ADR
   `0099-remove-cloud-billing-payments.md`.
 
-## [1.5.2] - 2026-12-13
+## [1.5.2] - 2026-12-16
 
 ### Added
 
@@ -649,7 +673,7 @@ Entries are newest first and describe work landed in this repository.
 - CI builds the wheel, checks it with Twine, installs it in a clean venv and
   exercises capture outside the source tree.
 
-## [1.5.1] - 2026-12-13
+## [1.5.1] - 2026-12-16
 
 ### Added
 
@@ -936,7 +960,7 @@ Every tracked change is listed below. Item IDs map to `ITEMS.csv` for traceabili
 - Check-in envelope items expose `environment` at the standard top-level key
   instead of only the internal `check_in_environment` field.
 
-## [1.4.5] - 2026-12-13
+## [1.4.5] - 2026-12-15
 
 ### Added
 
@@ -946,7 +970,7 @@ Every tracked change is listed below. Item IDs map to `ITEMS.csv` for traceabili
 - Explicit `wire_format="envelope"` now uses an envelope even for a single
   queued event, so attachment items work for one-event batches too.
 
-## [1.4.4] - 2026-12-13
+## [1.4.4] - 2026-12-15
 
 ### Added
 
@@ -963,7 +987,7 @@ Every tracked change is listed below. Item IDs map to `ITEMS.csv` for traceabili
   exists, so a failed GitHub release step can be retried without republishing.
 - Release checksums use asset basenames instead of `dist/` paths.
 
-## [1.4.3] - 2026-12-13
+## [1.4.3] - 2026-12-15
 
 ### Added
 
@@ -997,7 +1021,7 @@ Every tracked change is listed below. Item IDs map to `ITEMS.csv` for traceabili
   policy as the rest of the event.
 - `close()` can no longer block indefinitely on a full queue.
 
-## [1.4.2] - 2026-12-13
+## [1.4.2] - 2026-12-15
 
 ### Added
 
