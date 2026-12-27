@@ -5,6 +5,7 @@ python3 tools/secret_scan.py packages tests tools README.md CLAIMS.md
 python3 tools/items_audit.py
 python3 tools/conformance.py
 PYTHONPATH=packages:tools python3 tools/edge_catalog.py --check
+PYTHONPATH=packages:. python3 tools/gen_reference.py --check
 uv run --with ruff ruff check .
 uv run --with mypy mypy packages/strelton
 PYTHONPATH=packages:. uv run --with pytest --with requests --with httpx --with flask --with bottle --with fastapi --with eventlet --with gevent pytest -q --junitxml=/tmp/strelton-junit.xml
