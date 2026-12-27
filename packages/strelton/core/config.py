@@ -12,7 +12,7 @@ from .connection import from_environment as connection_from_environment
 from .environment import detect
 
 _LOG_LEVELS = {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}
-_PROCESS_MODELS = {"auto", "thread", "inline", "atexit", "hostagent"}
+_PROCESS_MODELS = {"auto", "thread", "inline", "at_exit", "atexit"}
 _PERF_MODES = {"off", "observe", "advise"}
 _INIT_MODES = {"auto", "manual"}
 
@@ -116,7 +116,9 @@ class Config:
             region=values.get("STRELTON_REGION") or (connection.region if connection else ""),
             service=values.get("STRELTON_SERVICE", ""),
             log_level=_choice(values.get("STRELTON_LOG_LEVEL"), _LOG_LEVELS, "INFO", upper=True),
-            process_model=_choice(values.get("STRELTON_PROCESS_MODEL"), _PROCESS_MODELS, "auto"),
+            process_model=_process_model(
+                _choice(values.get("STRELTON_PROCESS_MODEL"), _PROCESS_MODELS, "auto")
+            ),
             queue_dir=values.get("STRELTON_QUEUE_DIR") or values.get("STRELTON_SPOOL", ""),
             spool_per_pid=_bool(values.get("STRELTON_SPOOL_PER_PID"), False),
             importtime_path=values.get("STRELTON_IMPORTTIME_PATH", ""),
@@ -198,6 +200,10 @@ class Config:
             "max_breadcrumbs": self.max_breadcrumbs,
             "connection": self.connection.redacted() if self.connection else None,
         }
+
+
+def _process_model(value: str) -> str:
+    return "at_exit" if value == "atexit" else value
 
 
 def _bounded_int(value: Optional[str], default: int, minimum: int, maximum: int) -> int:

@@ -92,6 +92,12 @@ Entries are newest first and describe work landed in this repository.
   fails when the event accounting does not balance.
 - a replayed session's exception event links back to its replay, and
   `get_replay_stats()` exposes the per-replay counts.
+- `process_model` has one vocabulary: `STRELTON_PROCESS_MODEL=atexit` silently
+  fell back to `thread` while `init(mode="at_exit")` worked, `init(mode="auto")`
+  was rejected although `auto` is the default, and `hostagent` was accepted by the
+  environment but is not a delivery mode. `atexit` is now an alias of `at_exit`,
+  `auto` is accepted, and `hostagent` is rejected with the valid choices instead
+  of quietly using `thread`.
 
 ### Added
 
@@ -133,6 +139,10 @@ Entries are newest first and describe work landed in this repository.
 
 - `TransportConfig.wire_version` accepts an integer as well as a string, which
   is what the envelope writer already did with it.
+- `docs/reference/CONFIG.md` gained a Keyword column, because the field name is
+  not always what `init()` takes: `process_model` is `mode`, `tracing_enabled` is
+  `tracing`, and `perf`, `importtime_path`, `host_agent_socket` and `tunnel` are
+  environment only.
 - Every entry in `CLAIMS.md` is now `VERIFIED`; the claims generator no longer
   accepts an experimental status.
 

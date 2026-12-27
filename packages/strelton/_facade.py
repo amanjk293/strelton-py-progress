@@ -394,7 +394,7 @@ _POSITIVE_OPTIONS = frozenset(
 
 
 _ENUM_OPTIONS: dict[str, tuple[str, ...]] = {
-    "mode": ("at_exit", "dry_run", "inline", "thread"),
+    "mode": ("at_exit", "atexit", "auto", "dry_run", "inline", "thread"),
     "queue_policy": ("drop_newest", "drop_oldest"),
     "wire_format": ("auto", "envelope", "event"),
     "wire_version": ("1", "2", "auto"),
@@ -849,6 +849,8 @@ def _init_impl(
     set_default_consent(config.consent_default or default_for_region(config.region))
     connection = config.connection
     selected = mode or config.process_model
+    if selected == "atexit":
+        selected = "at_exit"
     if config.dry_run:
         selected = "dry_run"
     elif selected not in {"inline", "thread", "at_exit", "dry_run"}:

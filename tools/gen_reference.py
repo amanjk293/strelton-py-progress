@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import strelton
+from strelton._facade import _INIT_OPTION_ENV, _KNOWN_INIT_OPTIONS
 from strelton.core.config import Config
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,6 +21,12 @@ FIELD_ENV = {
     "tracing_enabled": "`STRELTON_TRACING` or `STRELTON_TRACING_ENABLED`",
     "environment_source": "derived",
     "release_source": "derived",
+}
+
+FIELD_ENV_VAR = {
+    "queue_dir": "STRELTON_QUEUE_DIR",
+    "connection": "STRELTON_DSN",
+    "tracing_enabled": "STRELTON_TRACING",
 }
 
 FIELD_MEANING = {
@@ -34,7 +41,10 @@ FIELD_MEANING = {
     "region": "Data region",
     "service": "Service name",
     "log_level": "SDK log level",
-    "process_model": "Delivery process model",
+    "process_model": (
+        "Delivery process model: `auto`, `thread`, `inline` or `at_exit` "
+        "(`atexit` is an alias)"
+    ),
     "queue_dir": "Disk queue directory",
     "spool_per_pid": "Give each process its own subdirectory under `queue_dir`",
     "importtime_path": "Import-time report path",
@@ -81,21 +91,40 @@ def _type_name(value: Any) -> str:
     )
 
 
+def _field_env_var(name: str) -> str:
+    return FIELD_ENV_VAR.get(name, f"STRELTON_{name.upper()}")
+
+
+def field_keyword(name: str) -> str | None:
+    variable = _field_env_var(name)
+    for option, env_var in _INIT_OPTION_ENV.items():
+        if env_var == variable:
+            return option
+    return name if name in _KNOWN_INIT_OPTIONS else None
+
+
 def _config_document() -> str:
     lines = [
         "# Configuration reference",
         "",
         "Generated from `strelton.Config` by `tools/gen_reference.py`.",
         "",
-        "| Field | Type | Default | Environment | Meaning |",
-        "|---|---|---|---|---|",
+        "The Keyword column is what to pass to `strelton.init()`: the field name is "
+        "not always the keyword (`process_model` is `mode`, `tracing_enabled` is "
+        "`tracing`), and a field marked environment only is read from its variable, "
+        "never from a keyword.",
+        "",
+        "| Field | Type | Default | Environment | Keyword | Meaning |",
+        "|---|---|---|---|---|---|",
     ]
     for field in dataclasses.fields(Config):
-        env = FIELD_ENV.get(field.name, f"`STRELTON_{field.name.upper()}`")
+        env = FIELD_ENV.get(field.name, f"`{_field_env_var(field.name)}`")
+        keyword = field_keyword(field.name)
+        keyword_cell = f"`{keyword}`" if keyword else "environment only"
         meaning = FIELD_MEANING.get(field.name, "")
         lines.append(
             f"| `{field.name}` | `{_cell(_type_name(field.type))}` | "
-            f"`{_cell(repr(field.default))}` | {env} | {_cell(meaning)} |"
+            f"`{_cell(repr(field.default))}` | {env} | {keyword_cell} | {_cell(meaning)} |"
         )
     lines.append("")
     return "\n".join(lines)

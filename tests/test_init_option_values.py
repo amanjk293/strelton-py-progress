@@ -21,7 +21,7 @@ def _close_after_each():
     [
         ("queue_policy", "bogus", "drop_newest or drop_oldest"),
         ("wire_format", "xml", "auto, envelope or event"),
-        ("mode", "weird", "at_exit, dry_run, inline or thread"),
+        ("mode", "weird", "at_exit, atexit, auto, dry_run, inline or thread"),
         ("wire_version", "3", "1, 2 or auto"),
         ("queue_encoding", "gzip", "auto, off or zlib"),
         ("envelope_type", "text/plain", "application media type"),
